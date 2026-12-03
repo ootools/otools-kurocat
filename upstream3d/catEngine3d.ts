@@ -46,6 +46,7 @@ import { CatNameTag3D } from './catNameTag3d';
  *   - pawTarget(side)    返回该侧爪子的世界坐标目标，覆盖默认收爪逻辑
  *   - gazeTarget()       返回视线焦点，覆盖默认看鼠标逻辑
  *   - active()           场景是否正在播放，用于保持高帧率渲染
+ *   - hideDesk?()        场景是否要隐藏上游键鼠（换成自己的桌面道具）
  * 未设置扩展时所有分支等价于原版，零行为变化。
  */
 export interface SceneExtensionContext {
@@ -65,6 +66,8 @@ export interface SceneExtension {
   pawTarget?(side: 'L' | 'R'): THREE.Vector3 | null;
   gazeTarget?(): THREE.Vector3 | null;
   active?(): boolean;
+  /** 返回 true 时隐藏上游键盘鼠标（由场景自己提供桌面道具）。 */
+  hideDesk?(): boolean;
   dispose?(): void;
 }
 
@@ -6509,7 +6512,8 @@ export class KuroCatEngine3D {
     }
     this.desk.update(dt, this.leftMouseDown, this.rightMouseDown, deskHopY, this.privacyClose, mousing);
     this.desk.deskGroup.position.y = -peek * 1.65;
-    this.desk.deskGroup.visible = peek < 0.85;
+    // OTools 场景扩展可以把键鼠换成自己的桌面（如推杯子场景）。
+    this.desk.deskGroup.visible = peek < 0.85 && !this.sceneExtension?.hideDesk?.();
     this.catShadow.visible = this.chromaKeyBg === null && peek < 0.35;
 
     // 4) Spine lean, hunch, squash & breathing on continuous one-piece body (+ scruff lift & pendulum!)

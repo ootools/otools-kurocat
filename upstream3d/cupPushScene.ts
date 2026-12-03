@@ -33,6 +33,9 @@ function smooth(u: number): number {
 }
 
 export class CupPushScene implements SceneExtension {
+  /** 桌面道具：切入本场景时替换掉上游的键盘鼠标。 */
+  private readonly table = new THREE.Group();
+  private readonly tableMaterials: THREE.Material[] = [];
   private readonly group = new THREE.Group();
   private readonly cup = new THREE.Group();
   private readonly shadow: THREE.Mesh;
@@ -96,6 +99,30 @@ export class CupPushScene implements SceneExtension {
     this.shadow.position.y = 0.004;
     this.group.add(this.shadow);
 
+    // 桌面：替换上游键盘鼠标。右缘正好在杯子推到 EDGE_OFFSET 时的位置外侧，
+    // 让「推到桌沿掉下去」在画面上成立。整体以 home 为原点，attach 时再定位。
+    const topMat = new THREE.MeshBasicMaterial({ color: '#c9a479' });
+    const frontMat = new THREE.MeshBasicMaterial({ color: '#a67d54' });
+    const edgeMat = new THREE.MeshBasicMaterial({ color: '#8d6747' });
+    const grainMat = new THREE.MeshBasicMaterial({ color: '#b89068', transparent: true, opacity: 0.55 });
+    this.tableMaterials.push(topMat, frontMat, edgeMat, grainMat);
+    const top = new THREE.Mesh(new THREE.BoxGeometry(3.0, 0.08, 1.25), topMat);
+    top.position.set(-0.10, -0.04, 1.02);
+    const front = new THREE.Mesh(new THREE.BoxGeometry(3.0, 0.10, 0.055), frontMat);
+    front.position.set(-0.10, -0.05, 1.65);
+    const rightEdge = new THREE.Mesh(new THREE.BoxGeometry(0.055, 0.10, 1.25), edgeMat);
+    rightEdge.position.set(1.40, -0.05, 1.02);
+    this.table.add(top, front, rightEdge);
+    // 几条细木纹，避免桌面看起来像一块纯色板。
+    for (const z of [0.72, 1.02, 1.32]) {
+      const grain = new THREE.Mesh(new THREE.PlaneGeometry(2.9, 0.018), grainMat);
+      grain.rotation.x = -Math.PI / 2;
+      grain.position.set(-0.10, 0.001, z);
+      this.table.add(grain);
+    }
+    this.table.renderOrder = 25;
+    this.table.visible = false;
+
     this.group.visible = false;
     this.group.renderOrder = 26;
   }
@@ -105,12 +132,14 @@ export class CupPushScene implements SceneExtension {
     this.enabled = on;
     if (!on) {
       this.group.visible = false;
+      this.table.visible = false;
       this.phase = 'wait';
       this.phaseTime = 0;
     } else if (!this.attached) {
       this.pendingEnable = true;
     } else {
       this.group.visible = true;
+      this.table.visible = true;
       this.phase = 'wait';
       this.phaseTime = 0;
       this.pushed = 0;
@@ -132,6 +161,11 @@ export class CupPushScene implements SceneExtension {
     return this.enabled && (this.phase === 'sneak' || this.phase === 'tip' || this.phase === 'fall' || this.phase === 'freeze');
   }
 
+  /** 本场景用桌面替换上游键盘鼠标。 */
+  public hideDesk(): boolean {
+    return this.enabled;
+  }
+
   public step(ctx: SceneExtensionContext): void {
     if (!this.attached) {
       this.attached = true;
@@ -139,6 +173,8 @@ export class CupPushScene implements SceneExtension {
       this.start.set(this.home.x + 1.02, 0, this.home.z + 0.90);
       this.cupPos.copy(this.start);
       this.restPaw.set(this.home.x + 0.28, 0.34, this.home.z + 0.62);
+      this.table.position.set(this.home.x, this.home.y, this.home.z);
+      ctx.scene.add(this.table);
       ctx.scene.add(this.group);
       this.applyCupTransform();
       if (this.pendingEnable) {
@@ -288,7 +324,13 @@ export class CupPushScene implements SceneExtension {
       mesh.geometry?.dispose();
     });
     for (const mat of this.cupMaterials) mat.dispose();
+    for (const mat of this.tableMaterials) mat.dispose();
     this.shadowMat.dispose();
+    this.table.traverse((obj) => {
+      const mesh = obj as THREE.Mesh;
+      mesh.geometry?.dispose();
+    });
+    this.table.clear();
     this.group.clear();
   }
 }

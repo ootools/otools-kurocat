@@ -95,6 +95,11 @@ export class SceneManager implements SceneExtension {
     return Boolean(this.scenes.get(this.current)?.extension?.active?.());
   }
 
+  /** 当前场景是否要隐藏上游键鼠（推杯子场景会换成自己的桌面）。 */
+  public hideDesk(): boolean {
+    return Boolean(this.scenes.get(this.current)?.extension?.hideDesk?.());
+  }
+
   public dispose(): void {
     for (const scene of this.scenes.values()) scene.extension?.dispose?.();
     this.scenes.clear();
