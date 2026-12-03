@@ -2,8 +2,8 @@
  * Panel 面板：猫咪管理、外观/输入设置、宿主 AI 定制、YoYoCode 一键接入、MCP 说明。
  */
 import {
-  aiAvailable, applyTheme, call, closePet, copyText, listWindows, onThemeChange,
-  openPet, pageMode,
+  aiAvailable, applyTheme, call, closePet, closePetWindow, copyText, listWindows,
+  onThemeChange, openPet, pageMode,
 } from './bridge.js';
 import { drawCatAvatar, preloadDafeiyu } from './cat-render.js';
 
@@ -14,6 +14,25 @@ const escapeHtml = (value) => String(value ?? '').replace(/[&<>"']/g, (char) => 
 
 let state = { cats: { cats: [], active: '', settings: {} }, statuses: {}, endpoint: {} };
 let schemaText = '';
+
+// 上屏猫咪名单存在 Panel 本地：每只猫一个独立窗口，刷新面板不丢状态。
+const ON_SCREEN_KEY = 'kurocat.onscreen.v1';
+function loadOnScreen() {
+  try {
+    const list = JSON.parse(localStorage.getItem(ON_SCREEN_KEY) || '[]');
+    return Array.isArray(list) ? list.filter((item) => item && item.id) : [];
+  } catch (_) { return []; }
+}
+function saveOnScreen(list) {
+  try { localStorage.setItem(ON_SCREEN_KEY, JSON.stringify(list)); } catch (_) { /* 隐私模式忽略 */ }
+}
+function isOnScreen(catId) {
+  return loadOnScreen().some((item) => item.id === catId);
+}
+/** 大肥鱼是上游 webp 精灵，必须 2D；其余跟随当前渲染引擎设置。 */
+function engineFor(cat) {
+  return cat?.id === 'builtin-dafeiyu' ? '2d' : currentEngine();
+}
 
 const SETTING_FIELDS = [
   ['set-scale', 'scale', 'number'],
@@ -54,6 +73,11 @@ function setText(id, text) {
 async function refresh() {
   try {
     state = await call('kuro_state');
+    // 猫咪被删除时同步清掉本地上屏名单，避免后续「召唤全部」算错数量。
+    const validIds = new Set((state.cats?.cats || []).map((cat) => cat.id));
+    const onScreen = loadOnScreen();
+    const kept = onScreen.filter((item) => validIds.has(item.id));
+    if (kept.length !== onScreen.length) saveOnScreen(kept);
     const settings = state.cats?.settings || {};
     for (const [id, key, type] of SETTING_FIELDS) {
       const input = $(id);
@@ -66,7 +90,7 @@ async function refresh() {
     setText('val-volume', Number(settings.volume ?? 1).toFixed(2));
     renderCats();
     renderEndpoint();
-    setText('footer', `原生后端已就绪 · 页面模式 ${pageMode()} · ${state.cats?.cats?.length || 0} 只猫咪`);
+    setText('footer', `原生后端已就绪 · 页面模式 ${pageMode()} · ${state.cats?.cats?.length || 0} 只猫咪 · ${loadOnScreen().length} 只上屏`);
   } catch (error) {
     setText('footer', `原生后端不可用：${error.message}`);
   }
@@ -75,13 +99,18 @@ async function refresh() {
 function renderCats() {
   const cats = state.cats?.cats || [];
   const active = state.cats?.active || '';
-  $('cat-grid').innerHTML = cats.map((cat) => `
-    <div class="cat-card ${cat.id === active ? 'active' : ''}" data-cat="${escapeHtml(cat.id)}">
+  $('cat-grid').innerHTML = cats.map((cat) => {
+    const on = isOnScreen(cat.id);
+    return `
+    <div class="cat-card ${cat.id === active ? 'active' : ''} ${on ? 'on-screen' : ''}" data-cat="${escapeHtml(cat.id)}">
       ${cat.builtin ? '<span class="badge">内置</span>' : ''}
+      <button class="cat-screen" data-cat-action="screen" data-cat="${escapeHtml(cat.id)}"
+        title="${on ? '从屏幕收起这只猫' : '让这只猫住进独立窗口'}">${on ? '下屏' : '上屏'}</button>
       <canvas class="cat-avatar" width="96" height="96"></canvas>
       <div class="cat-name">${escapeHtml(cat.name || cat.id)}</div>
       <div class="cat-id">${escapeHtml(cat.id)}</div>
-    </div>`).join('') || '<p class="muted">还没有猫咪，试试 AI 定制。</p>';
+    </div>`;
+  }).join('') || '<p class="muted">还没有猫咪，点「新建猫咪」或到 AI 定制生成。</p>';
   $('cat-grid').querySelectorAll('.cat-card').forEach((card) => {
     const cat = cats.find((item) => item.id === card.dataset.cat);
     if (cat) drawCatAvatar(card.querySelector('canvas').getContext('2d'), cat, 96);
@@ -120,7 +149,14 @@ activateTab(new URLSearchParams(location.search).get('tab') || 'pet');
 $('btn-refresh').addEventListener('click', refresh);
 
 $('cat-grid').addEventListener('click', async (event) => {
-  const card = event.target.closest('[data-cat]');
+  // 「上屏 / 下屏」按钮优先，且不冒泡成切换主猫。
+  const screenBtn = event.target.closest('[data-cat-action="screen"]');
+  if (screenBtn) {
+    event.stopPropagation();
+    await toggleCatScreen(screenBtn.dataset.cat);
+    return;
+  }
+  const card = event.target.closest('.cat-card[data-cat]');
   if (!card) return;
   try {
     await call('kuro_switch_cat', { id: card.dataset.cat });
@@ -129,6 +165,27 @@ $('cat-grid').addEventListener('click', async (event) => {
     setText('footer', `切换失败：${error.message}`);
   }
 });
+
+async function toggleCatScreen(catId) {
+  const list = loadOnScreen();
+  const entry = list.find((item) => item.id === catId);
+  try {
+    if (entry) {
+      await closePetWindow(entry.engine, catId);
+      saveOnScreen(list.filter((item) => item.id !== catId));
+      setText('footer', '已收起一只猫。');
+    } else {
+      const cat = (state.cats?.cats || []).find((item) => item.id === catId);
+      const engine = engineFor(cat);
+      await openPet(engine, catId);
+      saveOnScreen([...list, { id: catId, engine }]);
+      setText('footer', `${cat?.name || catId} 已上屏（${engine.toUpperCase()} 独立窗口）。`);
+    }
+  } catch (error) {
+    setText('footer', `上屏操作失败：${error.message}`);
+  }
+  renderCats();
+}
 
 for (const [id, key, type] of SETTING_FIELDS) {
   const input = $(id);
@@ -177,10 +234,65 @@ $('btn-toggle-pet').addEventListener('click', async () => {
 });
 $('btn-close-pet').addEventListener('click', async () => {
   try {
-    await closePet(currentEngine());
-    setText('footer', '宠物窗口已收起。');
+    await closePet();
+    saveOnScreen([]);
+    renderCats();
+    setText('footer', '所有猫咪窗口已收起。');
   } catch (error) {
     setText('footer', `收起失败：${error.message}`);
+  }
+});
+
+$('btn-arrange').addEventListener('click', async () => {
+  try {
+    const result = await call('kuro_window_arrange');
+    setText('footer', `已按屏幕从右下角排列 ${result?.arranged || 0} 只猫咪（${result?.cols || 1} 列 ${result?.rows || 1} 行）。`);
+  } catch (error) {
+    setText('footer', `排列失败：${error.message}`);
+  }
+});
+
+$('btn-summon-all').addEventListener('click', async () => {
+  const cats = state.cats?.cats || [];
+  const list = loadOnScreen();
+  let added = 0;
+  try {
+    for (const cat of cats) {
+      if (list.some((item) => item.id === cat.id)) continue;
+      const engine = engineFor(cat);
+      await openPet(engine, cat.id);
+      list.push({ id: cat.id, engine });
+      added += 1;
+    }
+    saveOnScreen(list);
+    renderCats();
+    setText('footer', `已召唤 ${added} 只猫咪上屏，当前共 ${list.length} 只。`);
+  } catch (error) {
+    saveOnScreen(list);
+    renderCats();
+    setText('footer', `召唤失败：${error.message}`);
+  }
+});
+
+$('btn-new-cat').addEventListener('click', async () => {
+  const cats = state.cats?.cats || [];
+  const presets = cats.filter((cat) => cat.builtin && cat.id !== 'builtin-dafeiyu');
+  const base = presets.length
+    ? presets[Math.floor(Math.random() * presets.length)]
+    : (cats[0] || {});
+  const id = `cat-${Date.now().toString(36)}${Math.floor(Math.random() * 1296).toString(36)}`;
+  const cat = {
+    ...base,
+    id,
+    name: `猫咪 ${cats.filter((item) => String(item.id).startsWith('cat-')).length + 1}`,
+    builtin: false,
+  };
+  try {
+    await call('kuro_upsert_cat', { cat, activate: false });
+    await refresh();
+    setText('footer', `已新建 ${cat.name} · 当前共 ${(state.cats?.cats || []).length} 只，数量不限制。`);
+  } catch (error) {
+    setText('footer', `新建失败：${error.message}`);
   }
 });
 

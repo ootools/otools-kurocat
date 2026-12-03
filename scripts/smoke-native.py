@@ -168,6 +168,17 @@ def main() -> None:
         removed = data("kuro_yoyocode_unconfigure", {"path": str(db)})
         check("撤销配置", removed["removed"] == 1, str(removed))
 
+    # 多猫一键排列：CI 无窗口时返回 0；本机若有真实宠物窗口，坐标必须落在屏幕内。
+    arranged = data("kuro_window_arrange")
+    check("一键排列信封", arranged.get("arranged", -1) >= 0, str(arranged))
+    screen = arranged.get("screen") or {}
+    for placement in arranged.get("windows") or []:
+        inside = (
+            0 <= placement["x"] <= screen.get("w", 0)
+            and 0 <= placement["y"] <= screen.get("h", 0)
+        )
+        check(f"排列坐标在屏幕内 hwnd={placement['hwnd']}", inside, str(placement))
+
     data("kuro_clear_status_all")
     data("kuro_switch_cat", {"id": original_active})
     data("kuro_set_settings", {"patch": {"statusPort": 27422}})

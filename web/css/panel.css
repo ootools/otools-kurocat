@@ -56,6 +56,7 @@ body {
 }
 .card h2 { font-size: 15px; margin: 0 0 10px; }
 .card-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; }
+.head-actions { display: flex; gap: 6px; flex-wrap: wrap; flex: none; }
 .sub, .hint { color: var(--muted); font-size: 12.5px; margin: 0 0 12px; }
 .hint { margin: 10px 0 0; line-height: 1.7; }
 .accent-card { border-color: color-mix(in srgb, var(--accent) 45%, var(--border)); }
@@ -104,6 +105,16 @@ textarea { resize: vertical; line-height: 1.6; }
   position: absolute; top: 8px; right: 8px; font-size: 10px; padding: 1px 6px;
   border-radius: 999px; background: var(--card); border: 1px solid var(--border); color: var(--muted);
 }
+.cat-screen {
+  position: absolute; top: 8px; left: 8px; font-size: 11px; padding: 2px 8px;
+  border-radius: 999px; border: 1px solid var(--border); background: var(--card);
+  color: var(--muted); cursor: pointer; z-index: 1;
+}
+.cat-screen:hover { border-color: var(--accent); color: var(--text); }
+.cat-card.on-screen .cat-screen {
+  background: var(--accent); border-color: var(--accent); color: #24161d; font-weight: 600;
+}
+:root[data-theme="dark"] .cat-card.on-screen .cat-screen { color: #1b1118; }
 .active-cat { display: flex; gap: 14px; align-items: center; flex-wrap: wrap; }
 .active-cat code { background: var(--soft); padding: 3px 8px; border-radius: 8px; }
 

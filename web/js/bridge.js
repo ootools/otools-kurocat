@@ -61,19 +61,59 @@ const WINDOW_OPTIONS_3D = {
   height: 460,
 };
 
-export async function openPet(engine = '2d') {
+/**
+ * 多猫窗口命名契约（Panel 与宠物窗口必须完全一致）：
+ * - windowId: `pet-<catId>` / `pet3d-<catId>`，宿主只要求 1~256 字节无控制字符；
+ * - title:    `KuroCat · 桌宠 · <catId>`，前缀与 native/window.rs 的
+ *             PET_TITLE_PREFIX 对齐，EnumWindows 才能枚举到并一键排列；
+ * - url:      `pet.html?cat=<catId>`，宠物窗口据此渲染指定猫而非全局 activeCat。
+ * 不传 catId 时保留旧的单窗口命名，兼容已有用户与 pet3d.js 的 2D 降级。
+ */
+export const PET_TITLE_PREFIX = 'KuroCat · 桌宠';
+
+function petWindowId(catId, use3d) {
+  const base = use3d ? 'pet3d' : 'pet';
+  return catId ? `${base}-${catId}` : base;
+}
+
+export function petTitle(catId, use3d) {
+  const base = use3d ? `${PET_TITLE_PREFIX} 3D` : PET_TITLE_PREFIX;
+  return catId ? `${base} · ${catId}` : base;
+}
+
+/** 当前宠物窗口的标识；Panel 页面调用时 catId 为空。 */
+export function currentPet() {
+  const catId = new URLSearchParams(location.search).get('cat') || '';
+  const use3d = /(^|\/)pet3d\.html$/.test(location.pathname);
+  return {
+    catId,
+    engine: use3d ? '3d' : '2d',
+    title: petTitle(catId, use3d),
+    windowId: petWindowId(catId, use3d),
+  };
+}
+
+export async function openPet(engine = '2d', catId = '') {
   const use3d = engine === '3d';
+  const safeId = String(catId || '').slice(0, 200);
   return hostInvoke('open_custom_plugin_window', {
-    windowId: use3d ? 'pet3d' : 'pet',
-    title: use3d ? 'KuroCat · 桌宠 3D' : 'KuroCat · 桌宠',
-    url: use3d ? 'pet3d.html' : 'pet.html',
+    windowId: petWindowId(safeId, use3d),
+    title: petTitle(safeId, use3d),
+    url: use3d
+      ? (safeId ? `pet3d.html?cat=${encodeURIComponent(safeId)}` : 'pet3d.html')
+      : (safeId ? `pet.html?cat=${encodeURIComponent(safeId)}` : 'pet.html'),
     options: use3d ? WINDOW_OPTIONS_3D : WINDOW_OPTIONS,
   });
 }
 
-export async function closePet(engine) {
-  const windowId = engine === '3d' ? 'pet3d' : engine === '2d' ? 'pet' : undefined;
-  return hostInvoke('close_custom_plugin_windows', windowId ? { windowId } : {});
+/** 收起全部猫咪窗口（宿主命令不支持按 windowId 关闭）。 */
+export async function closePet() {
+  return hostInvoke('close_custom_plugin_windows', {});
+}
+
+/** 只收起一只猫：native 按精确 window title 找到 HWND 后发 WM_CLOSE。 */
+export async function closePetWindow(engine, catId) {
+  return call('kuro_window_close', { title: petTitle(catId, engine === '3d') });
 }
 
 export async function listWindows() {

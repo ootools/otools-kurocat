@@ -30,6 +30,29 @@
   鼠标穿透与置顶仍走宿主 `windowControl`。
 - 窗口内 `window.otools` 与 Panel 同源共享存储，二者都通过 native dispatch 读写同一份 cats/settings。
 
+#### 多猫独立窗口（数量不限）
+
+宿主 `open_custom_plugin_window` 用不同 `windowId` 可同时创建多个实例，相同 `windowId` 只唤回；
+`url` 支持 query。插件据此定下命名契约（`web/js/bridge.js`，Panel 与宠物窗口共用）：
+
+| 项 | 取值 |
+| --- | --- |
+| `windowId` | `pet-<catId>` / `pet3d-<catId>`（不传 catId 时保留历史 `pet` / `pet3d`） |
+| `title` | `KuroCat · 桌宠 · <catId>` / `KuroCat · 桌宠 3D · <catId>` |
+| `url` | `pet.html?cat=<catId>` / `pet3d.html?cat=<catId>` |
+
+- 标题前缀与 `native/src/window.rs::PET_TITLE_PREFIX` 一致，Win32 `EnumWindows` 才能归类。
+- 宠物窗口用 `currentPet()` 读 query，按 `catId` 从 `kuro_state.cats.cats` 取自己的猫，
+  不再依赖全局 `activeCat`；找不到（被删）时回落到全局 activeCat。
+- 大肥鱼强制 `engine='2d'`，与上游 `wants3DNow()` 排除 `dafeiyu` 一致。
+- `close_custom_plugin_windows` 宿主命令**不支持按 windowId 关闭**（会关掉全部），
+  单只下屏改走 native `kuro_window_close` + 精确标题。
+- `kuro_window_arrange` 用纯函数 `compute_placements()` 算网格：
+  列从右往左、行从下往上，从右下角铺到屏幕边缘；超出容量的窗口夹到边距内。
+  单元测试覆盖右下角起点、换行与越界夹取。
+- Panel 的上屏名单存 `localStorage['kurocat.onscreen.v1']`，只记 `{id, engine}`；
+  刷新时按 native 猫咪列表清掉已删除的残留项。
+
 ### 2.2 MCP（native backend）
 
 `plugin.json`：

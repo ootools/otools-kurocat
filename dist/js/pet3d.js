@@ -1,8 +1,13 @@
 /**
  * 3D 宠物窗口：用上游真实的 catEngine3d 渲染，OTools native 提供输入状态。
  */
-import { applyTheme, call, hostInvoke, onThemeChange, openPet, windowControl } from './bridge.js';
+import {
+  applyTheme, call, closePetWindow, currentPet, hostInvoke, onThemeChange, openPet, windowControl,
+} from './bridge.js';
 import { installPet3D } from './pet3d-engine.js';
+
+// 多猫模式：URL ?cat=<id> 决定本窗口渲染谁；不带 cat 的历史窗口跟随全局 activeCat。
+const PET = currentPet();
 
 const canvas = document.getElementById('cat3d');
 const menu = document.getElementById('pet-menu');
@@ -37,8 +42,11 @@ async function refreshState() {
   try {
     const next = await call('kuro_state');
     const settings = next.cats?.settings || {};
+    const chosen = PET.catId
+      ? (next.cats?.cats || []).find((cat) => cat.id === PET.catId) || next.activeCat
+      : next.activeCat;
     state = {
-      cat: next.activeCat,
+      cat: chosen,
       settings,
       privacy: !!next.hook?.privacy,
     };
@@ -50,8 +58,8 @@ async function refreshState() {
     if (state.cat?.id === 'builtin-dafeiyu') {
       if (!handingOffTo2d) {
         handingOffTo2d = true;
-        await call('kuro_window_close', { title: 'KuroCat · 桌宠 3D' });
-        await openPet('2d');
+        await call('kuro_window_close', { title: PET.title });
+        await openPet('2d', PET.catId);
       }
       return;
     }
@@ -143,7 +151,7 @@ canvas.addEventListener('pointermove', (event) => {
 canvas.addEventListener('pointerdown', (event) => {
   if (event.button === 2) return;
   drag = { x: event.clientX, y: event.clientY, moved: false, pointerId: event.pointerId };
-  call('kuro_window_drag_begin', { title: 'KuroCat · 桌宠 3D' }).catch(() => { drag = null; });
+  call('kuro_window_drag_begin', { title: PET.title }).catch(() => { drag = null; });
 });
 
 function finishDrag() {
@@ -174,19 +182,25 @@ menu.addEventListener('click', async (event) => {
     else if (action === 'next') {
       const result = await call('kuro_state');
       const list = result.cats?.cats || [];
-      const index = list.findIndex((cat) => cat.id === result.activeCat?.id);
+      const index = list.findIndex((cat) => cat.id === (PET.catId || result.activeCat?.id));
       const next = list[(index + 1) % list.length];
-      if (next) await call('kuro_switch_cat', { id: next.id });
+      if (!next) return;
+      if (PET.catId) {
+        await call('kuro_window_close', { title: PET.title });
+        await openPet('3d', next.id);
+      } else {
+        await call('kuro_switch_cat', { id: next.id });
+      }
     } else if (action === 'pause') await togglePause();
-    else if (action === 'reset-pos') await call('kuro_window_reset_position', { title: 'KuroCat · 桌宠 3D' });
+    else if (action === 'reset-pos') await call('kuro_window_reset_position', { title: PET.title });
     else if (action === 'panel') {
       await hostInvoke('request_panel_open_plugin', { pluginRef: 'otools-kurocat', silent: false, files: null });
     } else if (action === 'switch-2d') {
       await call('kuro_set_settings', { patch: { renderEngine: '2d' } });
-      await closePet('3d');
-      await openPet('2d');
-    } else if (action === 'hide') await call('kuro_window_hide', { title: 'KuroCat · 桌宠 3D' });
-    else if (action === 'close') await call('kuro_window_close', { title: 'KuroCat · 桌宠 3D' });
+      await closePetWindow('3d', PET.catId);
+      await openPet('2d', PET.catId);
+    } else if (action === 'hide') await call('kuro_window_hide', { title: PET.title });
+    else if (action === 'close') await call('kuro_window_close', { title: PET.title });
   } catch (_) {}
   refreshState();
 });

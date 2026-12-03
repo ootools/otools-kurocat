@@ -2,8 +2,12 @@
  * 透明宠物窗口：轮询 native 输入/动作/状态，绘制猫咪并处理交互。
  * 这条窗口与 Panel 是同一个插件实例，共享 native 存储与设置。
  */
-import { applyTheme, call, hostInvoke, onThemeChange, windowControl } from './bridge.js';
+import { applyTheme, call, currentPet, hostInvoke, onThemeChange, openPet, windowControl } from './bridge.js';
 import { drawCat, keyLabel } from './cat-render.js';
+
+// 多猫模式：每只猫一个窗口，URL ?cat=<id> 决定本窗口渲染谁。
+// 不带 cat 的历史窗口继续跟随全局 activeCat。
+const PET = currentPet();
 
 const canvas = document.getElementById('cat');
 const ctx = canvas.getContext('2d');
@@ -111,8 +115,12 @@ function purr() {
 async function refreshState() {
   try {
     const next = await call('kuro_state');
+    // 指定猫窗口只跟着自己的 catId 走；找不到（被删掉）时回落到全局 activeCat。
+    const chosen = PET.catId
+      ? (next.cats?.cats || []).find((cat) => cat.id === PET.catId) || next.activeCat
+      : next.activeCat;
     state = {
-      cat: next.activeCat,
+      cat: chosen,
       settings: next.cats?.settings || {},
       statuses: next.statuses?.statuses || [],
       privacy: !!next.hook?.privacy,
@@ -253,7 +261,6 @@ setInterval(refreshState, 1500);
 refreshState();
 applyTheme();
 
-const PET_TITLE = 'KuroCat · 桌宠';
 let drag = null;
 
 canvas.addEventListener('pointermove', (event) => {
@@ -288,7 +295,7 @@ canvas.addEventListener('pointerdown', (event) => {
   try { canvas.setPointerCapture?.(event.pointerId); } catch (_) { /* 窗口拖动不依赖捕获 */ }
   // OTools 宿主没注册 tauri-plugin-window，plugin:window|start_dragging 不可用；
   // 用插件 native 后端直接移动自定义窗口。
-  call('kuro_window_drag_begin', { title: PET_TITLE }).catch(() => { drag = null; });
+  call('kuro_window_drag_begin', { title: PET.title }).catch(() => { drag = null; });
 });
 
 function finishDrag() {
@@ -328,9 +335,16 @@ menu.addEventListener('click', async (event) => {
     if (action === 'next') {
       const cats = await call('kuro_state');
       const list = cats.cats?.cats || [];
-      const index = list.findIndex((cat) => cat.id === cats.activeCat?.id);
+      const index = list.findIndex((cat) => cat.id === (PET.catId || cats.activeCat?.id));
       const next = list[(index + 1) % list.length];
-      if (next) await call('kuro_switch_cat', { id: next.id });
+      if (!next) return;
+      if (PET.catId) {
+        // 指定猫窗口：本窗口换成下一只，保持「每只猫一个窗口」不重复。
+        await call('kuro_window_close', { title: PET.title });
+        await openPet('2d', next.id);
+      } else {
+        await call('kuro_switch_cat', { id: next.id });
+      }
     } else if (action.startsWith('mood:')) {
       setMood(action.slice(5), 2200);
     } else if (action.startsWith('feed:')) {
@@ -340,11 +354,11 @@ menu.addEventListener('click', async (event) => {
     } else if (action === 'pause') {
       await togglePauseGuard();
     } else if (action === 'reset-pos') {
-      await call('kuro_window_reset_position', { title: PET_TITLE });
+      await call('kuro_window_reset_position', { title: PET.title });
     } else if (action === 'hide') {
-      await call('kuro_window_hide', { title: PET_TITLE });
+      await call('kuro_window_hide', { title: PET.title });
     } else if (action === 'close') {
-      await call('kuro_window_close', { title: PET_TITLE });
+      await call('kuro_window_close', { title: PET.title });
     } else if (action === 'panel') {
       // 不是把宠物窗口置前，而是请求宿主显示 Panel 并打开本插件页。
       await hostInvoke('request_panel_open_plugin', {

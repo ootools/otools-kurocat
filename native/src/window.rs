@@ -12,9 +12,9 @@ use std::sync::Mutex;
 mod platform {
     use windows_sys::Win32::Foundation::{HWND, POINT, RECT};
     use windows_sys::Win32::UI::WindowsAndMessaging::{
-        FindWindowW, GetCursorPos, GetSystemMetrics, GetWindowRect, PostMessageW, SetWindowPos,
-        ShowWindow, SW_HIDE, SWP_NOACTIVATE, SWP_NOSIZE, SWP_NOZORDER, WM_CLOSE, SM_CXSCREEN,
-        SM_CYSCREEN,
+        EnumWindows, FindWindowW, GetCursorPos, GetSystemMetrics, GetWindowRect, GetWindowTextLengthW,
+        GetWindowTextW, IsWindowVisible, PostMessageW, SetWindowPos, ShowWindow, SW_HIDE,
+        SWP_NOACTIVATE, SWP_NOSIZE, SWP_NOZORDER, WM_CLOSE, SM_CXSCREEN, SM_CYSCREEN,
     };
 
     pub fn find_window(title: &str) -> Option<usize> {
@@ -44,6 +44,17 @@ mod platform {
         (rect.left, rect.top)
     }
 
+    pub fn size(hwnd: usize) -> (i32, i32) {
+        let mut rect = RECT {
+            left: 0,
+            top: 0,
+            right: 0,
+            bottom: 0,
+        };
+        unsafe { GetWindowRect(hwnd as HWND, &mut rect) };
+        (rect.right - rect.left, rect.bottom - rect.top)
+    }
+
     pub fn move_to(hwnd: usize, x: i32, y: i32) {
         unsafe {
             SetWindowPos(
@@ -70,6 +81,45 @@ mod platform {
     pub fn screen_size() -> (i32, i32) {
         unsafe { (GetSystemMetrics(SM_CXSCREEN), GetSystemMetrics(SM_CYSCREEN)) }
     }
+
+    /// 枚举所有标题以 prefix 开头且可见的顶层窗口（用于多猫窗口）。
+    pub fn find_by_prefix(prefix: &str) -> Vec<(usize, String)> {
+        struct Ctx {
+            prefix_utf16: Vec<u16>,
+            out: Vec<(usize, String)>,
+        }
+        unsafe extern "system" fn callback(hwnd: HWND, lparam: isize) -> i32 {
+            let ctx = &mut *(lparam as *mut Ctx);
+            if IsWindowVisible(hwnd) == 0 {
+                return 1;
+            }
+            let len = GetWindowTextLengthW(hwnd);
+            if len <= 0 {
+                return 1;
+            }
+            let mut buf = vec![0u16; (len as usize) + 1];
+            let got = GetWindowTextW(hwnd, buf.as_mut_ptr(), buf.len() as i32) as usize;
+            if got == 0 {
+                return 1;
+            }
+            let title = String::from_utf16_lossy(&buf[..got]);
+            let wide: Vec<u16> = title.encode_utf16().collect();
+            if wide.len() >= ctx.prefix_utf16.len()
+                && wide[..ctx.prefix_utf16.len()] == ctx.prefix_utf16[..]
+            {
+                ctx.out.push((hwnd as usize, title));
+            }
+            1
+        }
+        let mut ctx = Ctx {
+            prefix_utf16: prefix.encode_utf16().collect(),
+            out: Vec::new(),
+        };
+        unsafe {
+            EnumWindows(Some(callback), &mut ctx as *mut Ctx as isize);
+        }
+        ctx.out
+    }
 }
 
 #[cfg(not(windows))]
@@ -83,12 +133,100 @@ mod platform {
     pub fn origin(_hwnd: usize) -> (i32, i32) {
         (0, 0)
     }
+    pub fn size(_hwnd: usize) -> (i32, i32) {
+        (300, 340)
+    }
     pub fn move_to(_hwnd: usize, _x: i32, _y: i32) {}
     pub fn hide(_hwnd: usize) {}
     pub fn close(_hwnd: usize) {}
     pub fn screen_size() -> (i32, i32) {
         (1920, 1080)
     }
+    pub fn find_by_prefix(_prefix: &str) -> Vec<(usize, String)> {
+        Vec::new()
+    }
+}
+
+/// 纯几何计算：给定屏幕尺寸与窗口 (hwnd, w, h) 列表，算出各自 (x, y)。
+/// 从右下角起网格排列：列从右往左，行从下往上；超出屏幕的窗口夹到边距内。
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct Placement {
+    hwnd: usize,
+    x: i32,
+    y: i32,
+    w: i32,
+    h: i32,
+}
+
+fn compute_placements(
+    windows: &[(usize, i32, i32)],
+    screen_w: i32,
+    screen_h: i32,
+    margin: i32,
+    gap: i32,
+) -> (Vec<Placement>, i32, i32) {
+    let max_w = windows.iter().map(|(_, w, _)| *w).max().unwrap_or(300);
+    let max_h = windows.iter().map(|(_, _, h)| *h).max().unwrap_or(340);
+    let cell_w = (max_w + gap).max(1);
+    let cell_h = (max_h + gap).max(1);
+    let cols = ((screen_w - margin * 2 + gap) / cell_w).max(1);
+
+    let placed: Vec<Placement> = windows
+        .iter()
+        .enumerate()
+        .map(|(index, (hwnd, w, h))| {
+            let col = (index % cols as usize) as i32;
+            let row = (index / cols as usize) as i32;
+            let right = screen_w - margin - col * cell_w;
+            let bottom = screen_h - margin - row * cell_h;
+            Placement {
+                hwnd: *hwnd,
+                x: (right - *w).max(margin),
+                y: (bottom - *h).max(margin),
+                w: *w,
+                h: *h,
+            }
+        })
+        .collect();
+    let rows = (placed.len() as i32 + cols - 1) / cols;
+    (placed, cols, rows)
+}
+
+/// 把标题以「KuroCat · 桌宠」开头的所有窗口从右下角起网格排列，直到铺满屏幕。
+/// 窗口尺寸不同（2D 300×340 / 3D 420×460），统一以各自实际尺寸占位，
+/// 按行从下往上、列从右往左排；超出屏幕的窗口叠到最上一行右侧。
+pub fn arrange(prefix: &str) -> Result<Value, String> {
+    let mut windows: Vec<(usize, i32, i32)> = platform::find_by_prefix(prefix)
+        .into_iter()
+        .map(|(hwnd, _)| {
+            let (w, h) = platform::size(hwnd);
+            (hwnd, if w > 0 { w } else { 300 }, if h > 0 { h } else { 340 })
+        })
+        .collect();
+    if windows.is_empty() {
+        return Ok(json!({ "arranged": 0, "windows": [] }));
+    }
+    // 按 hwnd 排序保证排列稳定。
+    windows.sort_by_key(|(hwnd, _, _)| *hwnd);
+
+    let (screen_w, screen_h) = platform::screen_size();
+    let margin = 8i32;
+    let gap = 12i32;
+    let (placed, cols, rows) = compute_placements(&windows, screen_w, screen_h, margin, gap);
+    let placed_json: Vec<Value> = placed
+        .iter()
+        .map(|p| {
+            platform::move_to(p.hwnd, p.x, p.y);
+            json!({ "hwnd": p.hwnd, "x": p.x, "y": p.y, "w": p.w, "h": p.h })
+        })
+        .collect();
+    Ok(json!({
+        "arranged": placed_json.len(),
+        "cols": cols,
+        "rows": rows,
+        "screen": { "w": screen_w, "h": screen_h },
+        "windows": placed_json,
+    }))
 }
 
 struct DragState {
@@ -100,11 +238,12 @@ struct DragState {
 }
 
 static DRAG: Mutex<Option<DragState>> = Mutex::new(None);
-const PET_TITLE: &str = "KuroCat · 桌宠";
+/// 多猫窗口标题统一前缀：2D/3D/带猫名都从这里起头，便于 EnumWindows 归类。
+pub const PET_TITLE_PREFIX: &str = "KuroCat · 桌宠";
 
 fn handle(title: &str) -> Result<usize, String> {
     platform::find_window(title)
-        .or_else(|| platform::find_window(PET_TITLE))
+        .or_else(|| platform::find_window(PET_TITLE_PREFIX))
         .ok_or_else(|| format!("找不到宠物窗口：{title}"))
 }
 
@@ -165,4 +304,56 @@ pub fn reset_position(title: &str) -> Result<Value, String> {
     let (x, y) = (screen_w - 320, screen_h - 380);
     platform::move_to(hwnd, x.max(0), y.max(0));
     Ok(json!({ "x": x, "y": y }))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn arrangement_starts_bottom_right_and_fills_right_to_left() {
+        // 1920×1080 屏幕，边距 8、间距 12，4 只 300×340 的猫全部放同一行。
+        // cell = 312×352，cols = (1920-16+12)/312 = 6。
+        let windows = vec![
+            (1usize, 300, 340),
+            (2, 300, 340),
+            (3, 300, 340),
+            (4, 300, 340),
+        ];
+        let (placed, cols, rows) = compute_placements(&windows, 1920, 1080, 8, 12);
+        assert_eq!(cols, 6);
+        assert_eq!(rows, 1);
+        // 第 1 只贴右下角：x = 1920-8-300 = 1612, y = 1080-8-340 = 732。
+        assert_eq!(placed[0], Placement { hwnd: 1, x: 1612, y: 732, w: 300, h: 340 });
+        // 第 2 只左移一个 cell：x = 1612-312 = 1300。
+        assert_eq!(placed[1].x, 1300);
+        assert_eq!(placed[1].y, 732);
+        assert_eq!(placed[2].x, 988);
+        assert_eq!(placed[3].x, 676);
+    }
+
+    #[test]
+    fn arrangement_wraps_to_row_above() {
+        // 窄屏 700×500，cell=312×352，cols=(700-16+12)/312=2。
+        // 3 只猫：第 3 只换到上一行。
+        let windows = vec![(1usize, 300, 340), (2, 300, 340), (3, 300, 340)];
+        let (placed, cols, rows) = compute_placements(&windows, 700, 500, 8, 12);
+        assert_eq!(cols, 2);
+        assert_eq!(rows, 2);
+        assert_eq!(placed[0].x, 392); // 700-8-300
+        assert_eq!(placed[1].x, 80);  // 392-312
+        // 第 3 只：row=1，bottom = 500-8-352 = 140，y = 140-340 = -200 → clamp 到 margin=8。
+        assert_eq!(placed[2].x, 392);
+        assert_eq!(placed[2].y, 8);
+    }
+
+    #[test]
+    fn arrangement_clamps_single_window_inside_screen() {
+        let windows = vec![(9usize, 300, 340)];
+        let (placed, cols, rows) = compute_placements(&windows, 320, 200, 8, 12);
+        assert_eq!(cols, 1);
+        assert_eq!(rows, 1);
+        assert_eq!(placed[0].x, 12); // 320-8-300，仍在屏幕内
+        assert_eq!(placed[0].y, 8);  // 200-8-340 < 8，夹到边距
+    }
 }

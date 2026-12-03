@@ -23,9 +23,10 @@
         <p>透明置顶 · 键鼠陪伴 · AI 编程进度气泡 · 宿主 MCP 工具</p>
       </div>
       <div class="hero-actions">
-        <button id="btn-toggle-pet" class="btn primary">召唤猫咪</button>
+        <button id="btn-toggle-pet" class="btn primary">召唤主猫</button>
+        <button id="btn-arrange" class="btn ghost">一键排列</button>
         <button id="btn-reset-pos" class="btn ghost">重置位置</button>
-        <button id="btn-close-pet" class="btn ghost">收起</button>
+        <button id="btn-close-pet" class="btn ghost">全部收起</button>
       </div>
     </header>
 
@@ -44,9 +45,13 @@
           <div class="card-head">
             <div>
               <h2>我的猫咪</h2>
-              <p class="sub">点击卡片切换；皮肤由原生后端保存，宠物窗口实时热更新。</p>
+              <p class="sub">数量不限。点卡片切换主猫；点「上屏」让每只猫住进独立窗口；「一键排列」按屏幕从右下角铺开。</p>
             </div>
-            <button id="btn-refresh" class="btn small">刷新</button>
+            <div class="head-actions">
+              <button id="btn-new-cat" class="btn small">+ 新建猫咪</button>
+              <button id="btn-summon-all" class="btn small">召唤全部</button>
+              <button id="btn-refresh" class="btn small">刷新</button>
+            </div>
           </div>
           <div id="cat-grid" class="cat-grid"></div>
         </div>
