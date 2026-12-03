@@ -29,7 +29,14 @@ let lastPointerAt = 0;
 let ready = false;
 let hookEnsured = false;
 let privacy = false;
-let treat = { active: false, flavor: 'tuna', progress: 0, x: 0, y: 0 };
+// 投喂状态机（对齐上游 KuroCat 的 6 阶段）：
+// tracking → approach → licking → afterglow，久不挤进入 impatient 拍爪。
+let treat = {
+  active: false, flavor: 'tuna', amount: 1, phase: 'tracking',
+  tipX: 232, tipY: 198, goalX: 232, goalY: 198,
+  since: 0, nearTime: 0, swatUntil: 0, swatSide: 1,
+  lickPhase: 0, popScale: 0, squeezing: false,
+};
 let treatHeld = false;
 let lastAudioAt = 0;
 let lastFrameAt = 0;
@@ -202,7 +209,14 @@ async function pollActions() {
         case 'boop': case 'chin': case 'dizzy': setMood(action.action, 2200); break;
         default:
           if (action.action.startsWith('feed:')) {
-            treat = { active: true, flavor: action.action.slice(5), progress: 0, x: 0, y: 0 };
+            const flavor = action.action.slice(5);
+            treat = {
+              active: true, flavor, amount: 1, phase: 'tracking',
+              tipX: 232, tipY: 198, goalX: 232, goalY: 198,
+              since: performance.now(), nearTime: 0, swatUntil: 0, swatSide: 1,
+              lickPhase: 0, popScale: 0, squeezing: false,
+            };
+            treatHeld = false;
             setMood('happy', 900);
           }
           break;
@@ -211,21 +225,82 @@ async function pollActions() {
   } catch (_) { /* 忽略 */ }
 }
 
+/** 投喂状态机：跟踪鼠标 → 靠近嘴边 → 挤则舔舐 → 吃完满足；久不挤则拍爪。 */
+function updateTreat(dt, t) {
+  if (!treat.active) {
+    treat.popScale += (0 - treat.popScale) * Math.min(1, dt * 14);
+    return;
+  }
+  // 猫嘴在逻辑坐标 (150, 200)；猫条尖端跟随鼠标（pointermove 写入 goalX/Y）。
+  const mouthX = 150;
+  const mouthY = 200;
+  const dist = Math.hypot(treat.goalX - mouthX, treat.goalY - mouthY);
+  const near = dist < 82;
+  const rate = (k) => 1 - Math.exp(-k * dt);
+
+  if (treat.phase === 'afterglow') {
+    treat.lickPhase += dt * 7.8;
+    if (t - treat.since > 2550) {
+      treat.active = false;
+      treatHeld = false;
+      treat.amount = 1;
+      setMood('pat', 1800);
+      call('kuro_trigger_action', { action: 'pat' }).catch(() => {});
+    }
+  } else if (near && treatHeld && treat.amount > 0.001) {
+    if (treat.phase !== 'licking') {
+      treat.phase = 'licking';
+      treat.since = t;
+      treat.nearTime = 0;
+      setMood('happy', 900);
+    }
+    // 猫嘴把猫条尖吸住一点，视觉上贴到嘴边。
+    treat.goalX = treat.goalX * 0.42 + (mouthX + 4) * 0.58;
+    treat.goalY = treat.goalY * 0.42 + (mouthY + 6) * 0.58;
+    treat.amount = Math.max(0, treat.amount - dt * 0.235);
+    treat.lickPhase += dt * 15.8;
+    treat.nearTime = 0;
+    if (treat.amount <= 0.001) {
+      treat.amount = 0;
+      treat.phase = 'afterglow';
+      treat.since = t;
+      treatHeld = false;
+      setMood('pat', 2200);
+    }
+  } else if (near) {
+    treat.nearTime += dt;
+    // 举到嘴边 3 秒还不挤 → 猫爪拍一下猫条。
+    if (treat.nearTime > 3 && t > treat.swatUntil + 1400) {
+      treat.swatUntil = t + 950;
+      treat.swatSide = treat.goalX < mouthX ? -1 : 1;
+      treat.nearTime = 1.2;
+      setMood('angry', 950);
+    }
+    treat.phase = t < treat.swatUntil ? 'impatient' : 'approach';
+  } else {
+    treat.nearTime = Math.max(0, treat.nearTime - dt * 1.4);
+    treat.phase = t < treat.swatUntil ? 'impatient' : 'tracking';
+  }
+
+  const wantPop = treat.phase === 'afterglow' ? 0 : 1;
+  treat.popScale += (wantPop - treat.popScale) * rate(wantPop ? 18 : 14);
+  treat.squeezing = treatHeld;
+  const follow = rate(treat.phase === 'licking' ? 24 : 20);
+  treat.tipX += (treat.goalX - treat.tipX) * follow;
+  treat.tipY += (treat.goalY - treat.tipY) * follow;
+  if (treat.phase === 'impatient') {
+    const wave = Math.sin(Math.max(0, Math.min(1, (treat.swatUntil - t) / 950)) * Math.PI);
+    treat.tipX += treat.swatSide * wave * 4.5;
+  }
+}
+
 function frame(t) {
   requestAnimationFrame(frame);
   const cap = Number(state.settings?.fpsCap || 0);
   if (cap && t - lastFrameAt < 1000 / cap - 1) return;
+  const dt = Math.min(0.05, Math.max(0, (t - lastFrameAt) / 1000));
   lastFrameAt = t;
-  if (treatHeld && treat.active) {
-    treat.progress = Math.min(1, treat.progress + 0.012);
-    if (treat.progress >= 1) {
-      treat.active = false;
-      treatHeld = false;
-      treat.progress = 0;
-      setMood('pat', 1800);
-      call('kuro_trigger_action', { action: 'pat' }).catch(() => {});
-    }
-  }
+  updateTreat(dt, t);
   if (state.settings?.idlePurr && !privacy && !typing && t - lastAudioAt > 2600) {
     sound(62, 0.5, 'sine', 0.03);
   }
@@ -270,6 +345,11 @@ canvas.addEventListener('pointermove', (event) => {
     y: ((event.clientY - rect.top) / rect.height) * 340,
   };
   lastPointerAt = performance.now();
+  // 投喂时猫条尖端跟随指针（上游 Churu 猫条的核心交互）。
+  if (treat.active) {
+    treat.goalX = Math.max(24, Math.min(276, mouse.x));
+    treat.goalY = Math.max(24, Math.min(286, mouse.y));
+  }
   if (!drag) return;
   if (Math.hypot(event.clientX - drag.x, event.clientY - drag.y) > 5) drag.moved = true;
   if (drag.moved) call('kuro_window_drag_move').catch(() => {});
@@ -279,8 +359,10 @@ canvas.addEventListener('pointerdown', (event) => {
   if (event.button === 2) return;
   const rect = canvas.getBoundingClientRect();
   const localY = ((event.clientY - rect.top) / rect.height) * 340;
-  if (treat.active && localY < 250) {
+  if (treat.active) {
     treatHeld = true;
+    treat.goalX = mouse.x;
+    treat.goalY = mouse.y;
     setMood('happy', 500);
     return;
   }
@@ -348,8 +430,15 @@ menu.addEventListener('click', async (event) => {
     } else if (action.startsWith('mood:')) {
       setMood(action.slice(5), 2200);
     } else if (action.startsWith('feed:')) {
-      treat = { active: true, flavor: action.slice(5), progress: 0, x: 0, y: 0 };
-      tip.textContent = '移到嘴边按住左键挤猫条 · 右键收起';
+      const flavor = action.slice(5);
+      treat = {
+        active: true, flavor, amount: 1, phase: 'tracking',
+        tipX: 232, tipY: 198, goalX: 232, goalY: 198,
+        since: performance.now(), nearTime: 0, swatUntil: 0, swatSide: 1,
+        lickPhase: 0, popScale: 0, squeezing: false,
+      };
+      treatHeld = false;
+      tip.textContent = '把猫条移到嘴边，按住左键挤 · 久不挤猫会拍爪';
       tip.style.opacity = '1';
     } else if (action === 'pause') {
       await togglePauseGuard();

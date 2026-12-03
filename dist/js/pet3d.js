@@ -22,6 +22,7 @@ let drag = null;
 let hookEnsured = false;
 let ready = false;
 let handingOffTo2d = false;
+let treatSqueezing = false;
 
 function resize() {
   const dpr = Math.min(window.devicePixelRatio || 1, 1.5);
@@ -119,7 +120,9 @@ async function pollActions() {
       if (action.action === 'switch') {
         driver.setCat(state.cat, true);
       } else if (action.action.startsWith('feed:')) {
-        driver.tap('chin');
+        // 上游 3D 引擎自带完整 Churu 猫条系统，直接交给它渲染。
+        driver.startTreat(action.action.slice(5));
+        showTip('把猫条移到嘴边，按住左键挤 · 久不挤猫会拍爪', 4200);
       } else if (action.action.startsWith('mood:')) {
         driver.mood(action.action.slice(5));
       } else {
@@ -143,6 +146,7 @@ canvas.addEventListener('pointermove', (event) => {
   const nx = ((event.clientX - rect.left) / rect.width) * 2 - 1;
   const ny = ((event.clientY - rect.top) / rect.height) * 2 - 1;
   driver?.mouseMove(nx, -ny);
+  if (driver?.treatActive()) driver.treatPointer(event.clientX, event.clientY, treatSqueezing);
   if (!drag) return;
   if (Math.hypot(event.clientX - drag.x, event.clientY - drag.y) > 5) drag.moved = true;
   if (drag.moved) call('kuro_window_drag_move').catch(() => {});
@@ -150,11 +154,21 @@ canvas.addEventListener('pointermove', (event) => {
 
 canvas.addEventListener('pointerdown', (event) => {
   if (event.button === 2) return;
+  if (driver?.treatActive()) {
+    treatSqueezing = true;
+    driver.treatPointer(event.clientX, event.clientY, true);
+    return;
+  }
   drag = { x: event.clientX, y: event.clientY, moved: false, pointerId: event.pointerId };
   call('kuro_window_drag_begin', { title: PET.title }).catch(() => { drag = null; });
 });
 
 function finishDrag() {
+  if (treatSqueezing) {
+    treatSqueezing = false;
+    driver?.treatPointer(0, 0, false);
+    return;
+  }
   if (!drag) return;
   const done = drag;
   drag = null;
@@ -178,7 +192,10 @@ menu.addEventListener('click', async (event) => {
   menu.hidden = true;
   try {
     if (action.startsWith('mood:')) driver?.mood(action.slice(5));
-    else if (action.startsWith('feed:')) driver?.tap('chin');
+    else if (action.startsWith('feed:')) {
+      driver?.startTreat(action.slice(5));
+      showTip('把猫条移到嘴边，按住左键挤 · 久不挤猫会拍爪', 4200);
+    }
     else if (action === 'next') {
       const result = await call('kuro_state');
       const list = result.cats?.cats || [];

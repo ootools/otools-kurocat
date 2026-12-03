@@ -165,8 +165,12 @@ function slantedEye(ctx, cx, cy, halfW, halfH, tilt, fill) {
 function drawEyes(ctx, cat, palette, opts) {
   const { mood, blink, mouse, t } = opts;
   const gaze = opts.eyeGaze === 'screen' ? 120 : 70;
+  const treatPhase = opts.treat?.phase;
+  // 舔舐/满足时眯眼享受；不耐烦时半眯并压眉。
+  const bliss = treatPhase === 'licking' || treatPhase === 'afterglow';
+  const impatient = treatPhase === 'impatient';
   const sleepy = mood === 'sleep' || cat.face?.eye === 'sleepy';
-  const closed = sleepy || blink > 0.82;
+  const closed = sleepy || bliss || blink > 0.82;
   const almond = cat.face?.eye === 'almond';
   const eyeY = 179;
   const angry = mood === 'angry';
@@ -177,7 +181,12 @@ function drawEyes(ctx, cat, palette, opts) {
     // 吊梢方向：外侧高、内侧低，愤怒时更斜。
     const tilt = (angry ? 0.42 : 0.26) * side;
     if (closed) {
-      line(ctx, [[eyeX - 13, eyeY + 2], [eyeX, eyeY + 6], [eyeX + 13, eyeY + 1]], palette.stripe, 2.6);
+      // 享受时是上弯的眯眼，睡觉才是下弯的闭眼。
+      if (bliss) {
+        line(ctx, [[eyeX - 13, eyeY + 4], [eyeX, eyeY - 5], [eyeX + 13, eyeY + 4]], palette.stripe, 2.6);
+      } else {
+        line(ctx, [[eyeX - 13, eyeY + 2], [eyeX, eyeY + 6], [eyeX + 13, eyeY + 1]], palette.stripe, 2.6);
+      }
       continue;
     }
     if (mood === 'happy' || mood === 'pat') {
@@ -223,6 +232,17 @@ function drawFace(ctx, cat, palette, opts) {
   // 鼻子 & 嘴
   triangle(ctx, [[145, 201], [155, 201], [150, 207]], palette.nose);
   const mood = opts.mood;
+  const treatPhase = opts.treat?.phase;
+  // 舔舐时舌头随 lickPhase 一伸一收；满足阶段舌头慢慢收回并舔嘴。
+  if (treatPhase === 'licking' || treatPhase === 'afterglow') {
+    const lick = treatPhase === 'licking'
+      ? 0.5 + 0.5 * Math.sin(opts.treat?.lickPhase || 0)
+      : Math.max(0, Math.sin((opts.treat?.lickPhase || 0) * 0.5)) * 0.72;
+    ctx.save();
+    ellipse(ctx, 150, 213 + lick * 7, 5.2, 2.6 + lick * 5.4, '#ee8e9e');
+    ellipse(ctx, 150, 212 + lick * 9, 2.4, 1.4 + lick * 2, '#f7b6c0');
+    ctx.restore();
+  }
   if (mood === 'happy' || mood === 'pat') {
     line(ctx, [[150, 208], [144, 214], [138, 209]], palette.stripe, 1.6);
     line(ctx, [[150, 208], [156, 214], [162, 209]], palette.stripe, 1.6);
@@ -242,6 +262,18 @@ function drawFace(ctx, cat, palette, opts) {
         [150 + side * 49, 198 + i * 10],
       ], whisker, 1.3);
     }
+  }
+  // 不耐烦：猫爪朝猫条方向拍一下，配上「= =」眼和汗珠。
+  if (treatPhase === 'impatient') {
+    const side = opts.treat?.swatSide || 1;
+    const wave = Math.sin((opts.t || 0) / 90);
+    ctx.save();
+    ellipse(ctx, 150 + side * 30 + wave * 6, 224, 12, 9, palette.paw);
+    ellipse(ctx, 150 + side * 30 + wave * 6, 221, 5, 2, withAlpha(palette.ear_inner, 0.8));
+    ctx.fillStyle = '#8fd3ff';
+    ctx.font = '11px system-ui, sans-serif';
+    ctx.fillText('💦', 196 - side * 8, 152);
+    ctx.restore();
   }
   if (opts.mood === 'boop') {
     ctx.save();
@@ -345,17 +377,122 @@ function drawAccessory(ctx, cat, palette, opts) {
   }
 }
 
+/** 猫条随阶段变化：剩余量决定管身长度，舔舐时肉泥被一口口吞进，满足阶段缩回消失。 */
 function drawTreat(ctx, palette, treat, t) {
   if (!treat || !treat.active) return;
-  const color = TREAT_COLORS[treat.flavor] || TREAT_COLORS.tuna;
-  const x = 150 + (treat.x || 0);
-  const y = 214 + (treat.y || 0) + Math.sin(t / 220) * 2;
+  const spec = TREAT_FLAVORS[treat.flavor] || TREAT_FLAVORS.tuna;
+  const pop = treat.popScale ?? 1;
+  if (pop <= 0.01) return;
+  const amount = Math.max(0, Math.min(1, treat.amount ?? 1));
+  const phase = treat.phase || 'tracking';
+  const x = treat.tipX ?? (150 + (treat.x || 0));
+  const y = treat.tipY ?? (214 + (treat.y || 0) + Math.sin(t / 220) * 2);
+  const mouthX = 150;
+  const onLeft = x < mouthX - 20;
+  const angle = onLeft ? Math.PI - 0.56 : 0.56;
+  const bodyLen = 20 + amount * 62;
+  const isLicking = phase === 'licking';
+  const lickBite = isLicking ? 0.5 + 0.5 * Math.sin(treat.lickPhase || 0) : 0;
+  // 跟踪/靠近阶段轻轻嗅探抖动；不耐烦时猫爪把猫条拍偏（抖动在 tipX 里已带）。
+  const sniff = phase === 'tracking' || phase === 'approach' ? Math.sin(t / 90) * 1.2 : 0;
+
   ctx.save();
-  roundRect(ctx, x - 5, y - 26, 10, 30, 4, '#e9e6df');
-  roundRect(ctx, x - 6, y - 4, 12, 16, 6, color);
-  ctx.globalAlpha = 0.9;
-  ellipse(ctx, x, y - 2, 4, 2, 'rgba(255,255,255,.6)');
+  ctx.translate(x + sniff, y);
+  ctx.scale(pop, pop);
+  ctx.rotate(angle);
+
+  // 1) 肉泥：随剩余量缩小；舔舐时一口一口被吞进（lickBite），挤压时鼓起。
+  if (amount > 0.01) {
+    const ps = isLicking ? 1.02 + 0.2 * (1 - lickBite)
+      : treat.squeezing ? 1.14 : 0.86 + amount * 0.14;
+    ctx.save();
+    ctx.scale(ps, ps);
+    ellipse(ctx, -1.5, 0.4, 7.8, 5.4, spec.pureeColor, -0.06);
+    ctx.save();
+    ctx.globalAlpha = 0.42;
+    ellipse(ctx, -3.5, 1.6, 1.1, 1.1, spec.pureeSpeck);
+    ellipse(ctx, 0.8, -1.2, 0.9, 0.9, spec.pureeSpeck);
+    ctx.restore();
+    ctx.save();
+    ctx.globalAlpha = 0.85;
+    ellipse(ctx, -3.6, -1.8, 2.8, 1.4, spec.pureeHighlight, -0.25);
+    ctx.restore();
+    ctx.restore();
+  }
+
+  // 2) 撕开的哑光锡纸领
+  const foil = ctx.createLinearGradient(4, -9, 4, 9);
+  foil.addColorStop(0, '#eef2f6');
+  foil.addColorStop(0.5, '#cfd6df');
+  foil.addColorStop(1, '#adb6c2');
+  triangle(ctx, [[4, -4.8], [13, -9.2], [13, 9.2], [4, 4.8]], foil);
+  ctx.save();
+  ctx.beginPath();
+  ctx.moveTo(4, -4.8); ctx.lineTo(13, -9.2); ctx.lineTo(13, 9.2); ctx.lineTo(4, 4.8);
+  ctx.closePath();
+  ctx.strokeStyle = '#5b6472'; ctx.lineWidth = 1.2; ctx.stroke();
   ctx.restore();
+
+  // 3) 包装：象牙白带 + 口味色下半 + 金线，长度随肉泥剩余缩短。
+  ctx.save();
+  ctx.beginPath();
+  ctx.moveTo(13, -10.2);
+  ctx.lineTo(13 + bodyLen, -12);
+  ctx.lineTo(13 + bodyLen, 12);
+  ctx.lineTo(13, 10.2);
+  ctx.closePath();
+  ctx.clip();
+  ctx.fillStyle = spec.pouchBase;
+  ctx.fillRect(12, -14, bodyLen + 4, 28);
+  ctx.fillStyle = spec.tubePrimary;
+  ctx.fillRect(12, -13, 8, 26);
+  const splitX = 13 + bodyLen * 0.46;
+  const grad = ctx.createLinearGradient(splitX, -12, splitX, 12);
+  grad.addColorStop(0, spec.tubeLight);
+  grad.addColorStop(0.36, spec.tubePrimary);
+  grad.addColorStop(1, spec.tubeDark);
+  ctx.fillStyle = grad;
+  ctx.fillRect(splitX, -14, bodyLen, 28);
+  ctx.fillStyle = spec.stripeColor;
+  ctx.fillRect(splitX - 2.2, -14, 2.6, 28);
+  ctx.fillRect(19.5, -14, 1.8, 28);
+  if (bodyLen > 42) {
+    const pillCx = (21 + splitX - 2) * 0.5;
+    roundRect(ctx, pillCx - 11, -5.2, 22, 10.4, 5, spec.tubePrimary);
+    ctx.fillStyle = '#fffaf2';
+    ctx.font = '700 6.4px "PingFang SC", "Microsoft YaHei", sans-serif';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(spec.labelEn, pillCx, 0);
+  }
+  ctx.restore();
+  ctx.restore();
+}
+
+/** 舔舐 / 满足阶段的心心：由 phase 起始时间做确定性种子，无需额外状态同步。 */
+function drawTreatHearts(ctx, palette, treat, t) {
+  if (!treat || !treat.active) return;
+  const phase = treat.phase;
+  if (phase !== 'licking' && phase !== 'afterglow') return;
+  const seed = treat.since || 0;
+  const color = palette.ear_inner || '#e290b2';
+  const count = phase === 'afterglow' ? 5 : 2;
+  for (let i = 0; i < count; i += 1) {
+    const period = 1250;
+    const birth = seed + i * (phase === 'afterglow' ? 130 : 460);
+    const age = (t - birth) % period;
+    if (age < 0 || age > period) continue;
+    const progress = age / period;
+    const side = i % 2 ? 1 : -1;
+    const x = 150 + side * (34 + (i % 3) * 9) + Math.sin(t / 280 + i) * 5;
+    const y = 148 - progress * 58;
+    ctx.save();
+    ctx.globalAlpha = Math.max(0, 1 - progress) * 0.9;
+    ctx.font = `${12 + (i % 3) * 2}px system-ui, sans-serif`;
+    ctx.fillStyle = color;
+    ctx.fillText('♥', x, y);
+    ctx.restore();
+  }
 }
 
 function drawPaws(ctx, palette, opts) {
@@ -486,7 +623,43 @@ function drawKeyboard(ctx, palette, settings, lastKey, t) {
   ctx.restore();
 }
 
-export const TREAT_COLORS = { tuna: '#8fd3ff', chicken: '#ffd166', salmon: '#ff9f8f', bonito: '#b9c7d6' };
+/**
+ * 投喂口味配色：直接取自上游 KuroCat `treatTypes.ts::TREAT_FLAVORS`，
+ * 5 种口味各自有包装主色 / 深 / 浅、金线、肉泥色与高光，不只是换个颜色。
+ * 列表顺序也与上游 TREAT_FLAVOR_LIST 一致。
+ */
+export const TREAT_FLAVORS = {
+  chicken: {
+    id: 'chicken', name: '鲜鸡肉猫条', shortName: '鲜鸡肉', labelEn: 'SASAMI', icon: '🍗',
+    pouchBase: '#f7f2e7', tubePrimary: '#cc853b', tubeDark: '#91571e', tubeLight: '#e9c08e',
+    stripeColor: '#d8b97c', pureeColor: '#e6cca6', pureeSpeck: '#c8aa7f', pureeHighlight: '#faf0db',
+  },
+  salmon: {
+    id: 'salmon', name: '三文鱼猫条', shortName: '三文鱼', labelEn: 'SALMON', icon: '🍣',
+    pouchBase: '#f6efe9', tubePrimary: '#cf776e', tubeDark: '#974a42', tubeLight: '#ebbcb6',
+    stripeColor: '#dbb884', pureeColor: '#e4b79a', pureeSpeck: '#c79374', pureeHighlight: '#f9e4d4',
+  },
+  lobster: {
+    id: 'lobster', name: '鲜龙虾猫条', shortName: '鲜龙虾', labelEn: 'LOBSTER', icon: '🦞',
+    pouchBase: '#fff5ec', tubePrimary: '#d93829', tubeDark: '#8f1d14', tubeLight: '#f68d76',
+    stripeColor: '#f2c14e', pureeColor: '#f2b895', pureeSpeck: '#d9855b', pureeHighlight: '#ffe8d6',
+  },
+  tuna: {
+    id: 'tuna', name: '金枪鱼猫条', shortName: '金枪鱼', labelEn: 'MAGURO', icon: '🐟',
+    pouchBase: '#f5efe4', tubePrimary: '#bf4c54', tubeDark: '#872f37', tubeLight: '#e39ca0',
+    stripeColor: '#d4b072', pureeColor: '#dbb592', pureeSpeck: '#be916c', pureeHighlight: '#f4dfc9',
+  },
+  bonito: {
+    id: 'bonito', name: '海盐鲣鱼猫条', shortName: '海盐鲣鱼', labelEn: 'KATSUO', icon: '🌊',
+    pouchBase: '#f1f2ee', tubePrimary: '#4d7c9e', tubeDark: '#2f5370', tubeLight: '#97bad4',
+    stripeColor: '#c9b385', pureeColor: '#d8bc9a', pureeSpeck: '#b89874', pureeHighlight: '#f2e4d1',
+  },
+};
+export const TREAT_FLAVOR_LIST = Object.values(TREAT_FLAVORS);
+/** 兼容旧引用：旧版只有 4 种口味的单色映射。 */
+export const TREAT_COLORS = Object.fromEntries(
+  Object.entries(TREAT_FLAVORS).map(([id, spec]) => [id, spec.tubePrimary]),
+);
 
 function drawTailTap(ctx, palette, opts, t) {
   const from = { x: 196, y: 250 };
@@ -598,6 +771,7 @@ export function drawCat(ctx, view) {
     drawAccessory(ctx, cat, palette, opts);
     drawPaws(ctx, palette, opts);
     drawTreat(ctx, palette, opts.treat, t);
+    drawTreatHearts(ctx, palette, opts.treat, t);
     if (opts.privacy) drawPrivacyCover(ctx, palette, t);
     if (opts.mood === 'happy' || opts.mood === 'pat' || opts.mood === 'chin') drawHearts(ctx, t, palette.ear_inner || '#e290b2');
     if (opts.mood === 'angry') {

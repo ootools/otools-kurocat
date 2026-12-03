@@ -10,6 +10,7 @@ import { BUILTIN_WEB_CATS } from './builtinCats';
 import type { KeyboardLayoutId } from './keyboardLayout';
 import type { KeyboardOrientation, TailKeyMode } from './tailKeyTypes';
 import type { HandoverStageHost } from './stubs/handoverStage';
+import type { TreatFlavor } from './treatTypes';
 
 type SkinPatch = {
   id?: string;
@@ -152,6 +153,23 @@ export class Pet3DDriver {
   public tap(zone: 'head' | 'chin' | 'body' | 'tail'): void {
     if (zone === 'head' || zone === 'chin') this.engine.applyRemotePet(zone);
     else this.engine.applyRemoteTap(zone === 'tail' ? 'tail' : 'body');
+  }
+
+  /** 投喂：直接调上游 3D 引擎自带的 Churu 猫条系统（6 阶段 + 口味材质）。 */
+  public startTreat(flavor: string): void {
+    this.engine.startTreatMode(flavor as TreatFlavor);
+  }
+
+  public stopTreat(): void {
+    this.engine.stopTreatMode();
+  }
+
+  public treatPointer(clientX: number, clientY: number, squeezing: boolean): void {
+    this.engine.setTreatPointer(clientX, clientY, squeezing);
+  }
+
+  public treatActive(): boolean {
+    return this.engine.getTreatStatus().active;
   }
 
   public mood(name: string): void {

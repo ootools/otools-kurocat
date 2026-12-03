@@ -47201,6 +47201,19 @@ var Pet3DDriver = class {
     if (zone === "head" || zone === "chin") this.engine.applyRemotePet(zone);
     else this.engine.applyRemoteTap(zone === "tail" ? "tail" : "body");
   }
+  /** 投喂：直接调上游 3D 引擎自带的 Churu 猫条系统（6 阶段 + 口味材质）。 */
+  startTreat(flavor) {
+    this.engine.startTreatMode(flavor);
+  }
+  stopTreat() {
+    this.engine.stopTreatMode();
+  }
+  treatPointer(clientX, clientY, squeezing) {
+    this.engine.setTreatPointer(clientX, clientY, squeezing);
+  }
+  treatActive() {
+    return this.engine.getTreatStatus().active;
+  }
   mood(name) {
     const demos = {
       happy: () => this.engine.triggerHappyDemo(),
