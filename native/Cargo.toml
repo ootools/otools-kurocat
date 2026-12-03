@@ -24,5 +24,7 @@ windows-sys = { version = "0.59", features = [
 [profile.release]
 opt-level = "s"
 lto = true
-strip = true
+# 不要 strip：cargo 在 macOS 上用 rust-objcopy 改写 Mach-O，某些布局下 dyld 会以
+# 「mis-aligned LINKEDIT string pool」拒绝加载插件 dylib（主仓 otools-cad-viewer 踩过）。
+strip = "none"
 panic = "unwind"

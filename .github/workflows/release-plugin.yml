@@ -1,4 +1,8 @@
-# 发布：tag v* 或手动触发 → Windows 原生库编译 → 打包 .oplg → GitHub Release → 可选上架市场
+# 发布：tag v* 或手动触发 → 三平台原生库 + 前端并行构建 → 合并打包 .oplg → GitHub Release → 可选上架市场
+#
+# 原生库必须三平台齐全：宿主按 `lib/<platform>` 加载（macOS.dylib / Windows.dll / Linux.so），
+# 只打 Windows.dll 的包在 macOS 上会「native 未启用」，插件面板一片空白。
+# macOS 两架构用 lipo 合成通用二进制并 ad-hoc 签名，与主仓 plugin-pack.yml 保持一致。
 name: release-plugin
 run-name: "KuroCat 插件${{ inputs.dry_run && '验证' || '发布' }} · ${{ inputs.display_version || github.ref_name }}"
 
@@ -27,23 +31,18 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  build:
-    runs-on: windows-latest
+  meta:
+    runs-on: ubuntu-latest
     outputs:
-      version: ${{ steps.meta.outputs.version }}
-      release_tag: ${{ steps.meta.outputs.release_tag }}
+      version: ${{ steps.resolve.outputs.version }}
+      release_tag: ${{ steps.resolve.outputs.release_tag }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
           node-version: "22"
-      - uses: dtolnay/rust-toolchain@stable
-
-      - name: 安装前端依赖
-        run: npm ci
-
       - name: 解析版本
-        id: meta
+        id: resolve
         shell: bash
         run: |
           VERSION="${{ inputs.display_version }}"
@@ -55,38 +54,134 @@ jobs:
             exit 1
           fi
 
+  build-web:
+    needs: meta
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: 安装前端依赖
+        run: npm ci
       - name: 构建前端
         shell: bash
         run: |
           node scripts/build-3d.mjs
           node scripts/build-dafeiyu.mjs
           node scripts/build-web.mjs
+      - uses: actions/upload-artifact@v4
+        with:
+          name: plugin-web
+          path: dist
+          if-no-files-found: error
 
+  build-native:
+    needs: meta
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: windows-latest
+            artifact_name: windows
+            output_name: Windows.dll
+            built_name: otools_kurocat_native.dll
+          - os: ubuntu-latest
+            artifact_name: linux
+            output_name: Linux.so
+            built_name: libotools_kurocat_native.so
+          - os: macos-latest
+            artifact_name: macos-arm64
+            output_name: macOS-arm64.dylib
+            built_name: libotools_kurocat_native.dylib
+          - os: macos-15-intel
+            artifact_name: macos-x86_64
+            output_name: macOS-x86_64.dylib
+            built_name: libotools_kurocat_native.dylib
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: |
+            native -> target
+          key: kurocat-${{ matrix.artifact_name }}
       - name: 构建原生库
         shell: bash
+        run: cargo build --release --manifest-path native/Cargo.toml --target-dir native/target
+      - name: 归档原生库
+        shell: bash
         run: |
-          cargo build --release --manifest-path native/Cargo.toml --target-dir native/target
-          mkdir -p lib
-          cp native/target/release/otools_kurocat_native.dll lib/Windows.dll
+          mkdir -p artifacts/lib
+          cp "native/target/release/${{ matrix.built_name }}" "artifacts/lib/${{ matrix.output_name }}"
+          ls -lh "artifacts/lib/${{ matrix.output_name }}"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: plugin-native-${{ matrix.artifact_name }}
+          path: artifacts/lib/*
+          if-no-files-found: error
 
+  package:
+    needs: [meta, build-web, build-native]
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: 取前端产物
+        uses: actions/download-artifact@v4
+        with:
+          name: plugin-web
+          path: dist
+      - name: 取原生库
+        uses: actions/download-artifact@v4
+        with:
+          pattern: plugin-native-*
+          merge-multiple: true
+          path: lib
+      - name: 合并 macOS 双架构并签名
+        shell: bash
+        run: |
+          set -euo pipefail
+          arm="lib/macOS-arm64.dylib"
+          intel="lib/macOS-x86_64.dylib"
+          universal="lib/macOS.dylib"
+          if [[ ! -f "$arm" || ! -f "$intel" ]]; then
+            echo "缺少 macOS 原生库：$(ls -1 lib)" >&2
+            exit 1
+          fi
+          lipo -create "$arm" "$intel" -output "$universal"
+          codesign --force --sign - --timestamp=none "$universal"
+          rm -f "$arm" "$intel"
+          lipo -info "$universal"
+          ls -lh lib
       - name: 打包并校验
         shell: bash
         run: |
-          node scripts/pack-plugin.mjs --out dist-pack --version "${{ steps.meta.outputs.version }}"
+          node scripts/pack-plugin.mjs --out dist-pack --version "${{ needs.meta.outputs.version }}"
           node scripts/verify-plugin.mjs dist-pack
-
       - uses: actions/upload-artifact@v4
         with:
           name: oplg
           path: dist-pack/*
           if-no-files-found: error
 
+  release:
+    needs: [meta, package]
+    if: ${{ !inputs.dry_run }}
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: oplg
+          path: dist-pack
       - name: 创建 Release
-        if: ${{ !inputs.dry_run }}
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: ${{ steps.meta.outputs.release_tag }}
-          name: KuroCat OTools 插件 ${{ steps.meta.outputs.version }}
+          tag_name: ${{ needs.meta.outputs.release_tag }}
+          name: KuroCat OTools 插件 ${{ needs.meta.outputs.version }}
           files: |
             dist-pack/*.oplg
             dist-pack/plugin.json
@@ -95,7 +190,7 @@ jobs:
           generate_release_notes: true
 
   publish:
-    needs: build
+    needs: [meta, package, release]
     if: ${{ !inputs.dry_run && (inputs.publish_market || vars.OTOOLS_PUBLISH_MARKET == 'true') }}
     runs-on: ubuntu-latest
     environment: release
@@ -122,7 +217,7 @@ jobs:
           XYCLOUD_PAT: ${{ secrets.XYCLOUD_PAT }}
           OTOOLS_MARKET_API: ${{ vars.OTOOLS_MARKET_API || 'https://otools-api.lingyun.net/api/v1/otools/plugin/publish' }}
           GITHUB_REPOSITORY: ${{ github.repository }}
-          RELEASE_TAG: ${{ needs.build.outputs.release_tag }}
-          RELEASE_VERSION: ${{ needs.build.outputs.version }}
+          RELEASE_TAG: ${{ needs.meta.outputs.release_tag }}
+          RELEASE_VERSION: ${{ needs.meta.outputs.version }}
           PLUGIN_MANIFEST: release-assets/plugin.json
         run: node scripts/publish-market.mjs

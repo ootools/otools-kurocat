@@ -13,6 +13,8 @@ const to = path.join(root, 'dist');
 fs.rmSync(to, { recursive: true, force: true });
 fs.mkdirSync(to, { recursive: true });
 for (const name of fs.readdirSync(from, { recursive: true })) {
+  // .DS_Store 之类的点文件不往包里带（.gitignore 拦得住 git，拦不住 pack-plugin 的 walk）
+  if (String(name).split('/').some((part) => part.startsWith('.'))) continue;
   const src = path.join(from, name);
   const dst = path.join(to, name);
   const stat = fs.statSync(src);

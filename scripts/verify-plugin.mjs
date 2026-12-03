@@ -145,6 +145,15 @@ function main() {
   if (nativeEnabled) {
     if (nativeLibs.length === 0) fail('plugin.json 启用了 native，但包内没有 lib/*.dll|so|dylib');
     ok(`原生库：${nativeLibs.map((e) => `${e.name} ${(e.data.length / 1048576).toFixed(2)}MB`).join(', ')}`);
+    // 宿主按平台加载同名库（platform_lib_name），少一个平台就等于该平台整插件不可用：
+    // 面板会卡在「原生后端不可用」，桌宠窗口也开不出来。发布包必须三平台齐全。
+    const required = ['lib/Windows.dll', 'lib/macOS.dylib', 'lib/Linux.so'];
+    const missing = required.filter((name) => !names.includes(name));
+    if (missing.length) {
+      console.log(`⚠ 缺少平台原生库：${missing.join(', ')}（这些平台装上去会「原生后端不可用」）`);
+    } else {
+      ok('三平台原生库齐全（Windows / macOS / Linux）');
+    }
   }
 
   const wasm = entries.filter((e) => e.name.endsWith('.wasm'));
