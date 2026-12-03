@@ -23,6 +23,8 @@ let actionSeq = 0;
 // （「召唤全部」时每只猫都会把之前那条 feed 再演一次，全部张嘴要猫条）。
 let seqSeeded = false;
 let hookEnsured = false;
+// 输入来源：'host'（otools.input，宿主装一份钩子）| 'native'（插件自己的钩子）| 'none'
+let inputSource = 'none';
 let ready = false;
 let treatSqueezing = false;
 const drag = createPetDrag({ title: PET.title, onTap: () => driver?.tap('head') });
@@ -44,6 +46,12 @@ function resize() {
 
 async function togglePauseGuard() {
   try {
+    if (inputSource === 'host') {
+      const current = await window.otools.input.status();
+      await window.otools.input.pause(!current.paused);
+      showTip(current.paused ? '已恢复监听' : '已暂停监听', 1800);
+      return;
+    }
     const current = await call('kuro_hook_status');
     await call('kuro_hook_pause', { paused: !current.paused });
     showTip(current.paused ? '已恢复监听' : '已暂停监听', 1800);
@@ -69,13 +77,9 @@ async function refreshState() {
       driver.applySettings(settings);
       driver.setPrivacy(!!next.hook?.privacy);
     }
-    // 全局键鼠钩子：平台不支持（Linux）就不装；权限没给（macOS 输入监控）
-    // 也不要每 1.5s 重试一次，直接把原因显示出来。
-    if (!hookEnsured && next.hook?.supported !== false) {
+    if (!hookEnsured) {
       hookEnsured = true;
-      call('kuro_hook_install')
-        .then(() => call('kuro_hook_pause', { paused: settings.captureInput === false }))
-        .catch((error) => showTip(`键鼠监听未启用：${toError(error).message}`, 8000));
+      void setupInput(next.hook, settings);
     }
     if (!ready) {
       ready = true;
@@ -86,18 +90,50 @@ async function refreshState() {
   }
 }
 
+/**
+ * 输入来源：优先用宿主的 `otools.input`（apiVersion >= 13），老宿主回落 native 钩子。
+ */
+async function setupInput(hook, settings) {
+  const api = window.otools;
+  if ((Number(api?.apiVersion) || 0) >= 13 && api?.input) {
+    try {
+      await api.input.subscribe(['key', 'mouse'], (events) => {
+        if (state.settings?.captureInput === false) return;
+        for (const event of events) applyInput(event);
+      });
+      inputSource = 'host';
+      if (settings.captureInput === false) await api.input.pause(true).catch(() => {});
+      return;
+    } catch (_) { /* 落到 native 钩子 */ }
+  }
+  if (hook?.supported === false) return;
+  try {
+    await call('kuro_hook_install');
+    await call('kuro_hook_pause', { paused: settings.captureInput === false });
+    inputSource = 'native';
+  } catch (error) {
+    showTip(`键鼠监听未启用：${toError(error).message}`, 8000);
+  }
+}
+
+function applyInput(event) {
+  if (event.kind === 'key') {
+    if (event.down) driver?.onKey(event.code);
+    else driver?.onKeyUp(event.code);
+  } else if (event.kind === 'mouse' && event.down) {
+    driver?.onMouseClick(true);
+    setTimeout(() => driver?.onMouseClick(false), 90);
+  }
+}
+
 async function pollInput() {
+  // 宿主输入是推送式的，不需要轮询
+  if (inputSource === 'host') return;
   try {
     const result = await call('kuro_poll_input', { after: inputSeq, limit: 160 });
     inputSeq = result.seq || inputSeq;
     for (const event of result.events || []) {
-      if (event.kind === 'key') {
-        if (event.down) driver?.onKey(event.code);
-        else driver?.onKeyUp(event.code);
-      } else if (event.kind === 'mouse' && event.down) {
-        driver?.onMouseClick(true);
-        setTimeout(() => driver?.onMouseClick(false), 90);
-      }
+      applyInput(event);
     }
   } catch (_) { /* 宿主未就绪时静默重试 */ }
 }

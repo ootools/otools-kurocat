@@ -128,17 +128,26 @@ export function currentPet() {
   };
 }
 
+/** apiVersion >= 13 的宿主提供 `otools.window`；老宿主返回 null，走下面的兼容实现。 */
+export function hostWindow() {
+  const api = window.otools;
+  if (!api || (Number(api.apiVersion) || 0) < 13) return null;
+  return api.window || null;
+}
+
 /** 打开一只猫的桌宠窗口：默认 3D，大肥鱼传 'sprite' 走上游完整 2D 引擎独立窗口。 */
 export async function openPet(engine = '3d', catId = '') {
   const sprite = isSprite(engine);
   const safeId = String(catId || '').slice(0, 200);
   const file = sprite ? 'dafeiyu.html' : 'pet3d.html';
-  return hostInvoke('open_custom_plugin_window', {
+  const payload = {
     windowId: petWindowId(safeId, engine),
     title: petTitle(safeId, engine),
     url: safeId ? `${file}?cat=${encodeURIComponent(safeId)}` : file,
     options: sprite ? WINDOW_OPTIONS_SPRITE : WINDOW_OPTIONS,
-  });
+  };
+  const api = hostWindow();
+  return api ? api.open(payload) : hostInvoke('open_custom_plugin_window', payload);
 }
 
 /** 收起全部猫咪窗口（宿主命令不支持按 windowId 关闭）。 */
@@ -147,22 +156,36 @@ export async function closePet() {
 }
 
 export async function listWindows() {
+  const api = hostWindow();
+  if (api) return api.list();
   return hostInvoke('list_custom_plugin_windows') || [];
 }
 
+/** 原始窗口命令：只在 `otools.window` 不可用（老宿主）时使用。 */
 export async function windowControl(command, args = {}) {
   const label = window.__TAURI_INTERNALS__?.metadata?.currentWindow?.label || '';
   return hostInvoke(`plugin:window|${command}`, { label, ...args });
 }
 
-// ── 窗口控制：跨平台 ─────────────────────────────────────────────────────
+/** 点击穿透：新宿主走 `otools.window.clickThrough`，老宿主直接发窗口命令。 */
+export function setClickThrough(value) {
+  const api = hostWindow();
+  if (api) return api.clickThrough(!!value).catch(() => {});
+  return windowControl('set_ignore_cursor_events', { value: !!value }).catch(() => {});
+}
+
+/** 置顶：同上。 */
+export function setAlwaysOnTop(value) {
+  const api = hostWindow();
+  if (api) return api.alwaysOnTop(!!value).catch(() => {});
+  return windowControl('set_always_on_top', { value: !!value }).catch(() => {});
+}
+
+// ── 窗口控制兼容层（apiVersion < 13）─────────────────────────────────────
 //
-// native 的 window.rs 只有 Windows 实现（FindWindow + SetWindowPos），
-// macOS / Linux 分支全是 no-op，于是拖动、单只收起、重置位置、一键排列在
-// macOS 上「点了没反应」。自定义窗口的 label 形如
-// `tools-tab-custom-<hex>-<hex>-<hex>`，正好命中 capability 的 `tools-tab-*`，
-// 本来就带 core:window 的 start-dragging / set-position / hide / close 权限，
-// 所以非 Windows 平台直接改用宿主窗口命令，Windows 仍走原来的 Win32 实现。
+// 老宿主没有 `otools.window`，这里保留原来的两套实现：native 的 window.rs 只有
+// Windows 实现（FindWindow + SetWindowPos），其余平台用宿主窗口命令兜底。
+// 新宿主直接走 otools.window，下面这些分支不再执行。
 
 /** 平台标记（native 的 `kuro_state.platform` 是权威值：windows / macos / linux）。 */
 let platformOs = 'windows';
@@ -182,8 +205,10 @@ export async function customWindowLabel(windowId) {
   return found?.label || '';
 }
 
-/** 只收起一只猫。Windows 按窗口标题发 WM_CLOSE；其他平台按 label 关窗口。 */
+/** 只收起一只猫。 */
 export async function closePetWindow(engine, catId) {
+  const api = hostWindow();
+  if (api) return api.close({ windowId: petWindowId(catId, engine) });
   const title = petTitle(catId, engine);
   if (usesNativeWindowOps()) {
     try {
@@ -195,8 +220,10 @@ export async function closePetWindow(engine, catId) {
   return windowControl('close', { label });
 }
 
-/** 收起当前宠物窗口（宠物页面内调用，label 就是自己）。 */
+/** 收起当前宠物窗口（宠物页面内调用）。 */
 export async function closeSelfPet() {
+  const api = hostWindow();
+  if (api) return api.close();
   if (usesNativeWindowOps()) {
     try {
       return await call('kuro_window_close', { title: currentPet().title });
@@ -207,6 +234,8 @@ export async function closeSelfPet() {
 
 /** 隐藏当前宠物窗口（不销毁，可从面板再唤回）。 */
 export async function hideSelfPet() {
+  const api = hostWindow();
+  if (api) return api.hide();
   if (usesNativeWindowOps()) {
     try {
       return await call('kuro_window_hide', { title: currentPet().title });
@@ -215,7 +244,7 @@ export async function hideSelfPet() {
   return windowControl('hide');
 }
 
-/** 窗口物理尺寸（宿主返回 PhysicalSize，非 Windows 平台用来算排列）。 */
+/** 窗口物理尺寸（宿主返回 PhysicalSize，老宿主用它算排列）。 */
 async function windowSize(label) {
   const size = await windowControl('outer_size', { label });
   return { width: Number(size?.width) || 300, height: Number(size?.height) || 340 };
@@ -223,10 +252,11 @@ async function windowSize(label) {
 
 /**
  * 把上屏的猫咪按屏幕右下角起、从右往左铺开。
- * Windows 交给 native（EnumWindows + SetWindowPos）；其他平台在宿主侧用
- * outer_size / primary_monitor / set_position 算同样的网格。
+ * 新宿主一行搞定；老宿主 Windows 交给 native，其余平台在宿主侧算同样的网格。
  */
 export async function arrangePetWindows() {
+  const api = hostWindow();
+  if (api) return api.arrange({ margin: 8, gap: 12 });
   if (usesNativeWindowOps()) {
     try {
       const result = await call('kuro_window_arrange');
@@ -270,8 +300,10 @@ export async function arrangePetWindows() {
   };
 }
 
-/** 把上屏的猫咪收回右下角（「重置位置」在没有 native 的平台上的等价实现）。 */
+/** 把上屏的猫咪收回右下角。 */
 export async function resetPetPositions(title = PET_TITLE_PREFIX) {
+  const api = hostWindow();
+  if (api) return api.arrange({ margin: 8, gap: 12 });
   if (usesNativeWindowOps()) {
     try {
       return await call('kuro_window_reset_position', { title });
@@ -283,14 +315,38 @@ export async function resetPetPositions(title = PET_TITLE_PREFIX) {
 /**
  * 宠物窗口拖动。
  *
- * - Windows：pointerdown 记光标/窗口原点，pointermove 推位置（native 轮询光标）。
- * - 其他平台：用 `outer_position` 拿起点、`set_position` 跟着光标推窗口。
- *   这里**不用** `start_dragging`：tao 在 macOS 上依赖 `NSApp.currentEvent`，
- *   异步 IPC 落地时事件已经派发完，`currentEvent` 为 nil 会直接放弃拖动。
- *   用 screenX/screenY 算位移而不是 movementX，避免窗口跟手后反馈抖动；
- *   同时 setPointerCapture，快速拖动甩出窗口也不会断。
+ * - 新宿主：交给 `otools.window.drag`，平台差异（macOS 的 `NSApp.currentEvent`
+ *   坑、`screenX/screenY` 推位置、`setPointerCapture`）都在宿主里。
+ * - 老宿主：Windows 走 native 轮询光标，其余平台自己推 `set_position`。
  */
 export function createPetDrag({ title, threshold = 5, onTap } = {}) {
+  const api = hostWindow();
+  if (api) {
+    const handle = api.drag({ threshold });
+    let moved = false;
+    let start = null;
+    return {
+      down(event) {
+        start = { x: event.clientX, y: event.clientY };
+        moved = false;
+        return handle.down(event);
+      },
+      move(event) {
+        if (start && Math.hypot(event.clientX - start.x, event.clientY - start.y) > threshold) {
+          moved = true;
+        }
+        handle.move(event);
+      },
+      up() {
+        handle.up();
+        if (!moved) onTap?.();
+      },
+      get active() {
+        return handle.active;
+      },
+    };
+  }
+
   let drag = null;
   const host = () => !usesNativeWindowOps();
   return {
@@ -302,12 +358,10 @@ export function createPetDrag({ title, threshold = 5, onTap } = {}) {
           .catch(() => { drag = null; });
         return true;
       }
-      // 宿主侧：先抓指针，再取窗口当前位置（物理像素）与缩放
       try {
         event.currentTarget?.setPointerCapture?.(event.pointerId);
       } catch (_) { /* 忽略 */ }
-      const start = { screenX: event.screenX, screenY: event.screenY };
-      drag.start = start;
+      drag.start = { screenX: event.screenX, screenY: event.screenY };
       Promise.all([
         windowControl('outer_position').catch(() => null),
         windowControl('scale_factor').catch(() => 1),
@@ -326,7 +380,7 @@ export function createPetDrag({ title, threshold = 5, onTap } = {}) {
       if (Math.hypot(event.clientX - drag.x, event.clientY - drag.y) > threshold) drag.moved = true;
       if (!drag.moved) return;
       if (host()) {
-        if (!drag.origin || !drag.start) return; // 起点还没回来，等下一次 move
+        if (!drag.origin || !drag.start) return;
         windowControl('set_position', {
           value: {
             Logical: {
@@ -351,7 +405,6 @@ export function createPetDrag({ title, threshold = 5, onTap } = {}) {
     },
   };
 }
-
 
 
 export function pageMode() {

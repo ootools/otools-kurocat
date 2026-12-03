@@ -3,7 +3,7 @@
  */
 import {
   applyTheme, call, closeSelfPet, createPetDrag, currentPet, hideSelfPet, hostInvoke,
-  onThemeChange, openPet, resetPetPositions, setPlatformOs, toError, windowControl,
+  onThemeChange, openPet, resetPetPositions, setAlwaysOnTop, setClickThrough, setPlatformOs, toError,
 } from './bridge.js';
 import { installPet3D } from './pet3d-engine.js';
 
@@ -24,6 +24,9 @@ let seqSeeded = false;
 let pressed = new Set();
 const drag = createPetDrag({ title: PET.title, onTap: () => driver?.tap('head') });
 let hookEnsured = false;
+// 输入来源：'host'（otools.input，宿主装一份钩子）| 'native'（插件自己的钩子）| 'none'
+let inputSource = 'none';
+let inputSub = null;
 let ready = false;
 let handingOffToSprite = false;
 let treatSqueezing = false;
@@ -62,8 +65,8 @@ async function refreshState() {
       privacy: !!next.hook?.privacy,
     };
     canvas.style.opacity = String(settings.opacity ?? 1);
-    windowControl('set_ignore_cursor_events', { value: !!settings.clickThrough }).catch(() => {});
-    windowControl('set_always_on_top', { value: settings.alwaysOnTop !== false }).catch(() => {});
+    setClickThrough(!!settings.clickThrough);
+    setAlwaysOnTop(settings.alwaysOnTop !== false);
     // 大肥鱼在上游没有 3D 版本，由 Panel 直接开独立 2D 引擎窗；
     // 这里只做兜底：万一被误开进 3D 窗，转去上游完整 2D 引擎窗口。
     if (state.cat?.id === 'builtin-dafeiyu') {
@@ -79,13 +82,9 @@ async function refreshState() {
       driver.setCat(state.cat, false);
       driver.privacy(state.privacy);
     }
-    // 全局键鼠钩子：平台不支持（Linux）就不装；权限没给（macOS 输入监控）也
-    // 不要每 1.5s 重试一次，直接把原因显示出来。
-    if (!hookEnsured && next.hook?.supported !== false) {
+    if (!hookEnsured) {
       hookEnsured = true;
-      call('kuro_hook_install')
-        .then(() => call('kuro_hook_pause', { paused: settings.captureInput === false }))
-        .catch((error) => showTip(`键鼠监听未启用：${toError(error).message}`, 8000));
+      void setupInput(next.hook, settings);
     }
     if (!ready) {
       ready = true;
@@ -96,30 +95,62 @@ async function refreshState() {
   }
 }
 
+/**
+ * 输入来源：优先用宿主的 `otools.input`（apiVersion >= 13）——宿主只装一份系统钩子，
+ * macOS 的「输入监控」权限也只需要授权一次。老宿主回落到插件自己的 native 钩子。
+ */
+async function setupInput(hook, settings) {
+  const api = window.otools;
+  if ((Number(api?.apiVersion) || 0) >= 13 && api?.input) {
+    try {
+      inputSub = await api.input.subscribe(['key', 'mouse'], (events) => {
+        if (state.settings?.captureInput === false) return;
+        for (const event of events) applyInput(event);
+      });
+      inputSource = 'host';
+      if (settings.captureInput === false) await api.input.pause(true).catch(() => {});
+      return;
+    } catch (_) { /* 落到 native 钩子 */ }
+  }
+  if (hook?.supported === false) return;
+  try {
+    await call('kuro_hook_install');
+    await call('kuro_hook_pause', { paused: settings.captureInput === false });
+    inputSource = 'native';
+  } catch (error) {
+    showTip(`键鼠监听未启用：${toError(error).message}`, 8000);
+  }
+}
+
+function applyInput(event) {
+  if (!driver) return;
+  if (event.kind === 'key') {
+    if (event.down) {
+      pressed.add(event.code);
+      if (pressed.has(17) && pressed.has(16) && event.code === 80) {
+        pressed.clear();
+        togglePause();
+        return;
+      }
+      driver.keyDown(event.code);
+    } else {
+      pressed.delete(event.code);
+      driver.keyUp(event.code);
+    }
+  } else if (event.kind === 'mouse' && event.down) {
+    driver.mouseDown('left');
+    setTimeout(() => driver.mouseUp('left'), 90);
+  }
+}
+
 async function pollInput() {
+  // 宿主输入是推送式的，不需要轮询
+  if (inputSource === 'host') return;
   if (!driver || state.settings?.captureInput === false) return;
   try {
     const result = await call('kuro_poll_input', { after: inputSeq, limit: 200 });
     inputSeq = result.seq || inputSeq;
-    for (const event of result.events || []) {
-      if (event.kind === 'key') {
-        if (event.down) {
-          pressed.add(event.code);
-          if (pressed.has(17) && pressed.has(16) && event.code === 80) {
-            pressed.clear();
-            togglePause();
-            continue;
-          }
-          driver.keyDown(event.code);
-        } else {
-          pressed.delete(event.code);
-          driver.keyUp(event.code);
-        }
-      } else if (event.kind === 'mouse' && event.down) {
-        driver.mouseDown('left');
-        setTimeout(() => driver.mouseUp('left'), 90);
-      }
-    }
+    for (const event of result.events || []) applyInput(event);
   } catch (_) { /* 重试 */ }
 }
 
@@ -197,6 +228,12 @@ async function pollVisibility() {
 
 async function togglePause() {
   try {
+    if (inputSource === 'host') {
+      const status = await window.otools.input.status();
+      await window.otools.input.pause(!status.paused);
+      showTip(status.paused ? '已恢复监听' : '已暂停监听', 1800);
+      return;
+    }
     const status = await call('kuro_hook_status');
     await call('kuro_hook_pause', { paused: !status.paused });
     showTip(status.paused ? '已恢复监听' : '已暂停监听', 1800);
