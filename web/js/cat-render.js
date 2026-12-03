@@ -5,21 +5,22 @@
  * 坐标：逻辑画布 300x340，猫中心 (150,200)。斑点坐标按头部包围盒归一化。
  */
 
+import { DAFEIYU_SPRITES } from './dafeiyu-assets.js';
+
 const TAU = Math.PI * 2;
 
-// 大肥鱼用上游 KuroCat 的真实 webp 精灵帧（assets/dafeiyu/*.webp），
-// 其余 6 款猫是 Canvas 代码绘制。这里只做懒加载和按情绪选帧，不改原字节。
-const DAFEIYU_FRAMES = ['notail_idle', 'notail_blink', 'notail_shy', 'notail_happy2'];
+// 大肥鱼用上游 KuroCat 的真实 webp 精灵帧（内联 data URL，跨协议稳定），
+// 其余 6 款猫是 Canvas 代码绘制。这里只做懒解码和按情绪选帧，不改原字节。
 const dafeiyuSprites = new Map();
 let dafeiyuRequested = false;
 
 function ensureDafeiyuSprites() {
   if (dafeiyuRequested) return;
   dafeiyuRequested = true;
-  for (const name of DAFEIYU_FRAMES) {
+  for (const [name, src] of Object.entries(DAFEIYU_SPRITES)) {
     const img = new Image();
     img.decoding = 'async';
-    img.src = new URL(`../assets/dafeiyu/${name}.webp`, import.meta.url).href;
+    img.src = src;
     dafeiyuSprites.set(name, img);
   }
 }
@@ -44,23 +45,22 @@ function dafeiyuFrame(mood, blink) {
   return 'notail_idle';
 }
 
-function drawDafeiyu(ctx, t, typing, mood, blink, scale) {
+function drawDafeiyu(ctx, t, typing, mood, blink) {
   ensureDafeiyuSprites();
   const frame = dafeiyuSprites.get(dafeiyuFrame(mood, blink));
   if (!frame || !frame.complete || !frame.naturalWidth) {
-    // 素材还没解码出来时退回旧画法，避免闪空白。
+    // 素材还没解码出来时退回 Canvas 画法，避免闪空白。
     return false;
   }
   const breathe = Math.sin(t / 720) * 2.5;
   const sway = Math.sin(t / 430) * (typing ? 3 : 1.5);
   ctx.save();
-  ctx.translate(150, 185);
-  ctx.scale(scale, scale);
-  ctx.translate(-150 + sway, -185 + breathe);
-  // 上游精灵是 224x278；画布 300x340，底部对齐到键盘区上方。
+  ctx.translate(sway, breathe);
+  // 上游精灵是 224x278；底部落在 y=320，经过 drawCat 的舞台缩放后
+  // 正好停在键盘上沿，既不挡键帽也不留大空隙。
   const w = 224;
   const h = 278;
-  ctx.drawImage(frame, 150 - w / 2, 330 - h, w, h);
+  ctx.drawImage(frame, 150 - w / 2, 320 - h, w, h);
   ctx.restore();
   return true;
 }
@@ -288,6 +288,59 @@ function drawHearts(ctx, t, color) {
   }
 }
 
+// ── 65% 键盘 ───────────────────────────────────────────────────────────────
+// 简化上游 KuroCat 的键盘视觉：15U × 5 行、浅色键帽、按下按皮肤色高亮。
+const KB_ROWS = [
+  [['ESC', 1], ['1', 1], ['2', 1], ['3', 1], ['4', 1], ['5', 1], ['6', 1], ['7', 1], ['8', 1], ['9', 1], ['0', 1], ['-', 1], ['=', 1], ['⌫', 2]],
+  [['TAB', 1.5], ['Q', 1], ['W', 1], ['E', 1], ['R', 1], ['T', 1], ['Y', 1], ['U', 1], ['I', 1], ['O', 1], ['P', 1], ['[', 1], [']', 1], ['\\', 1.5]],
+  [['CAPS', 1.75], ['A', 1], ['S', 1], ['D', 1], ['F', 1], ['G', 1], ['H', 1], ['J', 1], ['K', 1], ['L', 1], [';', 1], ["'", 1], ['ENTER', 2.25]],
+  [['SHIFT', 2.25], ['Z', 1], ['X', 1], ['C', 1], ['V', 1], ['B', 1], ['N', 1], ['M', 1], [',', 1], ['.', 1], ['/', 1], ['SHIFT', 2.75]],
+  [['CTRL', 1.25], ['WIN', 1.25], ['ALT', 1.25], ['SPACE', 6.25], ['ALT', 1.25], ['FN', 1.25], ['CTRL', 1.25]],
+];
+const KB_X = 16;
+const KB_Y = 282;
+const KB_W = 268;
+const KB_H = 54;
+const KB_UNIT = KB_W / 15;
+
+function keyLabelToId(lastKey) {
+  const text = String(lastKey || '').trim().toUpperCase();
+  if (!text || text.startsWith('VK ')) return null;
+  const alias = { SPACE: 'SPACE', ENTER: 'ENTER', BACKSPACE: '⌫', TAB: 'TAB', ESC: 'ESC', CAPS: 'CAPS' };
+  return alias[text] || text;
+}
+
+function drawKeyboard(ctx, palette, lastKey, t) {
+  const active = keyLabelToId(lastKey);
+  const accent = palette.eye || '#d2f244';
+  // 底盘
+  roundRect(ctx, KB_X - 3, KB_Y - 2, KB_W + 6, KB_H + 5, 6, '#c9ccc6');
+  roundRect(ctx, KB_X - 2, KB_Y - 3, KB_W + 4, KB_H + 3, 5, '#f2f2ee');
+  const rowH = (KB_H - 4) / KB_ROWS.length;
+  KB_ROWS.forEach((row, r) => {
+    let u = 0;
+    for (const [label, width] of row) {
+      const x = KB_X + u * KB_UNIT + 0.8;
+      const y = KB_Y + 1 + r * rowH + 0.7;
+      const w = width * KB_UNIT - 1.6;
+      const h = rowH - 1.4;
+      const pressed = active === label;
+      const bob = pressed ? Math.sin(t / 45) * 0.6 : 0;
+      roundRect(ctx, x, y + 1.2 + bob, w, h, 2, '#c6c9c2');
+      roundRect(ctx, x, y + bob, w, h - 1.2, 2, pressed ? accent : '#fafaf7');
+      if (label.length <= 3 || label === 'SPACE') {
+        ctx.save();
+        ctx.fillStyle = pressed ? '#20202a' : '#55565f';
+        ctx.font = `${label === 'SPACE' ? 4.6 : 5.4}px system-ui, sans-serif`;
+        ctx.textAlign = 'center';
+        ctx.fillText(label === 'SPACE' ? '' : label, x + w / 2, y + h / 2 + 2 + bob);
+        ctx.restore();
+      }
+      u += width;
+    }
+  });
+}
+
 const STATE_STYLE = {
   thinking: { emoji: '🧠', label: '思考中', color: '#8b7cf6' },
   working: { emoji: '💻', label: '写代码', color: '#3b82f6' },
@@ -333,54 +386,60 @@ export function drawCat(ctx, view) {
     mood: view.mood || 'idle',
     blink: view.blink || 0,
     mouse: view.mouse || { x: 150, y: 180 },
+    lastKey: view.lastKey,
   };
-  const scale = Number(view.settings?.scale || 1) * Number(cat.scale || 1);
+  const userScale = Number(view.settings?.scale || 1) * Number(cat.scale || 1);
+  // 画布底部 y≈280..336 固定给 65% 键盘。角色整体缩到上半区，
+  // 爪子和尾巴才不会盖住键帽；上限 0.86 保证 scale 拉满也不越界。
+  const stageScale = Math.min(0.78 * userScale, 0.86);
+  const showKeyboard = view.settings?.showKeyboard !== false;
 
   ctx.clearRect(0, 0, 300, 340);
   ctx.save();
-  ctx.translate(150, 185);
-  ctx.scale(scale, scale);
+  ctx.translate(150, 167);
+  ctx.scale(stageScale, stageScale);
   ctx.translate(-150, -185);
 
   // 大肥鱼使用上游真实精灵帧；素材未就绪时回退到 Canvas 画法。
-  if (cat.id === 'builtin-dafeiyu'
-      && drawDafeiyu(ctx, t, opts.typing, opts.mood, opts.blink, scale)) {
-    if (view.settings?.showStatusBubble !== false) drawStatuses(ctx, view.statuses, t);
-    return;
-  }
-
-  const breathe = Math.sin(t / 720) * 1.8;
-  drawTail(ctx, palette, t, opts.typing);
-  // 身体
-  ellipse(ctx, 150, 262 + breathe, 56, 61, palette.body);
-  ellipse(ctx, 150, 274 + breathe, 34, 43, palette.belly);
-  // 耳朵在头后
-  drawEars(ctx, cat, palette);
-  // 头
-  const headRy = cat.face?.shape === 'wedge' ? 49 : 55;
-  ellipse(ctx, 150, 174 + breathe * 0.5, 63, headRy, palette.body);
-  drawPattern(ctx, cat, palette);
-  drawFace(ctx, cat, palette, { ...opts, t });
-  drawAccessory(ctx, cat, palette, t);
-  drawPaws(ctx, palette, opts);
-  if (opts.mood === 'happy' || opts.mood === 'pat') drawHearts(ctx, t, palette.ear_inner || '#e290b2');
-  if (opts.mood === 'angry') {
-    ctx.font = '16px system-ui, sans-serif';
-    ctx.fillStyle = '#dc4c5b';
-    ctx.fillText('💢', 202, 128);
+  const dafeiyuReady = cat.id === 'builtin-dafeiyu'
+    && drawDafeiyu(ctx, t, opts.typing, opts.mood, opts.blink);
+  if (!dafeiyuReady) {
+    const breathe = Math.sin(t / 720) * 1.8;
+    drawTail(ctx, palette, t, opts.typing);
+    // 身体
+    ellipse(ctx, 150, 262 + breathe, 56, 61, palette.body);
+    ellipse(ctx, 150, 274 + breathe, 34, 43, palette.belly);
+    // 耳朵在头后
+    drawEars(ctx, cat, palette);
+    // 头
+    const headRy = cat.face?.shape === 'wedge' ? 49 : 55;
+    ellipse(ctx, 150, 174 + breathe * 0.5, 63, headRy, palette.body);
+    drawPattern(ctx, cat, palette);
+    drawFace(ctx, cat, palette, { ...opts, t });
+    drawAccessory(ctx, cat, palette, t);
+    drawPaws(ctx, palette, opts);
+    if (opts.mood === 'happy' || opts.mood === 'pat') drawHearts(ctx, t, palette.ear_inner || '#e290b2');
+    if (opts.mood === 'angry') {
+      ctx.font = '16px system-ui, sans-serif';
+      ctx.fillStyle = '#dc4c5b';
+      ctx.fillText('💢', 202, 128);
+    }
   }
   ctx.restore();
 
+  if (showKeyboard) drawKeyboard(ctx, palette, opts.typing ? opts.lastKey : null, t);
+
   if (view.settings?.showStatusBubble !== false) drawStatuses(ctx, view.statuses, t);
 
-  if (opts.typing && view.settings?.showKeyBubble !== false && view.lastKey) {
+  if (opts.typing && view.settings?.showKeyBubble !== false && opts.lastKey) {
     ctx.save();
     ctx.font = '600 12px system-ui, sans-serif';
     const text = String(view.lastKey).slice(0, 8);
     const w = ctx.measureText(text).width + 18;
-    roundRect(ctx, 214, 288, w, 24, 12, 'rgba(255,255,255,.9)');
+    // 气泡移到键盘上沿之上，避免盖住键帽。
+    roundRect(ctx, 214, 250, w, 24, 12, 'rgba(255,255,255,.9)');
     ctx.fillStyle = '#33333c';
-    ctx.fillText(text, 223, 304);
+    ctx.fillText(text, 223, 266);
     ctx.restore();
   }
 }
@@ -391,8 +450,8 @@ export function drawCat(ctx, view) {
  */
 export function drawCatAvatar(ctx, cat, size = 96) {
   if (!cat || !ctx) return;
-  // 大肥鱼用真实精灵直接裁头部（精灵 224x278，脸在 y≈55..150），
-  // 不从合成画布裁，否则只会截到女仆帽。
+  // 大肥鱼用真实精灵直接裁脸部（精灵 224x278，取 x=24,y=60 的 176x176
+  // 才能把双眼和刘海一起框进来）；不从合成画布裁，否则只会截到女仆帽。
   if (cat.id === 'builtin-dafeiyu') {
     const sprite = dafeiyuSprites.get('notail_idle');
     if (sprite && sprite.complete && sprite.naturalWidth) {
@@ -401,7 +460,7 @@ export function drawCatAvatar(ctx, cat, size = 96) {
       ctx.beginPath();
       ctx.arc(size / 2, size / 2, size / 2 - 0.5, 0, TAU);
       ctx.clip();
-      ctx.drawImage(sprite, 48, 2, 128, 128, 0, 0, size, size);
+      ctx.drawImage(sprite, 24, 60, 176, 176, 0, 0, size, size);
       ctx.restore();
       return;
     }
@@ -414,7 +473,7 @@ export function drawCatAvatar(ctx, cat, size = 96) {
     t: 0,
     mood: 'idle',
     typing: false,
-    settings: { scale: 1, showStatusBubble: false, showKeyBubble: false },
+    settings: { scale: 1, showStatusBubble: false, showKeyBubble: false, showKeyboard: false },
   });
   ctx.clearRect(0, 0, size, size);
   ctx.save();

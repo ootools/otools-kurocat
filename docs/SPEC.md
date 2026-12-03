@@ -10,7 +10,7 @@
 | --- | --- | --- |
 | 2D 桌宠 / 打字动画 / 摸头呼噜 | ✅ | Canvas 2D 紧凑重绘，保留皮肤字段契约 |
 | 3D 手办模式 | ❌ | 体量过大，且不适配宿主 webview 的窗口生命周期 |
-| 键盘配列 / 手柄 / 触控板 | ⚠️ | 只做按键高亮气泡，不做全配列模型 |
+| 键盘配列 / 手柄 / 触控板 | ⚠️ | 画 65% 键帽（15U×5 行）并按键码高亮，不做 3D 全配列模型 |
 | 密码框捂眼 | ❌ | 钩子只拿键码，不做 UI Automation 判断；提供「暂停捕获」开关 |
 | OBS 透明源 | ❌ | 宿主自定义窗口本身就是透明层，OBS 可直接窗口捕获 |
 | 游戏防掉帧 / Raw Input | ❌ | 钩子回调只入队，开销可控但未做游戏检测 |
@@ -26,7 +26,8 @@
 - `plugin.json`：`openMode: "panel"`（管理页嵌宿主 Panel），`customWindow` 给出默认尺寸/透明/置顶参数。
 - Panel 通过 `invoke('open_custom_plugin_window', { windowId:'pet', url:'pet.html', options })` 创建额外窗口；
   `windowType: "overlay"` 在 macOS 用 NSPanel 悬浮层，Windows 退化为置顶 + 跨工作区。
-- 宠物窗口通过 `plugin:window|start_dragging` / `set_ignore_cursor_events` / `set_always_on_top` 控制窗口。
+- 宿主未注册 `tauri-plugin-window`，拖动/隐藏/关闭走插件 native 的 Win32 `FindWindowW` + `SetWindowPos`；
+  鼠标穿透与置顶仍走宿主 `windowControl`。
 - 窗口内 `window.otools` 与 Panel 同源共享存储，二者都通过 native dispatch 读写同一份 cats/settings。
 
 ### 2.2 MCP（native backend）
