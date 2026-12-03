@@ -21,6 +21,32 @@ const ON_SCREEN_KEY = 'kurocat.onscreen.v1';
 /** 当前场景存在 Panel 本地，刷新面板后按钮状态不丢。 */
 const SCENE_KEY = 'kurocat.scene.v1';
 const AUTO_SCENE_KEY = 'kurocat.autoScene.v1';
+/**
+ * 自启动开关：宿主会恢复「上次打开的自定义窗口」，所以这里控制的是
+ * 当前上屏的猫是否留在宿主恢复列表里。关闭时收起全部猫并记住名单，
+ * 再打开时按原名单恢复；默认开启，与宿主既有行为一致。
+ */
+const AUTOSTART_KEY = 'kurocat.autostart.v1';
+const AUTOSTART_CATS_KEY = 'kurocat.autostart.cats.v1';
+function loadAutostart() {
+  try { return localStorage.getItem(AUTOSTART_KEY) !== '0'; } catch (_) { return true; }
+}
+function saveAutostart(on) {
+  try { localStorage.setItem(AUTOSTART_KEY, on ? '1' : '0'); } catch (_) { /* 隐私模式忽略 */ }
+}
+function rememberAutostartCats(list) {
+  try { localStorage.setItem(AUTOSTART_CATS_KEY, JSON.stringify(list || [])); } catch (_) { /* 忽略 */ }
+}
+function loadAutostartCats() {
+  try {
+    const list = JSON.parse(localStorage.getItem(AUTOSTART_CATS_KEY) || '[]');
+    return Array.isArray(list) ? list.filter((item) => item && item.id) : [];
+  } catch (_) { return []; }
+}
+function paintAutostart() {
+  const input = $('set-autostart');
+  if (input) input.checked = loadAutostart();
+}
 function loadScene() {
   try {
     const value = localStorage.getItem(SCENE_KEY);
@@ -134,6 +160,7 @@ async function refresh() {
     setText('val-volume', Number(settings.volume ?? 1).toFixed(2));
     renderCats();
     paintSceneButtons();
+    paintAutostart();
     renderEndpoint();
     setText('footer', `原生后端已就绪 · 页面模式 ${pageMode()} · ${state.cats?.cats?.length || 0} 只猫咪 · ${loadOnScreen().length} 只上屏`);
   } catch (error) {
@@ -229,6 +256,7 @@ async function toggleCatScreen(catId) {
       const engine = engineFor(cat);
       await openPet(engine, catId);
       saveOnScreen([...list, { id: catId, engine }]);
+      markAutostartOn();
       setText('footer', `${cat?.name || catId} 已上屏（${engine === 'sprite' ? '原版 2D' : '3D'} 独立窗口）。`);
     }
   } catch (error) {
@@ -260,6 +288,51 @@ for (const [id, key, type] of SETTING_FIELDS) {
   }
 }
 
+/** 用户再次手动上屏时，开关应自动回到「开」，否则界面和实际行为会不一致。 */
+function markAutostartOn() {
+  if (!loadAutostart()) {
+    saveAutostart(true);
+    paintAutostart();
+  }
+}
+
+$('set-autostart').addEventListener('change', async (event) => {
+  const on = !!event.target.checked;
+  try {
+    if (!on) {
+      // 先记住名单，再收起窗口：宿主把显式关闭的自定义窗口从恢复列表移除。
+      rememberAutostartCats(loadOnScreen());
+      await closePet();
+      saveOnScreen([]);
+      saveAutostart(false);
+      renderCats();
+      setText('footer', '已关闭启动恢复：猫咪窗口已收起，下次启动 OTools 不会再自动显示。');
+    } else {
+      saveAutostart(true);
+      const cats = state.cats?.cats || [];
+      const saved = loadAutostartCats();
+      const seeds = saved.length
+        ? saved
+        : [{ id: state.cats?.active || cats[0]?.id, engine: null }];
+      const list = [];
+      for (const seed of seeds) {
+        const cat = cats.find((item) => item.id === seed?.id);
+        if (!cat || list.some((item) => item.id === cat.id)) continue;
+        await openPet(seed.engine || engineFor(cat), cat.id);
+        list.push({ id: cat.id, engine: engineFor(cat) });
+      }
+      saveOnScreen(list);
+      renderCats();
+      setText('footer', list.length
+        ? `已开启启动恢复：${list.length} 只猫会在 OTools 重启后自动恢复。`
+        : '已开启启动恢复，但还没有猫咪可上屏。');
+    }
+  } catch (error) {
+    paintAutostart();
+    setText('footer', `自启动设置失败：${toError(error).message}`);
+  }
+});
+
 $('btn-toggle-pet').addEventListener('click', async () => {
   try {
     // 6 款猫走上游 3D 引擎；大肥鱼在上游走完整 2D 引擎，用独立窗口显示。
@@ -270,6 +343,7 @@ $('btn-toggle-pet').addEventListener('click', async () => {
       setText('footer', '宠物窗口已在运行，唤回原有实例。');
     }
     await openPet(engine);
+    markAutostartOn();
   } catch (error) {
     setText('footer', `打开宠物窗口失败：${toError(error).message}`);
   }
@@ -278,8 +352,10 @@ $('btn-close-pet').addEventListener('click', async () => {
   try {
     await closePet();
     saveOnScreen([]);
+    saveAutostart(false);
+    paintAutostart();
     renderCats();
-    setText('footer', '所有猫咪窗口已收起。');
+    setText('footer', '所有猫咪窗口已收起，重启 OTools 后不会再自动显示。');
   } catch (error) {
     setText('footer', `收起失败：${toError(error).message}`);
   }
@@ -307,6 +383,7 @@ $('btn-summon-all').addEventListener('click', async () => {
       added += 1;
     }
     saveOnScreen(list);
+    markAutostartOn();
     renderCats();
     setText('footer', `已召唤 ${added} 只猫咪上屏，当前共 ${list.length} 只。`);
   } catch (error) {
