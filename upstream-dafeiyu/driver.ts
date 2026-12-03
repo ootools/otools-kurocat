@@ -82,6 +82,16 @@ export class DafeiyuDriver {
     this.engine.onGlobalMouseMove(nx, ny);
   }
 
+  /** 上游 Live2D 眼神：relX/relY 是相对窗口的归一化坐标，允许超界（鼠标在窗外）。 */
+  public windowCursor(relX: number, relY: number, overCat: boolean): void {
+    this.engine.onWindowCursor(relX, relY, overCat);
+  }
+
+  /** 是否落在猫身上（用于 overCat 判定，避免空窗口时也触发摸头）。 */
+  public hitTest(clientX: number, clientY: number): boolean {
+    return this.engine.hitTestCatZoneAtClientPoint(clientX, clientY) !== null;
+  }
+
   public onMouseClick(left: boolean): void {
     if (left) this.engine.onMouseDown('left');
     else this.engine.onMouseUp('left');

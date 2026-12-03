@@ -174,6 +174,7 @@ pub fn dispatch(method: &str, payload: Value) -> Value {
             Ok(value) => ok(value),
             Err(e) => err(e),
         },
+        "kuro_cursor" => ok(window::cursor(&string_arg(&payload, "title"))),
         "__otools_mcp_tools__" => ok(mcp::tools_table()),
         "__otools_mcp_call__" => match mcp::call_tool(&payload) {
             Ok(value) => ok(value),
@@ -278,6 +279,7 @@ mod tests {
             "kuro_window_close",
             "kuro_window_reset_position",
             "kuro_window_arrange",
+            "kuro_cursor",
             "__otools_mcp_tools__",
             "__otools_mcp_call__",
             "__otools_shutdown__",

@@ -132,6 +132,18 @@ async function pollActions() {
   } catch (_) { /* 忽略 */ }
 }
 
+// 上游桌面版靠 onWindowCursor 驱动 3D 眼神；窗口内由 pointermove 喂，
+// 窗口外由 native 查全局光标算出相对本窗的扩展坐标（可超界），眼睛照样跟着走。
+async function pollCursor() {
+  if (!driver) return;
+  try {
+    const result = await call('kuro_cursor', { title: PET.title });
+    if (result?.available && !result.inside) {
+      driver.windowCursor(result.x, result.y, false);
+    }
+  } catch (_) { /* 原生后端未就绪时静默重试 */ }
+}
+
 async function togglePause() {
   try {
     const status = await call('kuro_hook_status');
@@ -143,9 +155,10 @@ async function togglePause() {
 // ── 交互 ──────────────────────────────────────────────────────────────────
 canvas.addEventListener('pointermove', (event) => {
   const rect = canvas.getBoundingClientRect();
-  const nx = ((event.clientX - rect.left) / rect.width) * 2 - 1;
-  const ny = ((event.clientY - rect.top) / rect.height) * 2 - 1;
-  driver?.mouseMove(nx, -ny);
+  const relX = (event.clientX - rect.left) / rect.width;
+  const relY = (event.clientY - rect.top) / rect.height;
+  driver?.mouseMove(relX * 2 - 1, -(relY * 2 - 1));
+  driver?.windowCursor(relX, relY, !!driver?.hitTest(event.clientX, event.clientY));
   if (driver?.treatActive()) driver.treatPointer(event.clientX, event.clientY, treatSqueezing);
   if (!drag) return;
   if (Math.hypot(event.clientX - drag.x, event.clientY - drag.y) > 5) drag.moved = true;
@@ -233,4 +246,5 @@ try {
 onThemeChange(() => applyTheme());
 setInterval(pollInput, 30);
 setInterval(pollActions, 200);
+setInterval(pollCursor, 50);
 setInterval(refreshState, 1500);

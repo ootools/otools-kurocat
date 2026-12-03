@@ -23,7 +23,7 @@
 | 投喂猫条（5 口味 / 6 阶段互动动画） | ✅ | 口味配色直接取上游 `treatTypes.ts`（含鲜龙虾）；`tracking → approach → licking → impatient → afterglow`，猫条跟鼠标、贴嘴被舔、久不挤拍爪、眯眼吐舌冒爱心；3D 窗口直接调上游引擎自带 Churu 系统 |
 | 表情互动：开心/生气/戳鼻/爱心/晃晕/瞌睡 | ✅ | Panel 按钮 + 右键菜单 + MCP `trigger_action` |
 | 打瞌睡 / 起床气 | ⚠️ | 有闲置入睡，无起床气 |
-| 眼神跟随（自然居中 / 直视鼠标） | ✅ | Panel 可切换两档 |
+| 眼神跟随（自然居中 / 直视鼠标） | ✅ | Panel 可切换两档；`kuro_cursor` 查全局光标相对窗口坐标喂上游 `onWindowCursor`，窗口内外都跟随，3D 与大肥鱼 Live2D 眼神同路径 |
 
 ## 二、键盘与输入
 

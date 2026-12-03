@@ -28,9 +28,9 @@ var __toESM = (mod, isNodeMode, target) => (target = mod != null ? __create(__ge
   mod
 ));
 
-// locales/zh-CN.json
+// otools-kurocat/locales/zh-CN.json
 var require_zh_CN = __commonJS({
-  "locales/zh-CN.json"(exports, module) {
+  "otools-kurocat/locales/zh-CN.json"(exports, module) {
     module.exports = {
       _version: 1,
       meta: {
@@ -507,9 +507,9 @@ var require_zh_CN = __commonJS({
   }
 });
 
-// locales/zh-TW.json
+// otools-kurocat/locales/zh-TW.json
 var require_zh_TW = __commonJS({
-  "locales/zh-TW.json"(exports, module) {
+  "otools-kurocat/locales/zh-TW.json"(exports, module) {
     module.exports = {
       _version: 1,
       meta: {
@@ -986,9 +986,9 @@ var require_zh_TW = __commonJS({
   }
 });
 
-// locales/ja-JP.json
+// otools-kurocat/locales/ja-JP.json
 var require_ja_JP = __commonJS({
-  "locales/ja-JP.json"(exports, module) {
+  "otools-kurocat/locales/ja-JP.json"(exports, module) {
     module.exports = {
       _version: 1,
       meta: {
@@ -1465,9 +1465,9 @@ var require_ja_JP = __commonJS({
   }
 });
 
-// locales/ko-KR.json
+// otools-kurocat/locales/ko-KR.json
 var require_ko_KR = __commonJS({
-  "locales/ko-KR.json"(exports, module) {
+  "otools-kurocat/locales/ko-KR.json"(exports, module) {
     module.exports = {
       _version: 1,
       meta: {
@@ -1944,9 +1944,9 @@ var require_ko_KR = __commonJS({
   }
 });
 
-// locales/es-ES.json
+// otools-kurocat/locales/es-ES.json
 var require_es_ES = __commonJS({
-  "locales/es-ES.json"(exports, module) {
+  "otools-kurocat/locales/es-ES.json"(exports, module) {
     module.exports = {
       _version: 1,
       meta: {
@@ -2423,9 +2423,9 @@ var require_es_ES = __commonJS({
   }
 });
 
-// locales/pt-BR.json
+// otools-kurocat/locales/pt-BR.json
 var require_pt_BR = __commonJS({
-  "locales/pt-BR.json"(exports, module) {
+  "otools-kurocat/locales/pt-BR.json"(exports, module) {
     module.exports = {
       _version: 1,
       meta: {
@@ -2902,9 +2902,9 @@ var require_pt_BR = __commonJS({
   }
 });
 
-// locales/ru-RU.json
+// otools-kurocat/locales/ru-RU.json
 var require_ru_RU = __commonJS({
-  "locales/ru-RU.json"(exports, module) {
+  "otools-kurocat/locales/ru-RU.json"(exports, module) {
     module.exports = {
       _version: 1,
       meta: {
@@ -3381,9 +3381,9 @@ var require_ru_RU = __commonJS({
   }
 });
 
-// locales/de-DE.json
+// otools-kurocat/locales/de-DE.json
 var require_de_DE = __commonJS({
-  "locales/de-DE.json"(exports, module) {
+  "otools-kurocat/locales/de-DE.json"(exports, module) {
     module.exports = {
       _version: 1,
       meta: {
@@ -3860,7 +3860,7 @@ var require_de_DE = __commonJS({
   }
 });
 
-// node_modules/three/build/three.core.js
+// otools-kurocat/node_modules/three/build/three.core.js
 var REVISION = "187";
 var CullFaceNone = 0;
 var CullFaceBack = 1;
@@ -23695,7 +23695,7 @@ if (typeof window !== "undefined") {
   }
 }
 
-// node_modules/three/build/three.module.js
+// otools-kurocat/node_modules/three/build/three.module.js
 function WebGLAnimation() {
   let context = null;
   let isAnimating = false;
@@ -35081,7 +35081,7 @@ var WebGLRenderer = class {
   }
 };
 
-// upstream3d/catSkins.ts
+// otools-kurocat/upstream3d/catSkins.ts
 function clampNum(v, lo, hi) {
   return Math.max(lo, Math.min(hi, v));
 }
@@ -35131,7 +35131,7 @@ function resolveCatContour(raw) {
   };
 }
 
-// upstream3d/macbookLayout.ts
+// otools-kurocat/upstream3d/macbookLayout.ts
 var VK_MAC_FN = 319;
 var letters = (row2) => [...row2].map((letter) => [letter.toLowerCase(), letter, letter.charCodeAt(0)]);
 var modifierBubbles = {
@@ -35213,7 +35213,7 @@ var MACBOOK_LAYOUT = {
   ]
 };
 
-// upstream3d/keyboardLayout.ts
+// otools-kurocat/upstream3d/keyboardLayout.ts
 var VK_NUMPAD_ENTER = 269;
 var IS_MAC = typeof navigator !== "undefined" && /Mac/i.test(navigator.platform || navigator.userAgent);
 var SPACE_ROW_65_WIN = [
@@ -35614,10 +35614,10 @@ function formatBubbleForVk(vk, spec, layoutId) {
   return spec?.bubble || aliasBubble || (vk === VK_NUMPAD_ENTER ? "Num\u21B5" : "");
 }
 
-// upstream3d/tailKeyTypes.ts
+// otools-kurocat/upstream3d/tailKeyTypes.ts
 var DEFAULT_TAIL_KEY_IDS = ["enter", "space", "bs", "esc"];
 
-// upstream3d/stubs/audio.ts
+// otools-kurocat/upstream3d/stubs/audio.ts
 function sampleTailYowlMouth(_elapsedSec) {
   return { open: 0, width: 0 };
 }
@@ -35629,7 +35629,7 @@ var catAudio = new Proxy({}, {
   }
 });
 
-// upstream3d/stubs/siameseHandover.ts
+// otools-kurocat/upstream3d/stubs/siameseHandover.ts
 var CastHandover = class {
   constructor(..._args) {
   }
@@ -35644,14 +35644,14 @@ var CastHandover = class {
 function disposeSharedActorLayer() {
 }
 
-// upstream3d/handoverLite/cast.ts
+// otools-kurocat/upstream3d/handoverLite/cast.ts
 var castIds = ["black", "siamese", "ragdoll", "orange-tabby", "calico", "tuxedo"];
 var castContact = 0.72;
 function isCastSkin(skin) {
   return skin?.builtin === true && castIds.some((id) => id === skin.id);
 }
 
-// upstream3d/handoverLite/yowl.json
+// otools-kurocat/upstream3d/handoverLite/yowl.json
 var yowl_default = {
   cueSeconds: 0.76,
   sourceRate: 22050,
@@ -35660,7 +35660,7 @@ var yowl_default = {
   crossfadeSamples: 224
 };
 
-// upstream3d/stubs/handoverStage.ts
+// otools-kurocat/upstream3d/stubs/handoverStage.ts
 var HandoverStage = class {
   constructor(..._args) {
   }
@@ -35671,7 +35671,7 @@ var HandoverStage = class {
   }
 };
 
-// upstream3d/treatTypes.ts
+// otools-kurocat/upstream3d/treatTypes.ts
 var TREAT_FLAVORS = {
   tuna: {
     id: "tuna",
@@ -35757,7 +35757,7 @@ var TREAT_FLAVOR_LIST = [
   TREAT_FLAVORS.bonito
 ];
 
-// upstream3d/obsEyeAnchor.ts
+// otools-kurocat/upstream3d/obsEyeAnchor.ts
 function computeAnchoredScreenGaze(nx, ny, anchor) {
   const safeNx = Number.isFinite(nx) ? nx : 0.5;
   const safeNy = Number.isFinite(ny) ? ny : 0.5;
@@ -35770,7 +35770,7 @@ function computeAnchoredScreenGaze(nx, ny, anchor) {
   return { gx, gyDown, gyUp: gyDown === 0 ? 0 : -gyDown };
 }
 
-// upstream3d/stubs/fishingCatches3d.ts
+// otools-kurocat/upstream3d/stubs/fishingCatches3d.ts
 var WEARABLE_CROWN_CALIBRATION = {
   scale: 1,
   position: [0, 0, 0],
@@ -35780,7 +35780,7 @@ function buildRoyalCrown3D() {
   return new Group();
 }
 
-// upstream3d/furShader3d.ts
+// otools-kurocat/upstream3d/furShader3d.ts
 var MAX_CUSTOM_SPOTS = 16;
 var ARM_ROOT_PUSH_GLSL = `
   float rootK = 1.0 - smoothstep(0.0, 0.28, along);
@@ -36673,7 +36673,7 @@ var FurShaderSystem = class {
   }
 };
 
-// upstream3d/macbookFinish.ts
+// otools-kurocat/upstream3d/macbookFinish.ts
 var macbookFinishes = {
   black: {
     top: "#27282c",
@@ -36695,7 +36695,7 @@ var macbookFinishes = {
   }
 };
 
-// upstream3d/macbookLegend.ts
+// otools-kurocat/upstream3d/macbookLegend.ts
 var sun = "M12 1v3m0 16v3M1 12h3m16 0h3M4 4l2 2m12 12 2 2M4 20l2-2M18 6l2-2M17 12a5 5 0 1 1-10 0 5 5 0 0 1 10 0Z";
 var speaker = "M3 9h4l5-4v14l-5-4H3Z";
 var icons = {
@@ -36780,7 +36780,7 @@ function paintMacBookLegend(ctx, key, width, height, rotated, ink = "#f1f1f3") {
   ctx.restore();
 }
 
-// upstream3d/trackpad.ts
+// otools-kurocat/upstream3d/trackpad.ts
 var PAD_DEPTH_RATIO = 114.9 / 160;
 function padCenterDepth(keyboardDepth, padDepth) {
   return (padDepth - keyboardDepth) / 2;
@@ -36938,7 +36938,7 @@ function padPosition(point, catFacing, width, depth) {
   };
 }
 
-// upstream3d/gamepadTypes.ts
+// otools-kurocat/upstream3d/gamepadTypes.ts
 var GAMEPAD_BTN = {
   A: 1 << 0,
   B: 1 << 1,
@@ -36954,7 +36954,7 @@ var GAMEPAD_BTN = {
   BACK: 1 << 11
 };
 
-// locales/en-US.json
+// otools-kurocat/locales/en-US.json
 var en_US_default = {
   _version: 1,
   meta: {
@@ -37429,7 +37429,7 @@ var en_US_default = {
   }
 };
 
-// upstream3d/i18n.ts
+// otools-kurocat/upstream3d/i18n.ts
 var LOCALE_LOADERS = {
   "zh-CN": () => Promise.resolve().then(() => __toESM(require_zh_CN(), 1)),
   "zh-TW": () => Promise.resolve().then(() => __toESM(require_zh_TW(), 1)),
@@ -37540,7 +37540,7 @@ function t(key, vars) {
   return out;
 }
 
-// upstream3d/keyboard3d.ts
+// otools-kurocat/upstream3d/keyboard3d.ts
 var Spring1D = class {
   x;
   v = 0;
@@ -39736,7 +39736,7 @@ var KeyboardAndMouse3D = class {
   }
 };
 
-// upstream3d/catNameTag.ts
+// otools-kurocat/upstream3d/catNameTag.ts
 var DEFAULT_CAT_NAME_TAG = {
   enabled: false,
   name: "Kuro",
@@ -40083,7 +40083,7 @@ function buildFishTagBackCanvas(material) {
   return c;
 }
 
-// upstream3d/catNameTag3d.ts
+// otools-kurocat/upstream3d/catNameTag3d.ts
 var Z_SCALE = 0.82;
 function makeFishShapeSpec() {
   const s = new Shape();
@@ -40594,7 +40594,7 @@ var CatNameTag3D = class {
   }
 };
 
-// upstream3d/catEngine3d.ts
+// otools-kurocat/upstream3d/catEngine3d.ts
 var COLLAR_COLORS = {
   red: "#d9483b",
   blue: "#3d7cc9",
@@ -46874,7 +46874,7 @@ var KuroCatEngine3D = class {
   }
 };
 
-// upstream3d/builtinCats.ts
+// otools-kurocat/upstream3d/builtinCats.ts
 var BUILTIN_WEB_CATS = [
   {
     id: "black",
@@ -47108,7 +47108,7 @@ var BUILTIN_WEB_CATS = [
   }
 ];
 
-// upstream3d/driver.ts
+// otools-kurocat/upstream3d/driver.ts
 var ID_MAP = {
   "builtin-black": "black",
   "builtin-ragdoll": "ragdoll",
@@ -47190,6 +47190,14 @@ var Pet3DDriver = class {
   }
   mouseMove(nx, ny) {
     this.engine.onGlobalMouseMove(nx, ny);
+  }
+  /** 上游 3D 引擎眼神跟随：relX/relY 相对窗口归一化，允许超界（鼠标在窗外）。 */
+  windowCursor(relX, relY, overCat) {
+    this.engine.onWindowCursor(relX, relY, overCat);
+  }
+  /** 是否落在猫身上（用于 overCat 判定）。 */
+  hitTest(clientX, clientY) {
+    return this.engine.hitTestCatZoneAtClientPoint(clientX, clientY) !== null;
   }
   mouseDown(button = "left") {
     this.engine.onMouseDown(button);

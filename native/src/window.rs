@@ -82,6 +82,25 @@ mod platform {
         unsafe { (GetSystemMetrics(SM_CXSCREEN), GetSystemMetrics(SM_CYSCREEN)) }
     }
 
+    /// 光标相对指定窗口左上角的归一化位置（0..1 为窗口内，可超界）。
+    /// 上游 KuroCat 桌面版靠 `onWindowCursor(relX, relY, overCat)` 驱动 Live2D 眼神，
+    /// 这里让 OTools 的透明宠物窗也能拿到同样的坐标；超界值照样传，引擎自己 clamp。
+    pub fn cursor_relative(title: &str) -> Option<(f64, f64, bool)> {
+        let hwnd = find_window(title)?;
+        let (cx, cy) = cursor();
+        let mut rect = RECT { left: 0, top: 0, right: 0, bottom: 0 };
+        unsafe { GetWindowRect(hwnd as HWND, &mut rect) };
+        let w = rect.right - rect.left;
+        let h = rect.bottom - rect.top;
+        if w <= 0 || h <= 0 {
+            return None;
+        }
+        let rel_x = (cx - rect.left) as f64 / w as f64;
+        let rel_y = (cy - rect.top) as f64 / h as f64;
+        let inside = rel_x >= 0.0 && rel_x <= 1.0 && rel_y >= 0.0 && rel_y <= 1.0;
+        Some((rel_x, rel_y, inside))
+    }
+
     /// 枚举所有标题以 prefix 开头且可见的顶层窗口（用于多猫窗口）。
     pub fn find_by_prefix(prefix: &str) -> Vec<(usize, String)> {
         struct Ctx {
@@ -141,6 +160,9 @@ mod platform {
     pub fn close(_hwnd: usize) {}
     pub fn screen_size() -> (i32, i32) {
         (1920, 1080)
+    }
+    pub fn cursor_relative(_title: &str) -> Option<(f64, f64, bool)> {
+        None
     }
     pub fn find_by_prefix(_prefix: &str) -> Vec<(usize, String)> {
         Vec::new()
@@ -227,6 +249,20 @@ pub fn arrange(prefix: &str) -> Result<Value, String> {
         "screen": { "w": screen_w, "h": screen_h },
         "windows": placed_json,
     }))
+}
+
+/// 查询光标相对宠物窗口的位置，供前端驱动上游引擎的 onWindowCursor（眼睛跟随）。
+/// 找不到窗口时返回 `available: false`，前端可退回窗口内 pointermove。
+pub fn cursor(title: &str) -> Value {
+    match platform::cursor_relative(title) {
+        Some((x, y, inside)) => json!({
+            "available": true,
+            "x": x,
+            "y": y,
+            "inside": inside,
+        }),
+        None => json!({ "available": false, "x": 0.5, "y": 0.5, "inside": false }),
+    }
 }
 
 struct DragState {

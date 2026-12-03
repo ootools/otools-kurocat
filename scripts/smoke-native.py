@@ -168,6 +168,14 @@ def main() -> None:
         removed = data("kuro_yoyocode_unconfigure", {"path": str(db)})
         check("撤销配置", removed["removed"] == 1, str(removed))
 
+    # 眼睛跟随：native 查询光标相对窗口的归一化坐标；无窗口时安全降级。
+    cursor = data("kuro_cursor", {"title": "__kurocat_smoke_no_window__"})
+    check("光标相对位置信封", isinstance(cursor.get("available"), bool), str(cursor))
+    if cursor.get("available"):
+        check("光标坐标有界", -50 <= cursor["x"] <= 50 and -50 <= cursor["y"] <= 50, str(cursor))
+    else:
+        check("无窗口时回退中心", cursor["x"] == 0.5 and cursor["y"] == 0.5, str(cursor))
+
     # 多猫一键排列：CI 无窗口时返回 0；本机若有真实宠物窗口，坐标必须落在屏幕内。
     arranged = data("kuro_window_arrange")
     check("一键排列信封", arranged.get("arranged", -1) >= 0, str(arranged))

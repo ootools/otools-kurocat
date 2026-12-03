@@ -142,6 +142,16 @@ export class Pet3DDriver {
     this.engine.onGlobalMouseMove(nx, ny);
   }
 
+  /** 上游 3D 引擎眼神跟随：relX/relY 相对窗口归一化，允许超界（鼠标在窗外）。 */
+  public windowCursor(relX: number, relY: number, overCat: boolean): void {
+    this.engine.onWindowCursor(relX, relY, overCat);
+  }
+
+  /** 是否落在猫身上（用于 overCat 判定）。 */
+  public hitTest(clientX: number, clientY: number): boolean {
+    return this.engine.hitTestCatZoneAtClientPoint(clientX, clientY) !== null;
+  }
+
   public mouseDown(button = 'left'): void {
     this.engine.onMouseDown(button);
   }
