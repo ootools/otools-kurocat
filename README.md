@@ -40,4 +40,10 @@ python scripts/smoke-native.py   # ctypes 端到端冒烟（不需要宿主）
 - 输入钩子只记录虚拟键码与按下/抬起，**不记录字符、不落盘、不联网**；可一键暂停
 - YoYoCode 配置只改写 `app_metadata` 表的 `chat_event_webhooks` 一行，不读取会话内容
 
+## 发布
+
+v0.1.0 已上架 OTools 插件市场。后续发版：更新版本号 → 提交推送 main → 打轻量标签 `vX.Y.Z`，
+`.github/workflows/release-plugin.yml` 会构建 Windows 原生库、打包、创建 Release 并上架市场；
+`release` 环境的 `XYCLOUD_PAT` 与 `OTOOLS_PUBLISH_MARKET=true` 已配置。
+
 详细设计与取舍见 [docs/SPEC.md](docs/SPEC.md)。

@@ -1,0 +1,120 @@
+# 发布：tag v* 或手动触发 → Windows 原生库编译 → 打包 .oplg → GitHub Release → 可选上架市场
+name: release-plugin
+run-name: "KuroCat 插件${{ inputs.dry_run && '验证' || '发布' }} · ${{ inputs.display_version || github.ref_name }}"
+
+on:
+  workflow_dispatch:
+    inputs:
+      display_version:
+        description: "打包版本号（留空取 plugin.json）"
+        default: ""
+      publish_market:
+        description: "同步插件市场（dry-run 时不提交）"
+        type: boolean
+        default: false
+      dry_run:
+        description: "仅构建和校验，不创建 Release、不上架"
+        type: boolean
+        default: true
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: write
+
+concurrency:
+  group: plugin-release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: windows-latest
+    outputs:
+      version: ${{ steps.meta.outputs.version }}
+      release_tag: ${{ steps.meta.outputs.release_tag }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - uses: dtolnay/rust-toolchain@stable
+
+      - name: 解析版本
+        id: meta
+        shell: bash
+        run: |
+          VERSION="${{ inputs.display_version }}"
+          if [ -z "$VERSION" ]; then VERSION=$(node -p "require('./plugin.json').version"); fi
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+          echo "release_tag=plugin-otools-kurocat-v$VERSION" >> "$GITHUB_OUTPUT"
+          if [ "${GITHUB_REF_TYPE}" = "tag" ] && [ "${GITHUB_REF_NAME}" != "v$VERSION" ]; then
+            echo "tag ${GITHUB_REF_NAME} 与 plugin.json 版本 v$VERSION 不一致" >&2
+            exit 1
+          fi
+
+      - name: 构建前端
+        run: node scripts/build-web.mjs
+
+      - name: 构建原生库
+        shell: bash
+        run: |
+          cargo build --release --manifest-path native/Cargo.toml --target-dir native/target
+          cp native/target/release/otools_kurocat_native.dll lib/Windows.dll
+
+      - name: 打包并校验
+        shell: bash
+        run: |
+          node scripts/pack-plugin.mjs --out dist-pack --version "${{ steps.meta.outputs.version }}"
+          node scripts/verify-plugin.mjs dist-pack
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: oplg
+          path: dist-pack/*
+          if-no-files-found: error
+
+      - name: 创建 Release
+        if: ${{ !inputs.dry_run }}
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ steps.meta.outputs.release_tag }}
+          name: KuroCat OTools 插件 ${{ steps.meta.outputs.version }}
+          files: |
+            dist-pack/*.oplg
+            dist-pack/plugin.json
+            dist-pack/logo.svg
+            dist-pack/SHA256SUMS
+          generate_release_notes: true
+
+  publish:
+    needs: build
+    if: ${{ !inputs.dry_run && (inputs.publish_market || vars.OTOOLS_PUBLISH_MARKET == 'true') }}
+    runs-on: ubuntu-latest
+    environment: release
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - uses: actions/download-artifact@v4
+        with:
+          name: oplg
+          path: release-assets
+      - name: 发布前校验产物
+        run: node scripts/verify-plugin.mjs release-assets
+      - name: 检查市场凭证配置
+        env:
+          AUTH_MODE: pat
+          XYCLOUD_PAT: ${{ secrets.XYCLOUD_PAT }}
+          OTOOLS_MARKET_API: ${{ vars.OTOOLS_MARKET_API || 'https://otools-api.lingyun.net/api/v1/otools/plugin/publish' }}
+        run: node scripts/publish-market.mjs preflight
+      - name: 上架插件市场
+        env:
+          AUTH_MODE: pat
+          XYCLOUD_PAT: ${{ secrets.XYCLOUD_PAT }}
+          OTOOLS_MARKET_API: ${{ vars.OTOOLS_MARKET_API || 'https://otools-api.lingyun.net/api/v1/otools/plugin/publish' }}
+          GITHUB_REPOSITORY: ${{ github.repository }}
+          RELEASE_TAG: ${{ needs.build.outputs.release_tag }}
+          RELEASE_VERSION: ${{ needs.build.outputs.version }}
+          PLUGIN_MANIFEST: release-assets/plugin.json
+        run: node scripts/publish-market.mjs
