@@ -159,8 +159,13 @@ function currentEngine() {
 }
 
 $('btn-toggle-pet').addEventListener('click', async () => {
-  const engine = currentEngine();
+  let engine = currentEngine();
   try {
+    // 上游 KuroCat 对大肥鱼强制 2D：它是 webp 精灵角色，3D 引擎里
+    // setCatSkin('dafeiyu') 直接 return，不套用任何 3D 材质。放进去会
+    // 显示成默认黑猫。任何引擎下选中大肥鱼都用 2D 窗口渲染。
+    const snapshot = await call('kuro_state');
+    if (snapshot?.activeCat?.id === 'builtin-dafeiyu') engine = '2d';
     const windows = await listWindows();
     if (windows.length) {
       setText('footer', '宠物窗口已在运行，唤回原有实例。');

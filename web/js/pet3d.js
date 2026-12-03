@@ -1,7 +1,7 @@
 /**
  * 3D 宠物窗口：用上游真实的 catEngine3d 渲染，OTools native 提供输入状态。
  */
-import { applyTheme, call, hostInvoke, onThemeChange, windowControl } from './bridge.js';
+import { applyTheme, call, hostInvoke, onThemeChange, openPet, windowControl } from './bridge.js';
 import { installPet3D } from './pet3d-engine.js';
 
 const canvas = document.getElementById('cat3d');
@@ -16,6 +16,7 @@ let pressed = new Set();
 let drag = null;
 let hookEnsured = false;
 let ready = false;
+let handingOffTo2d = false;
 
 function resize() {
   const dpr = Math.min(window.devicePixelRatio || 1, 1.5);
@@ -44,6 +45,16 @@ async function refreshState() {
     canvas.style.opacity = String(settings.opacity ?? 1);
     windowControl('set_ignore_cursor_events', { value: !!settings.clickThrough }).catch(() => {});
     windowControl('set_always_on_top', { value: settings.alwaysOnTop !== false }).catch(() => {});
+    // 大肥鱼是上游的 webp 精灵角色，强制走 2D（上游 wants3DNow() 同样排除
+    // dafeiyu）。3D 引擎对它直接 return，不套材质，会退化成默认黑猫。
+    if (state.cat?.id === 'builtin-dafeiyu') {
+      if (!handingOffTo2d) {
+        handingOffTo2d = true;
+        await call('kuro_window_close', { title: 'KuroCat · 桌宠 3D' });
+        await openPet('2d');
+      }
+      return;
+    }
     if (driver) {
       driver.applySettings(settings);
       driver.setCat(state.cat, false);

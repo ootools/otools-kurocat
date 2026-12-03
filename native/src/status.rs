@@ -356,6 +356,8 @@ mod tests {
 
     #[test]
     fn companion_status_events_map_to_states() {
+        // STATUSES 是进程级全局；用专属 agent 名，避免与其它并行测试串扰。
+        let agent = "CompanionMapTest";
         for (event, expected_state, expected_title) in [
             ("thinking", "thinking", "正在思考"),
             ("tool_call", "working", "调用工具"),
@@ -363,11 +365,10 @@ mod tests {
             ("session_started", "working", "会话已开始"),
             ("turn_retrying", "thinking", "自动重试"),
         ] {
-            clear_all();
             assert!(ingest(&json!({
                 "source": "codeg",
                 "event": event,
-                "agent_name": "Codex",
+                "agent_name": agent,
                 "conversation_id": 7,
                 "body": "detail",
                 "title": "title"
@@ -377,12 +378,12 @@ mod tests {
                 .as_array()
                 .unwrap()
                 .iter()
-                .find(|item| item["agent"] == "Codex")
+                .find(|item| item["agent"] == agent)
                 .unwrap_or_else(|| panic!("status missing for {event}"));
             assert_eq!(item["state"], expected_state, "event {event}");
             assert_eq!(item["title"], expected_title, "event {event}");
+            clear(agent);
         }
-        clear_all();
     }
 
     #[test]

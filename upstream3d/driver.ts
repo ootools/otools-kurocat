@@ -34,15 +34,25 @@ function hex(value: unknown, fallback: string): string {
   return typeof value === 'string' && /^#[0-9a-f]{6}$/i.test(value) ? value : fallback;
 }
 
-/** 把 OTools store 的猫对象映射为上游 CatSkinConfig。内置猫直接用上游原版定义。 */
+/**
+ * 把 OTools store 的猫对象映射为上游 CatSkinConfig。
+ *
+ * 内置猫必须保留上游的 skin.id（如 dafeiyu / orange-tabby）：上游引擎用
+ * `skin.id === 'dafeiyu'` 判定专属渲染分支（不挂名字牌、不出皇冠、专属隐私
+ * 提示等）。之前把 id 覆写成插件的 'builtin-dafeiyu'，这些分支全部失效，
+ * 大肥鱼被当成普通蓝猫渲染并挂着 Kuro 鱼牌。只有自建猫才用自身 id。
+ */
 export function resolveSkin(cat: SkinPatch | null): CatSkinConfig {
-  const skinId = ID_MAP[cat?.id || ''] || 'black';
+  const builtinId = ID_MAP[cat?.id || ''];
+  const isBuiltin = Boolean(builtinId);
+  const skinId = builtinId || 'black';
   const base = BUILTIN_WEB_CATS.find((item) => item.id === skinId) || BUILTIN_WEB_CATS[0];
-  if (skinId !== 'black' && !cat?.palette) return { ...base };
+  if (!isBuiltin && !cat?.palette) return { ...base };
   const p = cat?.palette || {};
   return {
     ...base,
-    id: cat?.id || base.id,
+    // 内置猫用上游 id 保住专属渲染分支；自建猫用自身 id 区分。
+    id: isBuiltin ? base.id : (cat?.id || base.id),
     name: cat?.name || base.name,
     furColor: hex(p.body, base.furColor),
     furSecondaryColor: hex(p.belly, base.furSecondaryColor),

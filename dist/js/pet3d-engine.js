@@ -47122,13 +47122,16 @@ function hex(value, fallback) {
   return typeof value === "string" && /^#[0-9a-f]{6}$/i.test(value) ? value : fallback;
 }
 function resolveSkin(cat) {
-  const skinId = ID_MAP[cat?.id || ""] || "black";
+  const builtinId = ID_MAP[cat?.id || ""];
+  const isBuiltin = Boolean(builtinId);
+  const skinId = builtinId || "black";
   const base = BUILTIN_WEB_CATS.find((item) => item.id === skinId) || BUILTIN_WEB_CATS[0];
-  if (skinId !== "black" && !cat?.palette) return { ...base };
+  if (!isBuiltin && !cat?.palette) return { ...base };
   const p = cat?.palette || {};
   return {
     ...base,
-    id: cat?.id || base.id,
+    // 内置猫用上游 id 保住专属渲染分支；自建猫用自身 id 区分。
+    id: isBuiltin ? base.id : cat?.id || base.id,
     name: cat?.name || base.name,
     furColor: hex(p.body, base.furColor),
     furSecondaryColor: hex(p.belly, base.furSecondaryColor),

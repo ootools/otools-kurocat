@@ -37,6 +37,8 @@ python scripts/smoke-native.py   # ctypes 端到端冒烟（不需要宿主）
 前 6 款由 2D Canvas 按调色板和花纹近似重绘（上游本身也是代码绘制，没有图片素材可搬）；
 大肥鱼使用上游 `qianyiai/KuroCat` 的原版 webp 精灵帧（`web/assets/dafeiyu/`，原字节入库），
 以 data URL 内联避免宿主协议差异导致加载失败。
+**大肥鱼强制走 2D 精灵渲染**（上游 `wants3DNow()` 同样排除 `dafeiyu`）：它是精灵角色而非 3D 几何，
+在 3D 引擎里 `setCatSkin('dafeiyu')` 会直接跳过所有材质套用。选中大肥鱼时插件会自动切到 2D 窗口。
 宠物脚下支持 65% / 98 / 108 / MacBook 配列与朝向切换，按左手/右手/拇指分色高亮；
 还可换项圈色、戴电竞耳机、挂带名字的小鱼猫牌、投喂 4 种口味猫条、触发 7 种表情，
 并设置密码捂眼、打字音效、待机踩奶、音量与帧率。全部设置项与上游对照见 [docs/COVERAGE.md](docs/COVERAGE.md)。
