@@ -16,7 +16,9 @@ import type { SceneExtension, SceneExtensionContext } from './catEngine3d';
 const IDLE_TRIGGER_SEC = 3.2;
 /** 两次偷推之间的间隔（秒），让动作一顿一顿更「偷偷摸摸」。 */
 const SNEAK_INTERVAL_SEC = 1.6;
-/** 单次偷推时长（秒）。 */
+/** 伸爪到杯子接触点的时长（秒）；这段里杯子完全不动。 */
+const REACH_SEC = 0.42;
+/** 爪子贴住杯子后单次偷推时长（秒）。 */
 const SNEAK_PUSH_SEC = 0.55;
 /** 被发现后僵住装无辜的时长（秒）。 */
 const FREEZE_SEC = 1.1;
@@ -25,7 +27,7 @@ const PUSH_STEP = 0.115;
 /** 杯子推到这个偏移就算到桌沿，开始掉落。 */
 const EDGE_OFFSET = 0.46;
 
-type Phase = 'wait' | 'sneak' | 'freeze' | 'tip' | 'fall' | 'reset';
+type Phase = 'wait' | 'reach' | 'sneak' | 'freeze' | 'tip' | 'fall' | 'reset';
 
 function smooth(u: number): number {
   const x = Math.max(0, Math.min(1, u));
@@ -158,7 +160,7 @@ export class CupPushScene implements SceneExtension {
   }
 
   public active(): boolean {
-    return this.enabled && (this.phase === 'sneak' || this.phase === 'tip' || this.phase === 'fall' || this.phase === 'freeze');
+    return this.enabled && (this.phase === 'reach' || this.phase === 'sneak' || this.phase === 'tip' || this.phase === 'fall' || this.phase === 'freeze');
   }
 
   /** 本场景用桌面替换上游键盘鼠标。 */
@@ -191,7 +193,7 @@ export class CupPushScene implements SceneExtension {
     if (inputHappened) {
       // 无论处在哪个阶段，主人回来都重新排期：先僵一会儿，再等一段空闲。
       this.nextSneakAt = ctx.idleSec + IDLE_TRIGGER_SEC;
-      if (this.phase === 'sneak' || this.phase === 'tip' || this.phase === 'fall') {
+      if (this.phase === 'reach' || this.phase === 'sneak' || this.phase === 'tip' || this.phase === 'fall') {
         // 立刻装无辜：缩回爪子，杯子停在原地（不复位，下次从这里继续推）。
         this.phase = 'freeze';
         this.phaseTime = 0;
@@ -205,10 +207,19 @@ export class CupPushScene implements SceneExtension {
         // idleSec 由引擎在每次真实键鼠输入时归零；到阈值才偷偷伸手。
         if (ctx.idleSec >= this.nextSneakAt) {
           this.pushedAtSneakStart = this.pushed;
+          this.phase = 'reach';
+          this.phaseTime = 0;
+        }
+        break;
+      case 'reach': {
+        // 爪子伸到杯壁接触点，杯子纹丝不动；到位后才允许进入 sneak 推杯。
+        this.cupTilt = 0;
+        if (this.phaseTime >= REACH_SEC) {
           this.phase = 'sneak';
           this.phaseTime = 0;
         }
         break;
+      }
       case 'sneak': {
         const u = Math.min(1, this.phaseTime / SNEAK_PUSH_SEC);
         // 本次偷推相对「伸手时的位置」平滑推进，被打断也不会整段丢失。
@@ -294,9 +305,9 @@ export class CupPushScene implements SceneExtension {
    */
   public pawTarget(side: 'L' | 'R'): THREE.Vector3 | null {
     if (side !== 'R' || !this.enabled) return null;
-    if (this.phase !== 'sneak' && this.phase !== 'tip') return null;
-    const u = this.phase === 'sneak' ? Math.min(1, this.phaseTime / SNEAK_PUSH_SEC) : 1;
-    const reach = smooth(u);
+    if (this.phase !== 'reach' && this.phase !== 'sneak' && this.phase !== 'tip') return null;
+    // reach 阶段只插值伸爪、杯子不动；sneak/tip 阶段爪子已贴住杯壁，必须跟着杯子走。
+    const reach = this.phase === 'reach' ? smooth(this.phaseTime / REACH_SEC) : 1;
     const contactX = this.cupPos.x - 0.145;
     const contactY = this.cupPos.y + 0.19;
     const contactZ = this.cupPos.z + 0.02;
@@ -314,7 +325,7 @@ export class CupPushScene implements SceneExtension {
    */
   public gazeTarget(): THREE.Vector3 | null {
     if (!this.enabled) return null;
-    if (this.phase !== 'sneak' && this.phase !== 'tip') return null;
+    if (this.phase !== 'reach' && this.phase !== 'sneak' && this.phase !== 'tip') return null;
     return this.gazeOut.copy(this.cupPos).setY(this.cupPos.y + 0.2);
   }
 

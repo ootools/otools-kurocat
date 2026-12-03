@@ -47500,6 +47500,7 @@ var BUILTIN_WEB_CATS = [
 // upstream3d/cupPushScene.ts
 var IDLE_TRIGGER_SEC = 3.2;
 var SNEAK_INTERVAL_SEC = 1.6;
+var REACH_SEC = 0.42;
 var SNEAK_PUSH_SEC = 0.55;
 var FREEZE_SEC = 1.1;
 var PUSH_STEP = 0.115;
@@ -47624,7 +47625,7 @@ var CupPushScene = class {
     return this.enabled;
   }
   active() {
-    return this.enabled && (this.phase === "sneak" || this.phase === "tip" || this.phase === "fall" || this.phase === "freeze");
+    return this.enabled && (this.phase === "reach" || this.phase === "sneak" || this.phase === "tip" || this.phase === "fall" || this.phase === "freeze");
   }
   /** 本场景用桌面替换上游键盘鼠标。 */
   hideDesk() {
@@ -47652,7 +47653,7 @@ var CupPushScene = class {
     this.lastInputTick = ctx.inputTick;
     if (inputHappened) {
       this.nextSneakAt = ctx.idleSec + IDLE_TRIGGER_SEC;
-      if (this.phase === "sneak" || this.phase === "tip" || this.phase === "fall") {
+      if (this.phase === "reach" || this.phase === "sneak" || this.phase === "tip" || this.phase === "fall") {
         this.phase = "freeze";
         this.phaseTime = 0;
       }
@@ -47662,10 +47663,18 @@ var CupPushScene = class {
       case "wait":
         if (ctx.idleSec >= this.nextSneakAt) {
           this.pushedAtSneakStart = this.pushed;
+          this.phase = "reach";
+          this.phaseTime = 0;
+        }
+        break;
+      case "reach": {
+        this.cupTilt = 0;
+        if (this.phaseTime >= REACH_SEC) {
           this.phase = "sneak";
           this.phaseTime = 0;
         }
         break;
+      }
       case "sneak": {
         const u = Math.min(1, this.phaseTime / SNEAK_PUSH_SEC);
         this.pushed = Math.min(EDGE_OFFSET, this.pushedAtSneakStart + PUSH_STEP * smooth(u));
@@ -47745,9 +47754,8 @@ var CupPushScene = class {
    */
   pawTarget(side) {
     if (side !== "R" || !this.enabled) return null;
-    if (this.phase !== "sneak" && this.phase !== "tip") return null;
-    const u = this.phase === "sneak" ? Math.min(1, this.phaseTime / SNEAK_PUSH_SEC) : 1;
-    const reach = smooth(u);
+    if (this.phase !== "reach" && this.phase !== "sneak" && this.phase !== "tip") return null;
+    const reach = this.phase === "reach" ? smooth(this.phaseTime / REACH_SEC) : 1;
     const contactX = this.cupPos.x - 0.145;
     const contactY = this.cupPos.y + 0.19;
     const contactZ = this.cupPos.z + 0.02;
@@ -47764,7 +47772,7 @@ var CupPushScene = class {
    */
   gazeTarget() {
     if (!this.enabled) return null;
-    if (this.phase !== "sneak" && this.phase !== "tip") return null;
+    if (this.phase !== "reach" && this.phase !== "sneak" && this.phase !== "tip") return null;
     return this.gazeOut.copy(this.cupPos).setY(this.cupPos.y + 0.2);
   }
   dispose() {
