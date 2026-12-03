@@ -63,10 +63,15 @@ destructive 工具不会被预勾选，需用户在宿主设置里显式授权�
 
 ## 3. AI 编程伴侣 ↔ YoYoCode
 
-YoYoCode（codeg）自带**全局事件 webhook**：ACP 事件经过全局过滤后，
+YoYoCode 自带**全局事件 webhook**：ACP 事件经过全局过滤后，
 `chat_channel::webhook` 会把结构化 JSON fire-and-forget POST 到所有已登记 URL。
-配置存在 `%APPDATA%\app.codeg\codeg.db` 的 `app_metadata` 表，key 为 `chat_event_webhooks`，
+配置存在 `app_metadata` 表，key 为 `chat_event_webhooks`，
 事件订阅器每 30 秒从数据库刷新配置——因此外部插件写这一行即可生效，无需重启 YoYoCode。
+
+> 命名说明：YoYoCode 是 `spacering-net/codeg` 的分支，产品名是 YoYoCode；
+> 但它沿用了上游的**内部标识**——数据目录仍是 `%APPDATA%\app.codeg`、数据库文件仍是
+> `codeg.db`，webhook payload 里也带 `source: "codeg"`。下面的路径和字段据此而来，
+> 与产品名不一致是上游遗留，不是接错了另一个产品。
 
 **一键配置做了什么**
 
