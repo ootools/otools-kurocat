@@ -63,7 +63,7 @@ python scripts/smoke-native.py   # ctypes 端到端冒烟（不需要宿主）
 默认使用**上游 KuroCat 真实的 3D 引擎**：`upstream3d/` 是从上游 `qianyiai/KuroCat` main 分支裁剪出的渲染链
 （`catEngine3d.ts` / `keyboard3d.ts` / `furShader3d.ts` 等），配合同版本 Three.js 0.187 打包成
 `web/js/pet3d-engine.js`，在 `pet3d.html` 里驱动。不是重画的近似版——3D 猫、键盘、鼠标、鱼牌都由上游引擎渲染。
-裁剪掉的是钓鱼、换班动画、音效 mp3 与 9 语言包（用 stub 顶替），不影响桌宠本体。
+裁剪掉的是钓鱼、换班动画、音效 mp3 与 9 语言包；声音改为纯 WebAudio 合成（呼噜/打字/猫条/落地等），不依赖 mp3 资源。
 Panel「外观」不再提供 2D/3D 切换——6 款猫统一上游 3D，大肥鱼走上游原版 2D 引擎（上游就是这么设计的）。
 
 ## 数据与隐私

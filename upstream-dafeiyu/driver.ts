@@ -8,6 +8,7 @@
 import { KuroCatEngine } from './upstream/src/catEngine';
 import type { KeyboardLayoutId } from './upstream/src/keyboardLayout';
 import type { KeyboardOrientation, TailKeyMode } from './upstream/src/tailKeyTypes';
+import { catAudio } from './stubs/audio';
 
 export interface DafeiyuSettings {
   scale?: number;
@@ -25,6 +26,11 @@ export interface DafeiyuSettings {
   showStatusBubble?: boolean;
   tailMode?: string;
   eyeGaze?: string;
+  sound?: boolean;
+  muted?: boolean;
+  volume?: number;
+  typingSound?: boolean;
+  idlePurr?: boolean;
 }
 
 export class DafeiyuDriver {
@@ -64,6 +70,12 @@ export class DafeiyuDriver {
       material: (['silver', 'gold', 'rose', 'cobalt', 'obsidian', 'cream', 'crimson'].includes(material)
         ? material : 'silver') as Parameters<typeof this.engine.setNameTag>[0]['material'],
     });
+    // 声音：总开关 / 静音 / 音量 / 打字音效 / 待机呼噜
+    catAudio.setEnabled(this.settings.sound !== false);
+    catAudio.setMuted(!!this.settings.muted);
+    catAudio.setMasterVolume(Number(this.settings.volume ?? 1));
+    catAudio.setTypingSoundEnabled(!!this.settings.typingSound);
+    catAudio.setIdlePurrEnabled(!!this.settings.idlePurr);
   }
 
   public setPrivacy(active: boolean): void {
@@ -72,10 +84,13 @@ export class DafeiyuDriver {
 
   public onKey(vk: number, repeat = false): void {
     this.engine.onKeyDown(vk, repeat);
+    // 长按重复不重复发声
+    if (!repeat) catAudio.playKeyDown(vk);
   }
 
   public onKeyUp(vk: number): void {
     this.engine.onKeyUp(vk);
+    catAudio.playKeyUp(vk);
   }
 
   public onMouseMove(nx: number, ny: number): void {
@@ -93,8 +108,13 @@ export class DafeiyuDriver {
   }
 
   public onMouseClick(left: boolean): void {
-    if (left) this.engine.onMouseDown('left');
-    else this.engine.onMouseUp('left');
+    if (left) {
+      this.engine.onMouseDown('left');
+      catAudio.playMouseDown('left');
+    } else {
+      this.engine.onMouseUp('left');
+      catAudio.playMouseUp('left');
+    }
   }
 
   public tap(zone: 'head' | 'chin' | 'body' | 'tail'): void {

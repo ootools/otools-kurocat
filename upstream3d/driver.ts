@@ -12,6 +12,7 @@ import type { KeyboardOrientation, TailKeyMode } from './tailKeyTypes';
 import type { HandoverStageHost } from './stubs/handoverStage';
 import type { TreatFlavor } from './treatTypes';
 import { SceneManager, type SceneId } from './sceneManager';
+import { catAudio } from './stubs/audio';
 export type { SceneId } from './sceneManager';
 
 type SkinPatch = {
@@ -83,6 +84,8 @@ export interface Pet3DSettings {
   sound?: boolean;
   muted?: boolean;
   volume?: number;
+  typingSound?: boolean;
+  idlePurr?: boolean;
 }
 
 export class Pet3DDriver {
@@ -125,6 +128,12 @@ export class Pet3DDriver {
       this.settings.tailMode || 'smart',
       ['W', 'A', 'S', 'D', 'ENTER'],
     );
+    // 声音：面板里的总开关 / 静音 / 音量 / 打字音效 / 待机呼噜
+    catAudio.setEnabled(this.settings.sound !== false);
+    catAudio.setMuted(!!this.settings.muted);
+    catAudio.setMasterVolume(Number(this.settings.volume ?? 1));
+    catAudio.setTypingSoundEnabled(!!this.settings.typingSound);
+    catAudio.setIdlePurrEnabled(!!this.settings.idlePurr);
   }
 
   public setCat(cat: SkinPatch | null, animate = false): void {
@@ -136,10 +145,13 @@ export class Pet3DDriver {
 
   public keyDown(vk: number, repeat = false): void {
     this.engine.onKeyDown(vk, repeat);
+    // 长按重复不重复发声，否则按住一个键会连成一条噪声
+    if (!repeat) catAudio.playKeyDown(vk);
   }
 
   public keyUp(vk: number): void {
     this.engine.onKeyUp(vk);
+    catAudio.playKeyUp(vk);
   }
 
   public mouseMove(nx: number, ny: number): void {
@@ -158,10 +170,12 @@ export class Pet3DDriver {
 
   public mouseDown(button = 'left'): void {
     this.engine.onMouseDown(button);
+    catAudio.playMouseDown(button);
   }
 
   public mouseUp(button = 'left'): void {
     this.engine.onMouseUp(button);
+    catAudio.playMouseUp(button);
   }
 
   public tap(zone: 'head' | 'chin' | 'body' | 'tail'): void {
