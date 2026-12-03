@@ -111,6 +111,17 @@ async function pollInput() {
   } catch (_) { /* 重试 */ }
 }
 
+function applyScene(name) {
+  if (!driver) return;
+  const scene = driver.switchScene(name);
+  showTip(
+    scene === 'cupPush'
+      ? '场景：偷推杯子 · 你一动它就装无辜'
+      : '场景：键盘陪伴',
+    2600,
+  );
+}
+
 async function pollActions() {
   if (!driver) return;
   try {
@@ -123,6 +134,11 @@ async function pollActions() {
         // 上游 3D 引擎自带完整 Churu 猫条系统，直接交给它渲染。
         driver.startTreat(action.action.slice(5));
         showTip('把猫条移到嘴边，按住左键挤 · 久不挤猫会拍爪', 4200);
+      } else if (action.action.startsWith('scene:')) {
+        applyScene(action.action.slice('scene:'.length));
+      } else if (action.action === 'cup') {
+        // 兼容旧按钮：再次点击同一个场景即切回键盘。
+        applyScene(driver.currentScene() === 'cupPush' ? 'keyboard' : 'cupPush');
       } else if (action.action.startsWith('mood:')) {
         driver.mood(action.action.slice(5));
       } else {
@@ -204,7 +220,11 @@ menu.addEventListener('click', async (event) => {
   if (!action) return;
   menu.hidden = true;
   try {
-    if (action.startsWith('mood:')) driver?.mood(action.slice(5));
+    if (action.startsWith('scene:')) {
+      applyScene(action.slice('scene:'.length));
+    } else if (action === 'cup') {
+      applyScene(driver?.currentScene() === 'cupPush' ? 'keyboard' : 'cupPush');
+    } else if (action.startsWith('mood:')) driver?.mood(action.slice(5));
     else if (action.startsWith('feed:')) {
       driver?.startTreat(action.slice(5));
       showTip('把猫条移到嘴边，按住左键挤 · 久不挤猫会拍爪', 4200);
@@ -238,12 +258,20 @@ try {
   driver = installPet3D(canvas);
   resize();
   await refreshState();
+  // 场景选择跟随 Panel（同 origin 的 localStorage 直接读，跨窗通过 storage 事件同步）。
+  try {
+    const saved = localStorage.getItem('kurocat.scene.v1');
+    if (saved) applyScene(saved);
+  } catch (_) { /* 隐私模式忽略 */ }
   showTip('3D 引擎已就绪（上游 KuroCat 渲染引擎）', 3600);
 } catch (error) {
   showTip(`3D 引擎加载失败：${error.message}`, 0);
 }
 
 onThemeChange(() => applyTheme());
+window.addEventListener('storage', (event) => {
+  if (event.key === 'kurocat.scene.v1' && driver) applyScene(event.newValue || 'keyboard');
+});
 setInterval(pollInput, 30);
 setInterval(pollActions, 200);
 setInterval(pollCursor, 50);

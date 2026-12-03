@@ -28,9 +28,9 @@ var __toESM = (mod, isNodeMode, target) => (target = mod != null ? __create(__ge
   mod
 ));
 
-// otools-kurocat/locales/zh-CN.json
+// locales/zh-CN.json
 var require_zh_CN = __commonJS({
-  "otools-kurocat/locales/zh-CN.json"(exports, module) {
+  "locales/zh-CN.json"(exports, module) {
     module.exports = {
       _version: 1,
       meta: {
@@ -507,9 +507,9 @@ var require_zh_CN = __commonJS({
   }
 });
 
-// otools-kurocat/locales/zh-TW.json
+// locales/zh-TW.json
 var require_zh_TW = __commonJS({
-  "otools-kurocat/locales/zh-TW.json"(exports, module) {
+  "locales/zh-TW.json"(exports, module) {
     module.exports = {
       _version: 1,
       meta: {
@@ -986,9 +986,9 @@ var require_zh_TW = __commonJS({
   }
 });
 
-// otools-kurocat/locales/ja-JP.json
+// locales/ja-JP.json
 var require_ja_JP = __commonJS({
-  "otools-kurocat/locales/ja-JP.json"(exports, module) {
+  "locales/ja-JP.json"(exports, module) {
     module.exports = {
       _version: 1,
       meta: {
@@ -1465,9 +1465,9 @@ var require_ja_JP = __commonJS({
   }
 });
 
-// otools-kurocat/locales/ko-KR.json
+// locales/ko-KR.json
 var require_ko_KR = __commonJS({
-  "otools-kurocat/locales/ko-KR.json"(exports, module) {
+  "locales/ko-KR.json"(exports, module) {
     module.exports = {
       _version: 1,
       meta: {
@@ -1944,9 +1944,9 @@ var require_ko_KR = __commonJS({
   }
 });
 
-// otools-kurocat/locales/es-ES.json
+// locales/es-ES.json
 var require_es_ES = __commonJS({
-  "otools-kurocat/locales/es-ES.json"(exports, module) {
+  "locales/es-ES.json"(exports, module) {
     module.exports = {
       _version: 1,
       meta: {
@@ -2423,9 +2423,9 @@ var require_es_ES = __commonJS({
   }
 });
 
-// otools-kurocat/locales/pt-BR.json
+// locales/pt-BR.json
 var require_pt_BR = __commonJS({
-  "otools-kurocat/locales/pt-BR.json"(exports, module) {
+  "locales/pt-BR.json"(exports, module) {
     module.exports = {
       _version: 1,
       meta: {
@@ -2902,9 +2902,9 @@ var require_pt_BR = __commonJS({
   }
 });
 
-// otools-kurocat/locales/ru-RU.json
+// locales/ru-RU.json
 var require_ru_RU = __commonJS({
-  "otools-kurocat/locales/ru-RU.json"(exports, module) {
+  "locales/ru-RU.json"(exports, module) {
     module.exports = {
       _version: 1,
       meta: {
@@ -3381,9 +3381,9 @@ var require_ru_RU = __commonJS({
   }
 });
 
-// otools-kurocat/locales/de-DE.json
+// locales/de-DE.json
 var require_de_DE = __commonJS({
-  "otools-kurocat/locales/de-DE.json"(exports, module) {
+  "locales/de-DE.json"(exports, module) {
     module.exports = {
       _version: 1,
       meta: {
@@ -3860,7 +3860,7 @@ var require_de_DE = __commonJS({
   }
 });
 
-// otools-kurocat/node_modules/three/build/three.core.js
+// node_modules/three/build/three.core.js
 var REVISION = "187";
 var CullFaceNone = 0;
 var CullFaceBack = 1;
@@ -4185,6 +4185,7 @@ var EventDispatcher = class {
   }
 };
 var _lut = ["00", "01", "02", "03", "04", "05", "06", "07", "08", "09", "0a", "0b", "0c", "0d", "0e", "0f", "10", "11", "12", "13", "14", "15", "16", "17", "18", "19", "1a", "1b", "1c", "1d", "1e", "1f", "20", "21", "22", "23", "24", "25", "26", "27", "28", "29", "2a", "2b", "2c", "2d", "2e", "2f", "30", "31", "32", "33", "34", "35", "36", "37", "38", "39", "3a", "3b", "3c", "3d", "3e", "3f", "40", "41", "42", "43", "44", "45", "46", "47", "48", "49", "4a", "4b", "4c", "4d", "4e", "4f", "50", "51", "52", "53", "54", "55", "56", "57", "58", "59", "5a", "5b", "5c", "5d", "5e", "5f", "60", "61", "62", "63", "64", "65", "66", "67", "68", "69", "6a", "6b", "6c", "6d", "6e", "6f", "70", "71", "72", "73", "74", "75", "76", "77", "78", "79", "7a", "7b", "7c", "7d", "7e", "7f", "80", "81", "82", "83", "84", "85", "86", "87", "88", "89", "8a", "8b", "8c", "8d", "8e", "8f", "90", "91", "92", "93", "94", "95", "96", "97", "98", "99", "9a", "9b", "9c", "9d", "9e", "9f", "a0", "a1", "a2", "a3", "a4", "a5", "a6", "a7", "a8", "a9", "aa", "ab", "ac", "ad", "ae", "af", "b0", "b1", "b2", "b3", "b4", "b5", "b6", "b7", "b8", "b9", "ba", "bb", "bc", "bd", "be", "bf", "c0", "c1", "c2", "c3", "c4", "c5", "c6", "c7", "c8", "c9", "ca", "cb", "cc", "cd", "ce", "cf", "d0", "d1", "d2", "d3", "d4", "d5", "d6", "d7", "d8", "d9", "da", "db", "dc", "dd", "de", "df", "e0", "e1", "e2", "e3", "e4", "e5", "e6", "e7", "e8", "e9", "ea", "eb", "ec", "ed", "ee", "ef", "f0", "f1", "f2", "f3", "f4", "f5", "f6", "f7", "f8", "f9", "fa", "fb", "fc", "fd", "fe", "ff"];
+var _seed = 1234567;
 var DEG2RAD = Math.PI / 180;
 var RAD2DEG = 180 / Math.PI;
 function generateUUID() {
@@ -4201,11 +4202,101 @@ function clamp(value, min, max) {
 function euclideanModulo(n, m) {
   return (n % m + m) % m;
 }
+function mapLinear(x, a1, a2, b1, b2) {
+  return b1 + (x - a1) * (b2 - b1) / (a2 - a1);
+}
+function inverseLerp(x, y, value) {
+  if (x !== y) {
+    return (value - x) / (y - x);
+  } else {
+    return 0;
+  }
+}
 function lerp(x, y, t2) {
   return (1 - t2) * x + t2 * y;
 }
+function damp(x, y, lambda, dt) {
+  return lerp(x, y, 1 - Math.exp(-lambda * dt));
+}
+function pingpong(x, length = 1) {
+  return length - Math.abs(euclideanModulo(x, length * 2) - length);
+}
+function smoothstep(x, min, max) {
+  if (x <= min) return 0;
+  if (x >= max) return 1;
+  x = (x - min) / (max - min);
+  return x * x * (3 - 2 * x);
+}
+function smootherstep(x, min, max) {
+  if (x <= min) return 0;
+  if (x >= max) return 1;
+  x = (x - min) / (max - min);
+  return x * x * x * (x * (x * 6 - 15) + 10);
+}
+function randInt(low, high) {
+  return low + Math.floor(Math.random() * (high - low + 1));
+}
+function randFloat(low, high) {
+  return low + Math.random() * (high - low);
+}
+function randFloatSpread(range) {
+  return range * (0.5 - Math.random());
+}
+function seededRandom(s) {
+  if (s !== void 0) _seed = s;
+  let t2 = _seed += 1831565813;
+  t2 = Math.imul(t2 ^ t2 >>> 15, t2 | 1);
+  t2 ^= t2 + Math.imul(t2 ^ t2 >>> 7, t2 | 61);
+  return ((t2 ^ t2 >>> 14) >>> 0) / 4294967296;
+}
+function degToRad(degrees) {
+  return degrees * DEG2RAD;
+}
+function radToDeg(radians) {
+  return radians * RAD2DEG;
+}
+function isPowerOfTwo(value) {
+  return value > 0 && Number.isInteger(value) && 2 ** Math.round(Math.log2(value)) === value;
+}
+function ceilPowerOfTwo(value) {
+  return Math.pow(2, Math.ceil(Math.log(value) / Math.LN2));
+}
 function floorPowerOfTwo(value) {
   return Math.pow(2, Math.floor(Math.log(value) / Math.LN2));
+}
+function setQuaternionFromProperEuler(q, a, b, c, order) {
+  const cos = Math.cos;
+  const sin = Math.sin;
+  const c2 = cos(b / 2);
+  const s2 = sin(b / 2);
+  const c13 = cos((a + c) / 2);
+  const s13 = sin((a + c) / 2);
+  const c1_3 = cos((a - c) / 2);
+  const s1_3 = sin((a - c) / 2);
+  const c3_1 = cos((c - a) / 2);
+  const s3_1 = sin((c - a) / 2);
+  switch (order) {
+    case "XYX":
+      q.set(c2 * s13, s2 * c1_3, s2 * s1_3, c2 * c13);
+      break;
+    case "YZY":
+      q.set(s2 * s1_3, c2 * s13, s2 * c1_3, c2 * c13);
+      break;
+    case "ZXZ":
+      q.set(s2 * c1_3, s2 * s1_3, c2 * s13, c2 * c13);
+      break;
+    case "XZX":
+      q.set(c2 * s13, s2 * s3_1, s2 * c3_1, c2 * c13);
+      break;
+    case "YXY":
+      q.set(s2 * c3_1, c2 * s13, s2 * s3_1, c2 * c13);
+      break;
+    case "ZYZ":
+      q.set(s2 * s3_1, s2 * c3_1, c2 * s13, c2 * c13);
+      break;
+    default:
+      warn("MathUtils: .setQuaternionFromProperEuler() encountered an unknown order: " + order);
+  }
 }
 function getNormalizationScale(array) {
   switch (array.constructor) {
@@ -4238,6 +4329,250 @@ function normalize(value, array) {
   if (scale === void 0) throw new Error("THREE.MathUtils: Invalid component type.");
   return Math.round(value * scale);
 }
+var MathUtils = {
+  DEG2RAD,
+  RAD2DEG,
+  /**
+   * Generate a [UUID](https://en.wikipedia.org/wiki/Universally_unique_identifier)
+   * (universally unique identifier).
+   *
+   * @static
+   * @method
+   * @return {string} The UUID.
+   */
+  generateUUID,
+  /**
+   * Clamps the given value between min and max.
+   *
+   * @static
+   * @method
+   * @param {number} value - The value to clamp.
+   * @param {number} min - The min value.
+   * @param {number} max - The max value.
+   * @return {number} The clamped value.
+   */
+  clamp,
+  /**
+   * Computes the Euclidean modulo of the given parameters that
+   * is `( ( n % m ) + m ) % m`.
+   *
+   * @static
+   * @method
+   * @param {number} n - The first parameter.
+   * @param {number} m - The second parameter.
+   * @return {number} The Euclidean modulo.
+   */
+  euclideanModulo,
+  /**
+   * Performs a linear mapping from range `<a1, a2>` to range `<b1, b2>`
+   * for the given value.
+   *
+   * @static
+   * @method
+   * @param {number} x - The value to be mapped.
+   * @param {number} a1 - Minimum value for range A.
+   * @param {number} a2 - Maximum value for range A.
+   * @param {number} b1 - Minimum value for range B.
+   * @param {number} b2 - Maximum value for range B.
+   * @return {number} The mapped value.
+   */
+  mapLinear,
+  /**
+   * Returns the percentage in the closed interval `[0, 1]` of the given value
+   * between the start and end point.
+   *
+   * @static
+   * @method
+   * @param {number} x - The start point
+   * @param {number} y - The end point.
+   * @param {number} value - A value between start and end.
+   * @return {number} The interpolation factor.
+   */
+  inverseLerp,
+  /**
+   * Returns a value linearly interpolated from two known points based on the given interval -
+   * `t = 0` will return `x` and `t = 1` will return `y`.
+   *
+   * @static
+   * @method
+   * @param {number} x - The start point
+   * @param {number} y - The end point.
+   * @param {number} t - The interpolation factor in the closed interval `[0, 1]`.
+   * @return {number} The interpolated value.
+   */
+  lerp,
+  /**
+   * Smoothly interpolate a number from `x` to `y` in  a spring-like manner using a delta
+   * time to maintain frame rate independent movement. For details, see
+   * [Frame rate independent damping using lerp](http://www.rorydriscoll.com/2016/03/07/frame-rate-independent-damping-using-lerp/).
+   *
+   * @static
+   * @method
+   * @param {number} x - The current point.
+   * @param {number} y - The target point.
+   * @param {number} lambda - A higher lambda value will make the movement more sudden,
+   * and a lower value will make the movement more gradual.
+   * @param {number} dt - Delta time in seconds.
+   * @return {number} The interpolated value.
+   */
+  damp,
+  /**
+   * Returns a value that alternates between `0` and the given `length` parameter.
+   *
+   * @static
+   * @method
+   * @param {number} x - The value to pingpong.
+   * @param {number} [length=1] - The positive value the function will pingpong to.
+   * @return {number} The alternated value.
+   */
+  pingpong,
+  /**
+   * Returns a value in the range `[0,1]` that represents the percentage that `x` has
+   * moved between `min` and `max`, but smoothed or slowed down the closer `x` is to
+   * the `min` and `max`.
+   *
+   * See [Smoothstep](http://en.wikipedia.org/wiki/Smoothstep) for more details.
+   *
+   * @static
+   * @method
+   * @param {number} x - The value to evaluate based on its position between min and max.
+   * @param {number} min - The min value. Any x value below min will be `0`.
+   * @param {number} max - The max value. Any x value above max will be `1`.
+   * @return {number} The alternated value.
+   */
+  smoothstep,
+  /**
+   * A [variation on smoothstep](https://en.wikipedia.org/wiki/Smoothstep#Variations)
+   * that has zero 1st and 2nd order derivatives at x=0 and x=1.
+   *
+   * @static
+   * @method
+   * @param {number} x - The value to evaluate based on its position between min and max.
+   * @param {number} min - The min value. Any x value below min will be `0`.
+   * @param {number} max - The max value. Any x value above max will be `1`.
+   * @return {number} The alternated value.
+   */
+  smootherstep,
+  /**
+   * Returns a random integer from `<low, high>` interval.
+   *
+   * @static
+   * @method
+   * @param {number} low - The lower value boundary.
+   * @param {number} high - The upper value boundary
+   * @return {number} A random integer.
+   */
+  randInt,
+  /**
+   * Returns a random float from `<low, high>` interval.
+   *
+   * @static
+   * @method
+   * @param {number} low - The lower value boundary.
+   * @param {number} high - The upper value boundary
+   * @return {number} A random float.
+   */
+  randFloat,
+  /**
+   * Returns a random integer from `<-range/2, range/2>` interval.
+   *
+   * @static
+   * @method
+   * @param {number} range - Defines the value range.
+   * @return {number} A random float.
+   */
+  randFloatSpread,
+  /**
+   * Returns a deterministic pseudo-random float in the interval `[0, 1]`.
+   *
+   * @static
+   * @method
+   * @param {number} [s] - The integer seed.
+   * @return {number} A random float.
+   */
+  seededRandom,
+  /**
+   * Converts degrees to radians.
+   *
+   * @static
+   * @method
+   * @param {number} degrees - A value in degrees.
+   * @return {number} The converted value in radians.
+   */
+  degToRad,
+  /**
+   * Converts radians to degrees.
+   *
+   * @static
+   * @method
+   * @param {number} radians - A value in radians.
+   * @return {number} The converted value in degrees.
+   */
+  radToDeg,
+  /**
+   * Returns `true` if the given number is a power of two.
+   *
+   * @static
+   * @method
+   * @param {number} value - The value to check.
+   * @return {boolean} Whether the given number is a power of two or not.
+   */
+  isPowerOfTwo,
+  /**
+   * Returns the smallest power of two that is greater than or equal to the given number.
+   *
+   * @static
+   * @method
+   * @param {number} value - The value to find a POT for.
+   * @return {number} The smallest power of two that is greater than or equal to the given number.
+   */
+  ceilPowerOfTwo,
+  /**
+   * Returns the largest power of two that is less than or equal to the given number.
+   *
+   * @static
+   * @method
+   * @param {number} value - The value to find a POT for.
+   * @return {number} The largest power of two that is less than or equal to the given number.
+   */
+  floorPowerOfTwo,
+  /**
+   * Sets the given quaternion from the [Intrinsic Proper Euler Angles](https://en.wikipedia.org/wiki/Euler_angles)
+   * defined by the given angles and order.
+   *
+   * Rotations are applied to the axes in the order specified by order:
+   * rotation by angle `a` is applied first, then by angle `b`, then by angle `c`.
+   *
+   * @static
+   * @method
+   * @param {Quaternion} q - The quaternion to set.
+   * @param {number} a - The rotation applied to the first axis, in radians.
+   * @param {number} b - The rotation applied to the second axis, in radians.
+   * @param {number} c - The rotation applied to the third axis, in radians.
+   * @param {('XYX'|'XZX'|'YXY'|'YZY'|'ZXZ'|'ZYZ')} order - A string specifying the axes order.
+   */
+  setQuaternionFromProperEuler,
+  /**
+   * Normalizes the given value according to the given typed array.
+   *
+   * @static
+   * @method
+   * @param {number} value - The float value in the range `[0,1]` to normalize.
+   * @param {TypedArray} array - The typed array that defines the data type of the value.
+   * @return {number} The normalize value.
+   */
+  normalize,
+  /**
+   * Denormalizes the given value according to the given typed array.
+   *
+   * @static
+   * @method
+   * @param {number} value - The value to denormalize.
+   * @param {TypedArray} array - The typed array that defines the data type of the value.
+   * @return {number} The denormalize (float) value in the range `[0,1]`.
+   */
+  denormalize
+};
 var Vector2 = class {
   static {
     this.prototype.isVector2 = true;
@@ -23695,7 +24030,7 @@ if (typeof window !== "undefined") {
   }
 }
 
-// otools-kurocat/node_modules/three/build/three.module.js
+// node_modules/three/build/three.module.js
 function WebGLAnimation() {
   let context = null;
   let isAnimating = false;
@@ -35081,7 +35416,7 @@ var WebGLRenderer = class {
   }
 };
 
-// otools-kurocat/upstream3d/catSkins.ts
+// upstream3d/catSkins.ts
 function clampNum(v, lo, hi) {
   return Math.max(lo, Math.min(hi, v));
 }
@@ -35131,7 +35466,7 @@ function resolveCatContour(raw) {
   };
 }
 
-// otools-kurocat/upstream3d/macbookLayout.ts
+// upstream3d/macbookLayout.ts
 var VK_MAC_FN = 319;
 var letters = (row2) => [...row2].map((letter) => [letter.toLowerCase(), letter, letter.charCodeAt(0)]);
 var modifierBubbles = {
@@ -35213,7 +35548,7 @@ var MACBOOK_LAYOUT = {
   ]
 };
 
-// otools-kurocat/upstream3d/keyboardLayout.ts
+// upstream3d/keyboardLayout.ts
 var VK_NUMPAD_ENTER = 269;
 var IS_MAC = typeof navigator !== "undefined" && /Mac/i.test(navigator.platform || navigator.userAgent);
 var SPACE_ROW_65_WIN = [
@@ -35614,10 +35949,10 @@ function formatBubbleForVk(vk, spec, layoutId) {
   return spec?.bubble || aliasBubble || (vk === VK_NUMPAD_ENTER ? "Num\u21B5" : "");
 }
 
-// otools-kurocat/upstream3d/tailKeyTypes.ts
+// upstream3d/tailKeyTypes.ts
 var DEFAULT_TAIL_KEY_IDS = ["enter", "space", "bs", "esc"];
 
-// otools-kurocat/upstream3d/stubs/audio.ts
+// upstream3d/stubs/audio.ts
 function sampleTailYowlMouth(_elapsedSec) {
   return { open: 0, width: 0 };
 }
@@ -35629,7 +35964,7 @@ var catAudio = new Proxy({}, {
   }
 });
 
-// otools-kurocat/upstream3d/stubs/siameseHandover.ts
+// upstream3d/stubs/siameseHandover.ts
 var CastHandover = class {
   constructor(..._args) {
   }
@@ -35644,14 +35979,14 @@ var CastHandover = class {
 function disposeSharedActorLayer() {
 }
 
-// otools-kurocat/upstream3d/handoverLite/cast.ts
+// upstream3d/handoverLite/cast.ts
 var castIds = ["black", "siamese", "ragdoll", "orange-tabby", "calico", "tuxedo"];
 var castContact = 0.72;
 function isCastSkin(skin) {
   return skin?.builtin === true && castIds.some((id) => id === skin.id);
 }
 
-// otools-kurocat/upstream3d/handoverLite/yowl.json
+// upstream3d/handoverLite/yowl.json
 var yowl_default = {
   cueSeconds: 0.76,
   sourceRate: 22050,
@@ -35660,7 +35995,7 @@ var yowl_default = {
   crossfadeSamples: 224
 };
 
-// otools-kurocat/upstream3d/stubs/handoverStage.ts
+// upstream3d/stubs/handoverStage.ts
 var HandoverStage = class {
   constructor(..._args) {
   }
@@ -35671,7 +36006,7 @@ var HandoverStage = class {
   }
 };
 
-// otools-kurocat/upstream3d/treatTypes.ts
+// upstream3d/treatTypes.ts
 var TREAT_FLAVORS = {
   tuna: {
     id: "tuna",
@@ -35757,7 +36092,7 @@ var TREAT_FLAVOR_LIST = [
   TREAT_FLAVORS.bonito
 ];
 
-// otools-kurocat/upstream3d/obsEyeAnchor.ts
+// upstream3d/obsEyeAnchor.ts
 function computeAnchoredScreenGaze(nx, ny, anchor) {
   const safeNx = Number.isFinite(nx) ? nx : 0.5;
   const safeNy = Number.isFinite(ny) ? ny : 0.5;
@@ -35770,7 +36105,7 @@ function computeAnchoredScreenGaze(nx, ny, anchor) {
   return { gx, gyDown, gyUp: gyDown === 0 ? 0 : -gyDown };
 }
 
-// otools-kurocat/upstream3d/stubs/fishingCatches3d.ts
+// upstream3d/stubs/fishingCatches3d.ts
 var WEARABLE_CROWN_CALIBRATION = {
   scale: 1,
   position: [0, 0, 0],
@@ -35780,7 +36115,7 @@ function buildRoyalCrown3D() {
   return new Group();
 }
 
-// otools-kurocat/upstream3d/furShader3d.ts
+// upstream3d/furShader3d.ts
 var MAX_CUSTOM_SPOTS = 16;
 var ARM_ROOT_PUSH_GLSL = `
   float rootK = 1.0 - smoothstep(0.0, 0.28, along);
@@ -36673,7 +37008,7 @@ var FurShaderSystem = class {
   }
 };
 
-// otools-kurocat/upstream3d/macbookFinish.ts
+// upstream3d/macbookFinish.ts
 var macbookFinishes = {
   black: {
     top: "#27282c",
@@ -36695,7 +37030,7 @@ var macbookFinishes = {
   }
 };
 
-// otools-kurocat/upstream3d/macbookLegend.ts
+// upstream3d/macbookLegend.ts
 var sun = "M12 1v3m0 16v3M1 12h3m16 0h3M4 4l2 2m12 12 2 2M4 20l2-2M18 6l2-2M17 12a5 5 0 1 1-10 0 5 5 0 0 1 10 0Z";
 var speaker = "M3 9h4l5-4v14l-5-4H3Z";
 var icons = {
@@ -36780,7 +37115,7 @@ function paintMacBookLegend(ctx, key, width, height, rotated, ink = "#f1f1f3") {
   ctx.restore();
 }
 
-// otools-kurocat/upstream3d/trackpad.ts
+// upstream3d/trackpad.ts
 var PAD_DEPTH_RATIO = 114.9 / 160;
 function padCenterDepth(keyboardDepth, padDepth) {
   return (padDepth - keyboardDepth) / 2;
@@ -36938,7 +37273,7 @@ function padPosition(point, catFacing, width, depth) {
   };
 }
 
-// otools-kurocat/upstream3d/gamepadTypes.ts
+// upstream3d/gamepadTypes.ts
 var GAMEPAD_BTN = {
   A: 1 << 0,
   B: 1 << 1,
@@ -36954,7 +37289,7 @@ var GAMEPAD_BTN = {
   BACK: 1 << 11
 };
 
-// otools-kurocat/locales/en-US.json
+// locales/en-US.json
 var en_US_default = {
   _version: 1,
   meta: {
@@ -37429,7 +37764,7 @@ var en_US_default = {
   }
 };
 
-// otools-kurocat/upstream3d/i18n.ts
+// upstream3d/i18n.ts
 var LOCALE_LOADERS = {
   "zh-CN": () => Promise.resolve().then(() => __toESM(require_zh_CN(), 1)),
   "zh-TW": () => Promise.resolve().then(() => __toESM(require_zh_TW(), 1)),
@@ -37540,7 +37875,7 @@ function t(key, vars) {
   return out;
 }
 
-// otools-kurocat/upstream3d/keyboard3d.ts
+// upstream3d/keyboard3d.ts
 var Spring1D = class {
   x;
   v = 0;
@@ -37597,7 +37932,7 @@ var Spring3D = class {
 var approach = (rate, dt) => 1 - Math.exp(-rate * dt);
 var clamp3 = (v, a, b) => Math.max(a, Math.min(b, v));
 var mix = (a, b, t2) => a + (b - a) * t2;
-var smoothstep = (a, b, x) => {
+var smoothstep2 = (a, b, x) => {
   const t2 = clamp3((x - a) / (b - a), 0, 1);
   return t2 * t2 * (3 - 2 * t2);
 };
@@ -38339,7 +38674,7 @@ var KeyboardAndMouse3D = class {
       const y = q.getY(i);
       const z = q.getZ(i);
       q.setXYZ(i, x * (1 - 0.07 * z), y * (1 - 0.12 * z), z);
-      c.copy(sideC).lerp(topC, smoothstep(0.08, 0.76, y));
+      c.copy(sideC).lerp(topC, smoothstep2(0.08, 0.76, y));
       colors.push(c.r, c.g, c.b);
     }
     domeGeo.setAttribute("color", new Float32BufferAttribute(colors, 3));
@@ -39671,7 +40006,7 @@ var KeyboardAndMouse3D = class {
         const bShow = bAmt > 0.06;
         pair.bBadgeGroup.visible = bShow;
         if (bShow) {
-          const pop = smoothstep(0.06, 0.28, bAmt);
+          const pop = smoothstep2(0.06, 0.28, bAmt);
           pair.bBadgeMat.opacity = pop;
           pair.bBadgeGroup.scale.setScalar(0.84 + 0.2 * pop);
           pair.bBadgeGroup.position.set(
@@ -39683,7 +40018,7 @@ var KeyboardAndMouse3D = class {
         const tShow = tAmt > 0.06;
         pair.tBadgeGroup.visible = tShow;
         if (tShow) {
-          const pop = smoothstep(0.06, 0.28, tAmt);
+          const pop = smoothstep2(0.06, 0.28, tAmt);
           pair.tBadgeMat.opacity = pop;
           pair.tBadgeGroup.scale.setScalar(0.84 + 0.2 * pop);
           pair.tBadgeGroup.position.set(
@@ -39736,7 +40071,7 @@ var KeyboardAndMouse3D = class {
   }
 };
 
-// otools-kurocat/upstream3d/catNameTag.ts
+// upstream3d/catNameTag.ts
 var DEFAULT_CAT_NAME_TAG = {
   enabled: false,
   name: "Kuro",
@@ -40083,7 +40418,7 @@ function buildFishTagBackCanvas(material) {
   return c;
 }
 
-// otools-kurocat/upstream3d/catNameTag3d.ts
+// upstream3d/catNameTag3d.ts
 var Z_SCALE = 0.82;
 function makeFishShapeSpec() {
   const s = new Shape();
@@ -40594,7 +40929,7 @@ var CatNameTag3D = class {
   }
 };
 
-// otools-kurocat/upstream3d/catEngine3d.ts
+// upstream3d/catEngine3d.ts
 var COLLAR_COLORS = {
   red: "#d9483b",
   blue: "#3d7cc9",
@@ -41873,6 +42208,8 @@ var KuroCatEngine3D = class {
   lastCamKey = "";
   elapsed = 0;
   lastInput = 0;
+  sceneInputTick = 0;
+  sceneLastInputAt = 0;
   lastKey = -100;
   lastMouse = -100;
   lastMouseNX = 0.5;
@@ -42041,6 +42378,7 @@ var KuroCatEngine3D = class {
   treatBodyMat;
   treatPureeMat;
   externalRenderHook = null;
+  sceneExtension = null;
   crownGroup = null;
   crownVisible = false;
   treatPouchTexCache = /* @__PURE__ */ new Map();
@@ -42204,7 +42542,7 @@ var KuroCatEngine3D = class {
           Math.cos(a) * (this.collarR + 0.012) * Z_SCALE2
         );
       },
-      (t2) => 0.032 * (0.28 + 0.72 * smoothstep(0, 0.22, Math.min(t2, 1 - t2)))
+      (t2) => 0.032 * (0.28 + 0.72 * smoothstep2(0, 0.22, Math.min(t2, 1 - t2)))
     );
     {
       const RB = 0.068;
@@ -42550,7 +42888,7 @@ var KuroCatEngine3D = class {
     for (let i = 0; i < bPos.count; i++) {
       const z = bPos.getZ(i);
       const y = bPos.getY(i);
-      const crownW = smoothstep(0.18, 0.52, y);
+      const crownW = smoothstep2(0.18, 0.52, y);
       bPos.setZ(i, z - crownW * 0.012);
     }
     bandGeo.computeVertexNormals();
@@ -42891,7 +43229,7 @@ var KuroCatEngine3D = class {
         const x = pos.getX(i);
         const y = pos.getY(i);
         const z = pos.getZ(i);
-        const foldU = smoothstep(0.06, 0.29, y);
+        const foldU = smoothstep2(0.06, 0.29, y);
         const ny = y - foldU * foldU * 0.14;
         const nz = z + foldU * 0.22;
         pos.setXYZ(i, x, ny, nz);
@@ -42903,7 +43241,7 @@ var KuroCatEngine3D = class {
         const x = pos.getX(i);
         const y = pos.getY(i);
         const z = pos.getZ(i);
-        const droopU = smoothstep(0.06, -0.54, y);
+        const droopU = smoothstep2(0.06, -0.54, y);
         pos.setXYZ(i, x, y, z * 0.82 + droopU * 0.13);
       }
       geo.computeVertexNormals();
@@ -43011,7 +43349,7 @@ var KuroCatEngine3D = class {
       const y = bPos.getY(i);
       let z = bPos.getZ(i);
       if (jawSq > 0.02) {
-        const headMask = smoothstep(1.24, 1.46, y) * (1 - smoothstep(1.9, 1.97, y));
+        const headMask = smoothstep2(1.24, 1.46, y) * (1 - smoothstep2(1.9, 1.97, y));
         const sq = jawSq * headMask;
         if (sq > 5e-3) {
           const r = Math.hypot(x, z);
@@ -43126,7 +43464,7 @@ var KuroCatEngine3D = class {
     const ux = clamp3(x / R, -0.985, 0.985);
     const jawSq = this.currentContour.jawSquareness;
     if (jawSq > 0.02) {
-      const headMask = smoothstep(1.24, 1.46, ly) * (1 - smoothstep(1.9, 1.97, ly));
+      const headMask = smoothstep2(1.24, 1.46, ly) * (1 - smoothstep2(1.9, 1.97, ly));
       const sq = jawSq * headMask;
       if (sq > 5e-3) {
         const n = mix(2, 4.4, sq);
@@ -43151,14 +43489,14 @@ var KuroCatEngine3D = class {
     return geo;
   }
   spineWeight(y) {
-    return smoothstep(0.14, 1.75, y) ** 1.45;
+    return smoothstep2(0.14, 1.75, y) ** 1.45;
   }
   sinkWeight(y) {
-    return smoothstep(0.18, BODY_H, y);
+    return smoothstep2(0.18, BODY_H, y);
   }
   attachLocal(local, out) {
     const w = this.spineWeight(local.y);
-    const swell = 1 + this.bend.bellySwell * smoothstep(1.3, 0.65, local.y) * smoothstep(0, 0.25, local.y);
+    const swell = 1 + this.bend.bellySwell * smoothstep2(1.3, 0.65, local.y) * smoothstep2(0, 0.25, local.y);
     return out.set(
       local.x * swell + this.bend.x * w,
       local.y * (1 - this.bend.squash * this.sinkWeight(local.y)),
@@ -43365,6 +43703,8 @@ var KuroCatEngine3D = class {
     this.stop();
     this.nameTag3d.dispose();
     this.desk.dispose();
+    this.sceneExtension?.dispose?.();
+    this.sceneExtension = null;
     this.scene.traverse((obj) => {
       const mesh = obj;
       if (mesh.geometry) mesh.geometry.dispose();
@@ -43426,7 +43766,7 @@ var KuroCatEngine3D = class {
     this.renderer.render(this.scene, this.camera);
     if (this.rafId !== frameId) return;
     const headsetSettling = Math.abs(this.sHeadset.v) > 0.02 || Math.abs(this.sHeadset.x - (this.headsetOn ? 1 : 0)) > 0.01;
-    const busy = this.elapsed - this.lastInput < 3 || this.elapsed - this.cursorActiveAt < 2.4 || this.isCross || this.petting || this.idleAct !== null || this.scruffAmt > 0.02 || this.dizzyAmt > 0.02 || this.peekAmt > 0.01 && this.peekAmt < 0.99 || Math.abs(this.sPeek.v) > 0.02 || Math.abs(this.sPeekHover.v) > 0.02 || this.boopAmt > 0.02 || this.chinAmt > 0.02 || this.tailGlanceAmt > 0.02 || this.tailYowlAmt > 0.02 || this.tailRecoil > 0.02 || this.isHandoverActive() || this.treatActive || Boolean(this.externalRenderHook) || this.treatPopScale > 0.01 || this.treatLickAmt > 0.01 || this.treatBlissAmt > 0.01 || this.elapsed < this.curiousUntil || this.desk.isGamepadActive() && (this.gpInputLive || this.gpTailReach > 0.02 || this.elapsed - this.lastGamepadInput < 1.25) || this.popups.length > 0 || this.fxList.some((fx) => fx.kind !== "z") || this.sleepAmt > 0.02 && this.sleepAmt < 0.98 || this.privacyClose > 0.01 && this.privacyClose < 0.99 || this.privacyMode && this.elapsed - this.privacyTypingAt < 0.5 || headsetSettling || Math.abs(this.sOrbitAz.v) > 0.05 || Math.abs(this.sOrbitEl.v) > 0.05;
+    const busy = this.elapsed - this.lastInput < 3 || this.elapsed - this.cursorActiveAt < 2.4 || this.isCross || this.petting || this.idleAct !== null || this.scruffAmt > 0.02 || this.dizzyAmt > 0.02 || this.peekAmt > 0.01 && this.peekAmt < 0.99 || Math.abs(this.sPeek.v) > 0.02 || Math.abs(this.sPeekHover.v) > 0.02 || this.boopAmt > 0.02 || this.chinAmt > 0.02 || this.tailGlanceAmt > 0.02 || this.tailYowlAmt > 0.02 || this.tailRecoil > 0.02 || this.isHandoverActive() || this.treatActive || Boolean(this.externalRenderHook) || Boolean(this.sceneExtension?.active?.()) || this.treatPopScale > 0.01 || this.treatLickAmt > 0.01 || this.treatBlissAmt > 0.01 || this.elapsed < this.curiousUntil || this.desk.isGamepadActive() && (this.gpInputLive || this.gpTailReach > 0.02 || this.elapsed - this.lastGamepadInput < 1.25) || this.popups.length > 0 || this.fxList.some((fx) => fx.kind !== "z") || this.sleepAmt > 0.02 && this.sleepAmt < 0.98 || this.privacyClose > 0.01 && this.privacyClose < 0.99 || this.privacyMode && this.elapsed - this.privacyTypingAt < 0.5 || headsetSettling || Math.abs(this.sOrbitAz.v) > 0.05 || Math.abs(this.sOrbitEl.v) > 0.05;
     if (this.sleepAmt > 0.96) {
       if (this.deepSleepSinceMs === 0) {
         this.deepSleepSinceMs = nowMs;
@@ -43702,7 +44042,7 @@ var KuroCatEngine3D = class {
             m2 * m * arm.shoulder.z + 3 * m2 * uu * arm.c1.z + 3 * m * u2 * arm.c2.z + u2 * uu * arm.hand.z
           );
         },
-        (uu) => mix(0.118, 0.082, smoothstep(0, 0.88, uu)) * mix(1, 0.76, 1 - uu * 0.4)
+        (uu) => mix(0.118, 0.082, smoothstep2(0, 0.88, uu)) * mix(1, 0.76, 1 - uu * 0.4)
       );
       arm.paw.position.set(arm.hand.x, arm.hand.y - 0.01, arm.hand.z + 0.014);
       arm.paw.scale.set(0.12, 0.078, 0.112);
@@ -44641,8 +44981,14 @@ var KuroCatEngine3D = class {
       { zone: "tail", ...proj(tailW) }
     ];
   }
+  /** 记录一次真实键鼠输入，供场景扩展判断「主人回来了」。 */
+  markSceneInput() {
+    this.sceneInputTick += 1;
+    this.sceneLastInputAt = this.elapsed;
+  }
   onKeyDown(vk, repeat = false, fromDirectClick = false) {
     if (this.externalRenderHook) return;
+    this.markSceneInput();
     if (this.privacyMode) {
       if (!repeat) {
         this.sSquash.kick(0.25);
@@ -44717,6 +45063,7 @@ var KuroCatEngine3D = class {
     this.lastMouseNX = nx;
     this.lastMouseNY = ny;
     this.cursorActiveAt = this.elapsed;
+    this.markSceneInput();
     const typingNow = this.elapsed - this.lastKey < 0.5 || this.paws.L.down || this.paws.R.down;
     if (typingNow && moveDelta < 0.015) {
       return;
@@ -44795,6 +45142,7 @@ var KuroCatEngine3D = class {
   }
   onWindowCursor(relX, relY, overCat) {
     const delta = Math.hypot(relX - this.lastCursorRelX, relY - this.lastCursorRelY);
+    if (delta > 15e-4) this.markSceneInput();
     this.lastCursorRelX = relX;
     this.lastCursorRelY = relY;
     this.cursorOverCat = overCat;
@@ -44833,6 +45181,7 @@ var KuroCatEngine3D = class {
   }
   onMouseDown(btn, point) {
     if (this.externalRenderHook) return;
+    this.markSceneInput();
     if (this.desk.pad.enabled) this.desk.pad.press(point);
     this.wake("abrupt");
     this.lastMouse = this.elapsed;
@@ -44983,6 +45332,14 @@ var KuroCatEngine3D = class {
     } else {
       this.wakeRendering();
     }
+  }
+  /** 挂载/卸载自定义场景扩展（OTools 插件新增；不设置时行为与原版一致）。 */
+  setSceneExtension(ext) {
+    this.sceneExtension = ext;
+    this.wakeRendering();
+  }
+  getSceneExtension() {
+    return this.sceneExtension;
   }
   setCrownVisible(visible) {
     this.crownVisible = visible;
@@ -45300,7 +45657,7 @@ var KuroCatEngine3D = class {
         );
         squeezingNow = false;
       } else if (autoSec < 1.25) {
-        const u = smoothstep(0.85, 1.25, autoSec);
+        const u = smoothstep2(0.85, 1.25, autoSec);
         this.treatGoalPos.set(
           mix(this.treatMouthWorld.x + 0.68, this.treatMouthWorld.x + 0.01, u),
           mix(mouthTargetY + 0.2, mouthTargetY, u),
@@ -45642,6 +45999,18 @@ var KuroCatEngine3D = class {
   update(dt) {
     this.elapsed += dt;
     const t2 = this.elapsed;
+    const sceneExt = this.sceneExtension;
+    if (sceneExt) {
+      sceneExt.step({
+        scene: this.scene,
+        home: this.homePos,
+        camera: this.camera,
+        elapsed: t2,
+        dt,
+        idleSec: Math.max(0, t2 - this.sceneLastInputAt),
+        inputTick: this.sceneInputTick
+      });
+    }
     const az = this.sOrbitAz.step(this.orbitAzimuthTarget, dt) * Math.PI / 180;
     const el = this.sOrbitEl.step(this.orbitElevTarget, dt) * Math.PI / 180;
     const effAz = az * (1 - clamp3(this.peekAmt, 0, 1));
@@ -45876,7 +46245,7 @@ var KuroCatEngine3D = class {
     }
     const act = this.idleAct;
     const actU = act ? clamp3((t2 - act.t0) / act.dur, 0, 1) : 0;
-    const actEnv = act ? smoothstep(0, 0.25, actU) * (1 - smoothstep(0.7, 1, actU)) : 0;
+    const actEnv = act ? smoothstep2(0, 0.25, actU) * (1 - smoothstep2(0.7, 1, actU)) : 0;
     let targetDozeLid = 0;
     let targetDozeNod = 0;
     let targetYawn = 0;
@@ -45892,7 +46261,7 @@ var KuroCatEngine3D = class {
     if (act && act.kind === "doze") {
       if (actU < 0.54) {
         const p = actU / 0.54;
-        const dipWave = p < 0.42 ? Math.sin(p / 0.42 * Math.PI) * 0.45 : smoothstep(0.38, 1, p);
+        const dipWave = p < 0.42 ? Math.sin(p / 0.42 * Math.PI) * 0.45 : smoothstep2(0.38, 1, p);
         targetDozeLid = Math.min(0.86, 0.25 + dipWave * 0.65);
         targetDozeNod = dipWave;
         dozeRoll = act.side * 0.14 * dipWave;
@@ -45905,18 +46274,18 @@ var KuroCatEngine3D = class {
         }
         const post = (actU - 0.54) / 0.46;
         targetDozeLid = post > 0.72 ? Math.sin((post - 0.72) / 0.28 * Math.PI) * 0.75 : 0;
-        targetDozeNod = -0.18 * (1 - smoothstep(0, 0.35, post));
+        targetDozeNod = -0.18 * (1 - smoothstep2(0, 0.35, post));
         dozeRoll = -act.side * 0.12 * Math.sin(Math.min(1, post / 0.55) * Math.PI);
       }
     } else if (act && act.kind === "yawn") {
-      targetYawn = smoothstep(0.06, 0.34, actU) * (1 - smoothstep(0.68, 0.94, actU));
+      targetYawn = smoothstep2(0.06, 0.34, actU) * (1 - smoothstep2(0.68, 0.94, actU));
       if (actU > 0.82 && actU < 0.96) {
         dozeRoll = Math.sin((actU - 0.82) * 58) * 0.09 * (1 - (actU - 0.82) / 0.14);
       }
     } else if (act && act.kind === "stretch") {
-      targetStretch = smoothstep(0.06, 0.28, actU) * (1 - smoothstep(0.74, 0.96, actU));
+      targetStretch = smoothstep2(0.06, 0.28, actU) * (1 - smoothstep2(0.74, 0.96, actU));
     } else if (act && act.kind === "groom") {
-      targetGroom = smoothstep(0, 0.14, actU) * (1 - smoothstep(0.86, 1, actU));
+      targetGroom = smoothstep2(0, 0.14, actU) * (1 - smoothstep2(0.86, 1, actU));
       if (actU >= 0.12 && actU < 0.44) {
         const lp = (actU - 0.12) / 0.32 * 2;
         const beat = Math.sin(lp % 1 * Math.PI);
@@ -45926,7 +46295,7 @@ var KuroCatEngine3D = class {
       } else if (actU >= 0.44 && actU < 0.84) {
         const wp = (actU - 0.44) / 0.4 * 2;
         const frac = wp % 1;
-        const earContact = Math.sin(smoothstep(0.18, 0.78, frac) * Math.PI);
+        const earContact = Math.sin(smoothstep2(0.18, 0.78, frac) * Math.PI);
         if (act.side < 0) targetEarPressL = earContact;
         else targetEarPressR = earContact;
         groomRoll = act.side * (-0.12 + Math.sin(frac * Math.PI) * 0.18);
@@ -45939,7 +46308,7 @@ var KuroCatEngine3D = class {
         }
       }
     } else if (act && act.kind === "knead") {
-      targetKnead = smoothstep(0, 0.14, actU) * (1 - smoothstep(0.84, 1, actU));
+      targetKnead = smoothstep2(0, 0.14, actU) * (1 - smoothstep2(0.84, 1, actU));
       this.kneadPhase += dt * 4.4;
     }
     this.dozeLidClose += (targetDozeLid - this.dozeLidClose) * approach(12, dt);
@@ -46047,7 +46416,7 @@ var KuroCatEngine3D = class {
         const screenGx = Math.tanh(screenDx * 1.15);
         const screenGy = Math.tanh(screenDyUp * (screenDyUp > 0 ? 0.82 : 1.05));
         const localDist = Math.hypot(this.lastCursorRelX - 0.49, this.lastCursorRelY - 0.37);
-        const localBlend = this.cursorOverCat ? 1 : 1 - smoothstep(0.38, 0.82, localDist);
+        const localBlend = this.cursorOverCat ? 1 : 1 - smoothstep2(0.38, 0.82, localDist);
         gx = mix(screenGx, localGx, localBlend);
         gy = mix(screenGy, localGy, localBlend);
       }
@@ -46058,7 +46427,17 @@ var KuroCatEngine3D = class {
     let targetRoll = 0;
     let targetGazeX = 0;
     let targetGazeY = 0;
-    if (this.privacyMode) {
+    const gazeFocus = sceneExt?.gazeTarget?.() ?? null;
+    if (gazeFocus) {
+      const dx = gazeFocus.x - this.treatMouthWorld.x;
+      const dy = gazeFocus.y - this.treatMouthWorld.y;
+      targetYaw = clamp3(Math.tanh(dx * 1.2) * 0.24, -0.28, 0.28);
+      targetPitch = clamp3(-Math.tanh(dy * 1.2) * 0.18, -0.24, 0.24);
+      targetGazeX = clamp3(Math.tanh(dx * 1.2), -0.72, 0.72);
+      targetGazeY = clamp3(Math.tanh(dy * 1.2), -0.6, 0.45);
+    }
+    if (gazeFocus) {
+    } else if (this.privacyMode) {
       targetPitch = mix(0.09, 0.05, peek);
       targetRoll = 0.05 * peekCalm;
     } else if (this.treatActive && this.treatPhase !== "idle") {
@@ -46402,7 +46781,7 @@ var KuroCatEngine3D = class {
       const u = this.thumpPhase - beat;
       const restBeat = beat % 4 === 3;
       if (!restBeat) {
-        targetThumpLift = u < 0.58 ? smoothstep(0, 0.58, u) : u < 0.72 ? 1 - ((u - 0.58) / 0.14) ** 2 : 0;
+        targetThumpLift = u < 0.58 ? smoothstep2(0, 0.58, u) : u < 0.72 ? 1 - ((u - 0.58) / 0.14) ** 2 : 0;
       }
       targetThumpLash = Math.sin(this.thumpPhase * Math.PI * 0.5);
       const slamAt = beat + 0.72;
@@ -46447,7 +46826,7 @@ var KuroCatEngine3D = class {
       pt.y += Math.sin(this.tailPhase * 1.25 + i * 0.85) * 0.05 * w * w * tailSway;
       this.attachLocal(pt, attached);
       loose.copy(pt).add(this.catRoot.position);
-      pt.lerpVectors(attached, loose, smoothstep(0.1, 0.7, w));
+      pt.lerpVectors(attached, loose, smoothstep2(0.1, 0.7, w));
     }
     let gpTailActive = false;
     if (gamepadHolding) {
@@ -46520,7 +46899,7 @@ var KuroCatEngine3D = class {
       );
     }
     this.headMount.updateMatrixWorld(false);
-    const privacyCover = smoothstep(0.05, 0.92, this.privacyClose) * peekCalm;
+    const privacyCover = smoothstep2(0.05, 0.92, this.privacyClose) * peekCalm;
     const updatePaw = (paw, isLeft) => {
       const activeForPrivacy = this.privacyClose > 0.05 && peek < 0.25;
       const activeForTreat = !activeForPrivacy && scruff < 0.12 && peek < 0.25 && this.treatActive && (this.treatPhase === "licking" || this.treatPhase === "impatient" || this.treatPhase === "approach" || this.treatPhase === "tracking");
@@ -46532,6 +46911,16 @@ var KuroCatEngine3D = class {
       const activeForGamepad = !activeForPrivacy && !activeForTreat && !activeForScruff && !activeForPeek && !activeForGroom && gamepadHolding;
       const activeForStretch = !activeForPrivacy && !activeForTreat && !activeForScruff && !activeForPeek && !activeForKey && !activeForMouse && !activeForGamepad && this.stretchAmt > 0.1;
       const activeForKnead = !activeForPrivacy && !activeForTreat && !activeForScruff && !activeForPeek && !activeForKey && !activeForMouse && !activeForGamepad && this.kneadAmt > 0.1;
+      if (sceneExt) {
+        const target = sceneExt.pawTarget?.(isLeft ? "L" : "R");
+        if (target) {
+          paw.pos.copy(paw.spring.step(target, dt));
+          paw.spring.x.copy(paw.pos);
+          paw.spring.v.set(0, 0, 0);
+          paw.last.copy(paw.pos);
+          return;
+        }
+      }
       const wantTuck = !activeForPrivacy && !activeForTreat && !activeForMouse && !activeForKey && !activeForScruff && !activeForPeek && !activeForGroom && !activeForGamepad && !activeForStretch && !activeForKnead ? 1 : 0;
       paw.tuckWeight += (wantTuck - paw.tuckWeight) * approach(wantTuck ? 6.5 : 20, dt);
       this.tmpPawLocal.set(paw.side * 0.24, 0.16 - this.sleepAmt * 0.06, 0.54);
@@ -46671,7 +47060,7 @@ var KuroCatEngine3D = class {
         const kt = this.desk.keyTopWorld(paw.keyId, this.tmpV1);
         if (paw.down) {
           const u = clamp3((t2 - paw.t0) / paw.dur, 0, 1);
-          paw.pos.lerpVectors(paw.from, kt, smoothstep(0, 1, u));
+          paw.pos.lerpVectors(paw.from, kt, smoothstep2(0, 1, u));
           paw.pos.y += Math.sin(u * Math.PI) * 0.22;
           paw.spring.x.copy(paw.pos);
           paw.spring.v.set(0, 0, 0);
@@ -46731,7 +47120,7 @@ var KuroCatEngine3D = class {
           );
         },
         // Cute chubby plush kitten arms (keep wrist plump & flush across bezel in Edge-Peek!)
-        (u) => mix(0.118, mix(0.082, 0.094, peek), smoothstep(0, 0.88, u)) * mix(1, 0.76, tuck * (1 - u * 0.4)) * mix(1, 0.88, scruffBlend * (1 - u * 0.35)) * mix(1, 0.96, peek)
+        (u) => mix(0.118, mix(0.082, 0.094, peek), smoothstep2(0, 0.88, u)) * mix(1, 0.76, tuck * (1 - u * 0.4)) * mix(1, 0.88, scruffBlend * (1 - u * 0.35)) * mix(1, 0.96, peek)
       );
       const pawScale = mix(1, 0.94, tuck);
       arm.paw.position.set(
@@ -46767,13 +47156,13 @@ var KuroCatEngine3D = class {
       this.headMount.updateMatrixWorld(false);
       this.tmpFxPos.set(-0.52, 0.44, 0.18).applyMatrix4(this.headMount.matrixWorld);
       this.angerSprite.position.copy(this.tmpFxPos);
-      this.angerSprite.scale.setScalar(0.3 * pulse * smoothstep(0.25, 0.65, cross));
+      this.angerSprite.scale.setScalar(0.3 * pulse * smoothstep2(0.25, 0.65, cross));
     } else {
       this.angerSprite.visible = false;
     }
     if (dizzy > 0.08 && !this.privacyMode) {
       this.headMount.updateMatrixWorld(false);
-      const fade = smoothstep(0.08, 0.35, dizzy);
+      const fade = smoothstep2(0.08, 0.35, dizzy);
       for (let i = 0; i < this.dizzyStars.length; i++) {
         const star = this.dizzyStars[i];
         const ang = this.dizzyStarPhase + i * Math.PI * 2 / this.dizzyStars.length;
@@ -46812,8 +47201,8 @@ var KuroCatEngine3D = class {
         this.popups.splice(i, 1);
         continue;
       }
-      const pop = smoothstep(0, 0.12, age);
-      const fade = p.upAt !== null ? 1 - smoothstep(0.18, 0.55, tailAge) : 1;
+      const pop = smoothstep2(0, 0.12, age);
+      const fade = p.upAt !== null ? 1 - smoothstep2(0.18, 0.55, tailAge) : 1;
       p.sprite.position.y += dt * 0.2;
       const s = 0.72 + 0.28 * pop;
       p.sprite.scale.set(p.baseW * s, p.baseH * s, 1);
@@ -46833,13 +47222,13 @@ var KuroCatEngine3D = class {
         fx.sprite.position.x = fx.baseX + Math.sin(u * Math.PI * 2.2) * 0.08 + u * 0.14;
         const sc = fx.size * (0.65 + 0.65 * u);
         fx.sprite.scale.set(sc, sc, 1);
-        fx.sprite.material.opacity = smoothstep(0, 0.18, u) * (1 - smoothstep(0.62, 1, u));
+        fx.sprite.material.opacity = smoothstep2(0, 0.18, u) * (1 - smoothstep2(0.62, 1, u));
       } else if (fx.kind === "heart") {
         fx.sprite.position.x = fx.baseX + Math.sin(u * Math.PI * 2.8) * 0.09;
-        const pop = smoothstep(0, 0.18, u);
+        const pop = smoothstep2(0, 0.18, u);
         const sc = fx.size * (0.65 + 0.45 * pop) * (1 - u * 0.15);
         fx.sprite.scale.set(sc, sc, 1);
-        fx.sprite.material.opacity = pop * (1 - smoothstep(0.66, 1, u));
+        fx.sprite.material.opacity = pop * (1 - smoothstep2(0.66, 1, u));
       } else if (fx.kind === "sparkle") {
         const pop = Math.sin(u * Math.PI);
         const sc = fx.size * (0.45 + 0.75 * pop);
@@ -46851,9 +47240,9 @@ var KuroCatEngine3D = class {
         fx.sprite.scale.set(sc, sc, 1);
         fx.sprite.material.opacity = (1 - u) * 0.9;
       } else if (fx.kind === "bang") {
-        const sc = fx.size * (0.55 + 0.65 * smoothstep(0, 0.4, u));
+        const sc = fx.size * (0.55 + 0.65 * smoothstep2(0, 0.4, u));
         fx.sprite.scale.set(sc, sc, 1);
-        fx.sprite.material.opacity = 1 - smoothstep(0.35, 1, u);
+        fx.sprite.material.opacity = 1 - smoothstep2(0.35, 1, u);
       } else if (fx.kind === "clash") {
         const pop = Math.sin(u * Math.PI);
         const sc = fx.size * (0.65 + 0.55 * pop);
@@ -46863,7 +47252,7 @@ var KuroCatEngine3D = class {
         fx.vel.y -= 1.6 * dt;
         const sc = fx.size * (0.7 + 0.35 * (1 - u));
         fx.sprite.scale.set(sc, sc, 1);
-        fx.sprite.material.opacity = 1 - smoothstep(0.55, 1, u);
+        fx.sprite.material.opacity = 1 - smoothstep2(0.55, 1, u);
       } else {
         fx.vel.multiplyScalar(1 - approach(3.2, dt));
         const sc = fx.size * (0.8 + 0.9 * u);
@@ -46874,7 +47263,7 @@ var KuroCatEngine3D = class {
   }
 };
 
-// otools-kurocat/upstream3d/builtinCats.ts
+// upstream3d/builtinCats.ts
 var BUILTIN_WEB_CATS = [
   {
     id: "black",
@@ -47108,7 +47497,326 @@ var BUILTIN_WEB_CATS = [
   }
 ];
 
-// otools-kurocat/upstream3d/driver.ts
+// upstream3d/cupPushScene.ts
+var IDLE_TRIGGER_SEC = 3.2;
+var SNEAK_INTERVAL_SEC = 1.6;
+var SNEAK_PUSH_SEC = 0.55;
+var FREEZE_SEC = 1.1;
+var PUSH_STEP = 0.115;
+var EDGE_OFFSET = 0.46;
+function smooth(u) {
+  const x = Math.max(0, Math.min(1, u));
+  return x * x * (3 - 2 * x);
+}
+var CupPushScene = class {
+  group = new Group();
+  cup = new Group();
+  shadow;
+  shadowMat;
+  cupMaterials = [];
+  home = new Vector3();
+  start = new Vector3();
+  cupPos = new Vector3();
+  pawOut = new Vector3();
+  gazeOut = new Vector3();
+  restPaw = new Vector3();
+  attached = false;
+  pendingEnable = false;
+  enabled = false;
+  phase = "wait";
+  phaseTime = 0;
+  /** 何时允许下一次偷推（用引擎的 idleSec 计时，输入打断会重新排期）。 */
+  nextSneakAt = IDLE_TRIGGER_SEC;
+  lastInputTick = -1;
+  /** 杯子累计被推离原位多少（随时间增长，到 EDGE_OFFSET 掉落）。 */
+  pushed = 0;
+  pushedAtSneakStart = 0;
+  cupY = 0;
+  cupTilt = 0;
+  opacity = 1;
+  constructor() {
+    const sideMat = new MeshBasicMaterial({ color: "#f4f7fb" });
+    const rimMat = new MeshBasicMaterial({ color: "#d7e2f0" });
+    const baseMat = new MeshBasicMaterial({ color: "#c2cede" });
+    const bandMat = new MeshBasicMaterial({ color: "#4f9fe0" });
+    const coffeeMat = new MeshBasicMaterial({ color: "#6b4a32" });
+    this.cupMaterials.push(sideMat, rimMat, baseMat, bandMat, coffeeMat);
+    const body = new Mesh(new CylinderGeometry(0.118, 0.098, 0.3, 28, 1, true), sideMat);
+    body.position.y = 0.15;
+    const bottom = new Mesh(new CircleGeometry(0.098, 28), baseMat);
+    bottom.rotation.x = Math.PI / 2;
+    bottom.position.y = 2e-3;
+    const rim = new Mesh(new TorusGeometry(0.116, 0.011, 8, 28), rimMat);
+    rim.rotation.x = Math.PI / 2;
+    rim.position.y = 0.3;
+    const coffee = new Mesh(new CircleGeometry(0.108, 28), coffeeMat);
+    coffee.rotation.x = -Math.PI / 2;
+    coffee.position.y = 0.285;
+    const band = new Mesh(new CylinderGeometry(0.1195, 0.1135, 0.052, 28, 1, true), bandMat);
+    band.position.y = 0.135;
+    const handle = new Mesh(new TorusGeometry(0.072, 0.02, 10, 22, Math.PI * 1.45), rimMat);
+    handle.position.set(0.135, 0.17, 0);
+    handle.rotation.z = -Math.PI * 0.28;
+    this.cup.add(body, bottom, rim, coffee, band, handle);
+    this.group.add(this.cup);
+    this.shadowMat = new MeshBasicMaterial({
+      color: "#1d2b3a",
+      transparent: true,
+      opacity: 0.28,
+      depthWrite: false
+    });
+    this.shadow = new Mesh(new CircleGeometry(0.2, 24), this.shadowMat);
+    this.shadow.rotation.x = -Math.PI / 2;
+    this.shadow.position.y = 4e-3;
+    this.group.add(this.shadow);
+    this.group.visible = false;
+    this.group.renderOrder = 26;
+  }
+  /** 由场景管理器在切入本场景时调用。 */
+  setEnabled(on) {
+    this.enabled = on;
+    if (!on) {
+      this.group.visible = false;
+      this.phase = "wait";
+      this.phaseTime = 0;
+    } else if (!this.attached) {
+      this.pendingEnable = true;
+    } else {
+      this.group.visible = true;
+      this.phase = "wait";
+      this.phaseTime = 0;
+      this.pushed = 0;
+      this.pushedAtSneakStart = 0;
+      this.cupY = 0;
+      this.cupTilt = 0;
+      this.opacity = 1;
+      this.lastInputTick = -1;
+      this.nextSneakAt = IDLE_TRIGGER_SEC;
+      this.applyCupTransform();
+    }
+  }
+  isEnabled() {
+    return this.enabled;
+  }
+  active() {
+    return this.enabled && (this.phase === "sneak" || this.phase === "tip" || this.phase === "fall" || this.phase === "freeze");
+  }
+  step(ctx) {
+    if (!this.attached) {
+      this.attached = true;
+      this.home.copy(ctx.home);
+      this.start.set(this.home.x + 1.02, 0, this.home.z + 0.9);
+      this.cupPos.copy(this.start);
+      this.restPaw.set(this.home.x + 0.28, 0.34, this.home.z + 0.62);
+      ctx.scene.add(this.group);
+      this.applyCupTransform();
+      if (this.pendingEnable) {
+        this.pendingEnable = false;
+        this.setEnabled(true);
+      }
+      return;
+    }
+    if (!this.enabled) return;
+    const inputHappened = this.lastInputTick >= 0 && ctx.inputTick !== this.lastInputTick;
+    this.lastInputTick = ctx.inputTick;
+    if (inputHappened) {
+      this.nextSneakAt = ctx.idleSec + IDLE_TRIGGER_SEC;
+      if (this.phase === "sneak" || this.phase === "tip" || this.phase === "fall") {
+        this.phase = "freeze";
+        this.phaseTime = 0;
+      }
+    }
+    this.phaseTime += ctx.dt;
+    switch (this.phase) {
+      case "wait":
+        if (ctx.idleSec >= this.nextSneakAt) {
+          this.pushedAtSneakStart = this.pushed;
+          this.phase = "sneak";
+          this.phaseTime = 0;
+        }
+        break;
+      case "sneak": {
+        const u = Math.min(1, this.phaseTime / SNEAK_PUSH_SEC);
+        this.pushed = Math.min(EDGE_OFFSET, this.pushedAtSneakStart + PUSH_STEP * smooth(u));
+        this.cupY = 0;
+        this.cupTilt = -0.06 * smooth(u);
+        this.opacity = 1;
+        if (u >= 1) {
+          if (this.pushed >= EDGE_OFFSET - 1e-3) {
+            this.phase = "tip";
+            this.phaseTime = 0;
+          } else {
+            this.phase = "wait";
+            this.phaseTime = 0;
+            this.nextSneakAt = ctx.idleSec + SNEAK_INTERVAL_SEC;
+          }
+        }
+        break;
+      }
+      case "freeze":
+        this.cupTilt *= 0.9;
+        if (this.phaseTime >= FREEZE_SEC) {
+          this.phase = "wait";
+          this.phaseTime = 0;
+          this.nextSneakAt = Math.max(this.nextSneakAt, ctx.idleSec + SNEAK_INTERVAL_SEC);
+        }
+        break;
+      case "tip": {
+        const u = Math.min(1, this.phaseTime / 0.6);
+        this.pushed = EDGE_OFFSET + 0.1 * smooth(u);
+        this.cupY = -0.1 * smooth(u);
+        this.cupTilt = -0.06 - 1.05 * smooth(u);
+        if (u >= 1) {
+          this.phase = "fall";
+          this.phaseTime = 0;
+        }
+        break;
+      }
+      case "fall": {
+        const u = Math.min(1, this.phaseTime / 1.05);
+        this.pushed = EDGE_OFFSET + 0.1 + 0.25 * smooth(u);
+        this.cupY = -0.1 - 1.65 * (u * u);
+        this.cupTilt = -1.11 - 1.6 * u;
+        this.opacity = 1 - smooth(Math.max(0, (u - 0.25) / 0.55));
+        if (u >= 1) {
+          this.phase = "reset";
+          this.phaseTime = 0;
+        }
+        break;
+      }
+      case "reset":
+        this.opacity = 0;
+        if (this.phaseTime >= 0.9) {
+          this.pushed = 0;
+          this.cupY = 0;
+          this.cupTilt = 0;
+          this.opacity = 1;
+          this.phase = "wait";
+          this.phaseTime = 0;
+          this.nextSneakAt = ctx.idleSec + IDLE_TRIGGER_SEC;
+        }
+        break;
+    }
+    this.applyCupTransform();
+  }
+  applyCupTransform() {
+    this.cupPos.set(this.start.x + this.pushed, this.start.y + this.cupY, this.start.z);
+    this.cup.position.copy(this.cupPos);
+    this.cup.rotation.set(0, -0.18, this.cupTilt);
+    for (const mat of this.cupMaterials) {
+      mat.transparent = this.opacity < 1;
+      mat.opacity = this.opacity;
+    }
+    this.shadowMat.opacity = 0.28 * this.opacity * (1 - Math.max(0, this.pushed) * 0.9);
+  }
+  /**
+   * 右爪：空闲偷推时伸向杯子并随杯子移动；被发现立刻缩回原位（假装没碰过）。
+   */
+  pawTarget(side) {
+    if (side !== "R" || !this.enabled) return null;
+    if (this.phase !== "sneak" && this.phase !== "tip") return null;
+    const u = this.phase === "sneak" ? Math.min(1, this.phaseTime / SNEAK_PUSH_SEC) : 1;
+    const reach = smooth(u);
+    const contactX = this.cupPos.x - 0.145;
+    const contactY = this.cupPos.y + 0.19;
+    const contactZ = this.cupPos.z + 0.02;
+    this.pawOut.set(
+      MathUtils.lerp(this.restPaw.x, contactX, reach),
+      MathUtils.lerp(this.restPaw.y, contactY, reach),
+      MathUtils.lerp(this.restPaw.z, contactZ, reach)
+    );
+    return this.pawOut;
+  }
+  /**
+   * 视线：偷推时偷瞄杯子；被发现后返回 null，交还给引擎默认的「看鼠标」，
+   * 于是猫立刻抬头装作什么都没发生。
+   */
+  gazeTarget() {
+    if (!this.enabled) return null;
+    if (this.phase !== "sneak" && this.phase !== "tip") return null;
+    return this.gazeOut.copy(this.cupPos).setY(this.cupPos.y + 0.2);
+  }
+  dispose() {
+    this.group.traverse((obj) => {
+      const mesh = obj;
+      mesh.geometry?.dispose();
+    });
+    for (const mat of this.cupMaterials) mat.dispose();
+    this.shadowMat.dispose();
+    this.group.clear();
+  }
+};
+
+// upstream3d/sceneManager.ts
+function normalize2(value) {
+  if (value === "keyboard" || value === "default") return "keyboard";
+  if (value === "cupPush" || value === "cup" || value === "cup-push") return "cupPush";
+  return null;
+}
+var SceneManager = class {
+  scenes = /* @__PURE__ */ new Map();
+  current = "keyboard";
+  constructor() {
+    const cupPush = new CupPushScene();
+    this.register({ id: "keyboard", label: "\u952E\u76D8\u573A\u666F", extension: null });
+    this.register({
+      id: "cupPush",
+      label: "\u5077\u63A8\u676F\u5B50",
+      extension: cupPush,
+      setEnabled: (on) => cupPush.setEnabled(on),
+      isEnabled: () => cupPush.isEnabled()
+    });
+  }
+  register(scene) {
+    if (this.scenes.has(scene.id)) return;
+    this.scenes.set(scene.id, scene);
+    if (this.current === scene.id) scene.setEnabled?.(true);
+    else scene.setEnabled?.(false);
+  }
+  currentScene() {
+    return this.current;
+  }
+  listScenes() {
+    return Array.from(this.scenes.values(), (scene) => ({
+      id: scene.id,
+      label: scene.label,
+      active: scene.id === this.current
+    }));
+  }
+  /** 切换场景；未知场景名原样忽略，返回切换后的实际场景。 */
+  switchScene(value) {
+    const id = normalize2(value);
+    if (!id || !this.scenes.has(id) || id === this.current) return this.current;
+    this.scenes.get(this.current)?.setEnabled?.(false);
+    this.current = id;
+    this.scenes.get(id)?.setEnabled?.(true);
+    return this.current;
+  }
+  /** 点同一个场景再点一次时回到键盘场景，方便 Panel / 右键菜单当开关用。 */
+  toggleScene(value) {
+    const id = normalize2(value);
+    if (!id) return this.current;
+    return this.switchScene(this.current === id ? "keyboard" : id);
+  }
+  step(ctx) {
+    this.scenes.get(this.current)?.extension?.step(ctx);
+  }
+  pawTarget(side) {
+    return this.scenes.get(this.current)?.extension?.pawTarget?.(side) ?? null;
+  }
+  gazeTarget() {
+    return this.scenes.get(this.current)?.extension?.gazeTarget?.() ?? null;
+  }
+  active() {
+    return Boolean(this.scenes.get(this.current)?.extension?.active?.());
+  }
+  dispose() {
+    for (const scene of this.scenes.values()) scene.extension?.dispose?.();
+    this.scenes.clear();
+  }
+};
+
+// upstream3d/driver.ts
 var ID_MAP = {
   "builtin-black": "black",
   "builtin-ragdoll": "ragdoll",
@@ -47143,10 +47851,12 @@ function resolveSkin(cat) {
 }
 var Pet3DDriver = class {
   engine;
+  scenes = new SceneManager();
   settings = {};
   cat = null;
   constructor(canvas, host) {
     this.engine = new KuroCatEngine3D(canvas, { embedded: true, stageHost: host });
+    this.engine.setSceneExtension(this.scenes);
     this.engine.setCatSkin(resolveSkin(null));
     this.engine.start();
   }
@@ -47234,6 +47944,23 @@ var Pet3DDriver = class {
       wake: () => this.engine.triggerWakeDemo()
     };
     (demos[name] || demos.happy)();
+  }
+  /** 场景切换：'keyboard' 为上游默认，'cupPush' 为插件原创的空闲偷推杯子。 */
+  switchScene(name) {
+    const next = this.scenes.switchScene(name);
+    this.engine.setSceneExtension(this.scenes);
+    return next;
+  }
+  toggleScene(name) {
+    const next = this.scenes.toggleScene(name);
+    this.engine.setSceneExtension(this.scenes);
+    return next;
+  }
+  currentScene() {
+    return this.scenes.currentScene();
+  }
+  listScenes() {
+    return this.scenes.listScenes();
   }
   privacy(active) {
     this.engine.setPrivacyMode(active);

@@ -17,6 +17,21 @@ let schemaText = '';
 
 // 上屏猫咪名单存在 Panel 本地：每只猫一个独立窗口，刷新面板不丢状态。
 const ON_SCREEN_KEY = 'kurocat.onscreen.v1';
+/** 当前场景存在 Panel 本地，刷新面板后按钮状态不丢。 */
+const SCENE_KEY = 'kurocat.scene.v1';
+function loadScene() {
+  try { return localStorage.getItem(SCENE_KEY) === 'cupPush' ? 'cupPush' : 'keyboard'; }
+  catch (_) { return 'keyboard'; }
+}
+function saveScene(scene) {
+  try { localStorage.setItem(SCENE_KEY, scene); } catch (_) { /* 隐私模式忽略 */ }
+}
+function paintSceneButtons() {
+  const current = loadScene();
+  document.querySelectorAll('#scene-buttons [data-scene]').forEach((button) => {
+    button.classList.toggle('active', button.dataset.scene === current);
+  });
+}
 function loadOnScreen() {
   try {
     const list = JSON.parse(localStorage.getItem(ON_SCREEN_KEY) || '[]');
@@ -88,6 +103,7 @@ async function refresh() {
     setText('val-opacity', Number(settings.opacity || 0.92).toFixed(2));
     setText('val-volume', Number(settings.volume ?? 1).toFixed(2));
     renderCats();
+    paintSceneButtons();
     renderEndpoint();
     setText('footer', `原生后端已就绪 · 页面模式 ${pageMode()} · ${state.cats?.cats?.length || 0} 只猫咪 · ${loadOnScreen().length} 只上屏`);
   } catch (error) {
@@ -296,6 +312,18 @@ $('btn-reset-pos').addEventListener('click', async () => {
   }
 });
 
+$('scene-buttons').addEventListener('click', async (event) => {
+  const scene = event.target?.dataset?.scene;
+  if (scene !== 'keyboard' && scene !== 'cupPush') return;
+  saveScene(scene);
+  paintSceneButtons();
+  try {
+    await call('kuro_trigger_action', { action: `scene:${scene}` });
+    setText('footer', scene === 'cupPush'
+      ? '场景已切换：空闲时小猫会偷偷推杯子，你一动它就装无辜。'
+      : '场景已切换：键盘陪伴。');
+  } catch (_) { /* 窗口未打开时忽略，下次开窗会读本地记录 */ }
+});
 $('mood-buttons').addEventListener('click', async (event) => {
   const mood = event.target?.dataset?.mood;
   if (!mood) return;

@@ -39,6 +39,35 @@ import {
 import type { CatNameTagConfig } from './catNameTag';
 import { CatNameTag3D } from './catNameTag3d';
 
+/**
+ * OTools 插件扩展点：在不改动上游渲染逻辑的前提下，给引擎挂一个自定义场景。
+ * 场景自己管理道具 mesh 与时间轴，通过这三个可选回调借用猫的真实爪子 / 视线 / 帧循环：
+ *   - step(dt, ctx)      每帧推进场景（在 update 内、爪子与头部求解之前调用）
+ *   - pawTarget(side)    返回该侧爪子的世界坐标目标，覆盖默认收爪逻辑
+ *   - gazeTarget()       返回视线焦点，覆盖默认看鼠标逻辑
+ *   - active()           场景是否正在播放，用于保持高帧率渲染
+ * 未设置扩展时所有分支等价于原版，零行为变化。
+ */
+export interface SceneExtensionContext {
+  scene: THREE.Scene;
+  home: THREE.Vector3;
+  camera: THREE.PerspectiveCamera;
+  elapsed: number;
+  dt: number;
+  /** 距离最近一次真实键鼠输入的秒数（越大越空闲）。 */
+  idleSec: number;
+  /** 每次真实键鼠输入自增；场景用它检测「主人回来了」。 */
+  inputTick: number;
+}
+
+export interface SceneExtension {
+  step(ctx: SceneExtensionContext): void;
+  pawTarget?(side: 'L' | 'R'): THREE.Vector3 | null;
+  gazeTarget?(): THREE.Vector3 | null;
+  active?(): boolean;
+  dispose?(): void;
+}
+
 export type CollarColorId = 'none' | 'red' | 'blue' | 'pink' | 'green';
 
 const COLLAR_COLORS: Record<Exclude<CollarColorId, 'none'>, string> = {
@@ -1553,6 +1582,8 @@ export class KuroCatEngine3D {
   private lastCamKey = '';
   private elapsed = 0;
   private lastInput = 0;
+  private sceneInputTick = 0;
+  private sceneLastInputAt = 0;
   private lastKey = -100;
   private lastMouse = -100;
   private lastMouseNX = 0.5;
@@ -1728,6 +1759,7 @@ export class KuroCatEngine3D {
   private treatBodyMat!: THREE.ShaderMaterial;
   private treatPureeMat!: THREE.ShaderMaterial;
   private externalRenderHook: ((dt: number) => void) | null = null;
+  private sceneExtension: SceneExtension | null = null;
   private crownGroup: THREE.Group | null = null;
   private crownVisible = false;
   private readonly treatPouchTexCache = new Map<TreatFlavor, THREE.CanvasTexture>();
@@ -3267,6 +3299,8 @@ export class KuroCatEngine3D {
     this.stop();
     this.nameTag3d.dispose();
     this.desk.dispose();
+    this.sceneExtension?.dispose?.();
+    this.sceneExtension = null;
     this.scene.traverse((obj) => {
       const mesh = obj as THREE.Mesh;
       if (mesh.geometry) mesh.geometry.dispose();
@@ -3362,6 +3396,7 @@ export class KuroCatEngine3D {
       this.isHandoverActive() ||
       this.treatActive ||
       Boolean(this.externalRenderHook) ||
+      Boolean(this.sceneExtension?.active?.()) ||
       this.treatPopScale > 0.01 ||
       this.treatLickAmt > 0.01 ||
       this.treatBlissAmt > 0.01 ||
@@ -4809,8 +4844,15 @@ export class KuroCatEngine3D {
     ];
   }
 
+  /** 记录一次真实键鼠输入，供场景扩展判断「主人回来了」。 */
+  private markSceneInput(): void {
+    this.sceneInputTick += 1;
+    this.sceneLastInputAt = this.elapsed;
+  }
+
   public onKeyDown(vk: number, repeat = false, fromDirectClick = false): void {
     if (this.externalRenderHook) return;
+    this.markSceneInput();
     if (this.privacyMode) {
       if (!repeat) {
         this.sSquash.kick(0.25);
@@ -4901,6 +4943,7 @@ export class KuroCatEngine3D {
     this.lastMouseNX = nx;
     this.lastMouseNY = ny;
     this.cursorActiveAt = this.elapsed;
+    this.markSceneInput();
 
     const typingNow = this.elapsed - this.lastKey < 0.5 || this.paws.L.down || this.paws.R.down;
     if (typingNow && moveDelta < 0.015) {
@@ -4986,6 +5029,7 @@ export class KuroCatEngine3D {
 
   public onWindowCursor(relX: number, relY: number, overCat: boolean): void {
     const delta = Math.hypot(relX - this.lastCursorRelX, relY - this.lastCursorRelY);
+    if (delta > 0.0015) this.markSceneInput();
     this.lastCursorRelX = relX;
     this.lastCursorRelY = relY;
     this.cursorOverCat = overCat;
@@ -5035,6 +5079,7 @@ export class KuroCatEngine3D {
 
   public onMouseDown(btn: string, point?: PadPoint): void {
     if (this.externalRenderHook) return;
+    this.markSceneInput();
     if (this.desk.pad.enabled) this.desk.pad.press(point);
     this.wake('abrupt');
     this.lastMouse = this.elapsed;
@@ -5257,6 +5302,16 @@ export class KuroCatEngine3D {
     } else {
       this.wakeRendering();
     }
+  }
+
+  /** 挂载/卸载自定义场景扩展（OTools 插件新增；不设置时行为与原版一致）。 */
+  public setSceneExtension(ext: SceneExtension | null): void {
+    this.sceneExtension = ext;
+    this.wakeRendering();
+  }
+
+  public getSceneExtension(): SceneExtension | null {
+    return this.sceneExtension;
   }
 
   public setCrownVisible(visible: boolean): void {
@@ -6025,6 +6080,20 @@ export class KuroCatEngine3D {
     this.elapsed += dt;
     const t = this.elapsed;
 
+    // OTools 插件扩展：推进自定义场景（推杯子等）。未挂载时零开销。
+    const sceneExt = this.sceneExtension;
+    if (sceneExt) {
+      sceneExt.step({
+        scene: this.scene,
+        home: this.homePos,
+        camera: this.camera,
+        elapsed: t,
+        dt,
+        idleSec: Math.max(0, t - this.sceneLastInputAt),
+        inputTick: this.sceneInputTick,
+      });
+    }
+
     // 1) Camera smooth 360° turntable framing (gently faces straight front during Edge-Peek so paws stay flush!)
     const az = (this.sOrbitAz.step(this.orbitAzimuthTarget, dt) * Math.PI) / 180;
     const el = (this.sOrbitEl.step(this.orbitElevTarget, dt) * Math.PI) / 180;
@@ -6584,7 +6653,20 @@ export class KuroCatEngine3D {
     let targetGazeX = 0;
     let targetGazeY = 0;
 
-    if (this.privacyMode) {
+    // OTools 插件扩展：自定义场景的视线焦点（如盯着桌上的杯子）。
+    const gazeFocus = sceneExt?.gazeTarget?.() ?? null;
+    if (gazeFocus) {
+      const dx = gazeFocus.x - this.treatMouthWorld.x;
+      const dy = gazeFocus.y - this.treatMouthWorld.y;
+      targetYaw = clamp(Math.tanh(dx * 1.2) * 0.24, -0.28, 0.28);
+      targetPitch = clamp(-Math.tanh(dy * 1.2) * 0.18, -0.24, 0.24);
+      targetGazeX = clamp(Math.tanh(dx * 1.2), -0.72, 0.72);
+      targetGazeY = clamp(Math.tanh(dy * 1.2), -0.6, 0.45);
+    }
+
+    if (gazeFocus) {
+      // 自定义场景已设置视线焦点，跳过默认的看鼠标/看键盘分支。
+    } else if (this.privacyMode) {
       // Gentle shy head tilt while covering eyes with paws, or calm symmetric closed-eye dip while Edge-Peeking!
       targetPitch = mix(0.09, 0.05, peek);
       targetRoll = 0.05 * peekCalm;
@@ -7172,6 +7254,18 @@ export class KuroCatEngine3D {
         !activeForPrivacy && !activeForTreat && !activeForScruff && !activeForPeek && !activeForKey && !activeForMouse && !activeForGamepad && this.stretchAmt > 0.10;
       const activeForKnead =
         !activeForPrivacy && !activeForTreat && !activeForScruff && !activeForPeek && !activeForKey && !activeForMouse && !activeForGamepad && this.kneadAmt > 0.10;
+
+      // OTools 插件扩展：自定义场景可直接指定爪子世界坐标目标（如推杯子）。
+      if (sceneExt) {
+        const target = sceneExt.pawTarget?.(isLeft ? 'L' : 'R');
+        if (target) {
+          paw.pos.copy(paw.spring.step(target, dt));
+          paw.spring.x.copy(paw.pos);
+          paw.spring.v.set(0, 0, 0);
+          paw.last.copy(paw.pos);
+          return;
+        }
+      }
 
       const wantTuck =
         !activeForPrivacy &&

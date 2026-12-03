@@ -11,6 +11,7 @@ import type { KeyboardLayoutId } from './keyboardLayout';
 import type { KeyboardOrientation, TailKeyMode } from './tailKeyTypes';
 import type { HandoverStageHost } from './stubs/handoverStage';
 import type { TreatFlavor } from './treatTypes';
+import { SceneManager, type SceneId } from './sceneManager';
 
 type SkinPatch = {
   id?: string;
@@ -85,11 +86,13 @@ export interface Pet3DSettings {
 
 export class Pet3DDriver {
   private readonly engine: KuroCatEngine3D;
+  private readonly scenes = new SceneManager();
   private settings: Pet3DSettings = {};
   private cat: SkinPatch | null = null;
 
   constructor(canvas: HTMLCanvasElement, host?: HandoverStageHost) {
     this.engine = new KuroCatEngine3D(canvas, { embedded: true, stageHost: host });
+    this.engine.setSceneExtension(this.scenes);
     this.engine.setCatSkin(resolveSkin(null));
     this.engine.start();
   }
@@ -194,6 +197,28 @@ export class Pet3DDriver {
       wake: () => this.engine.triggerWakeDemo(),
     };
     (demos[name] || demos.happy)();
+  }
+
+  /** 场景切换：'keyboard' 为上游默认，'cupPush' 为插件原创的空闲偷推杯子。 */
+  public switchScene(name: unknown): SceneId {
+    const next = this.scenes.switchScene(name);
+    // setSceneExtension 内部会唤醒渲染，切场景时复用它避免停留在低频待机帧。
+    this.engine.setSceneExtension(this.scenes);
+    return next;
+  }
+
+  public toggleScene(name: unknown): SceneId {
+    const next = this.scenes.toggleScene(name);
+    this.engine.setSceneExtension(this.scenes);
+    return next;
+  }
+
+  public currentScene(): SceneId {
+    return this.scenes.currentScene();
+  }
+
+  public listScenes(): Array<{ id: SceneId; label: string; active: boolean }> {
+    return this.scenes.listScenes();
   }
 
   public privacy(active: boolean): void {
