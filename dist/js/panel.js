@@ -29,9 +29,9 @@ function saveOnScreen(list) {
 function isOnScreen(catId) {
   return loadOnScreen().some((item) => item.id === catId);
 }
-/** 大肥鱼是上游 webp 精灵，必须 2D；其余跟随当前渲染引擎设置。 */
+/** 桌宠全部 3D（上游真实引擎）；大肥鱼是上游原版 webp 精灵，走独立精灵窗。 */
 function engineFor(cat) {
-  return cat?.id === 'builtin-dafeiyu' ? '2d' : currentEngine();
+  return cat?.id === 'builtin-dafeiyu' ? 'sprite' : '3d';
 }
 
 const SETTING_FIELDS = [
@@ -62,7 +62,6 @@ const SETTING_FIELDS = [
   ['set-muted', 'muted', 'checkbox'],
   ['set-volume', 'volume', 'number'],
   ['set-fps-cap', 'fpsCap', 'number'],
-  ['set-render-engine', 'renderEngine', 'select'],
 ];
 
 function setText(id, text) {
@@ -179,7 +178,7 @@ async function toggleCatScreen(catId) {
       const engine = engineFor(cat);
       await openPet(engine, catId);
       saveOnScreen([...list, { id: catId, engine }]);
-      setText('footer', `${cat?.name || catId} 已上屏（${engine.toUpperCase()} 独立窗口）。`);
+      setText('footer', `${cat?.name || catId} 已上屏（${engine === 'sprite' ? '原版精灵' : '3D'} 独立窗口）。`);
     }
   } catch (error) {
     setText('footer', `上屏操作失败：${error.message}`);
@@ -210,19 +209,11 @@ for (const [id, key, type] of SETTING_FIELDS) {
   }
 }
 
-function currentEngine() {
-  const select = $('set-render-engine');
-  return select?.value === '2d' ? '2d' : '3d';
-}
-
 $('btn-toggle-pet').addEventListener('click', async () => {
-  let engine = currentEngine();
   try {
-    // 上游 KuroCat 对大肥鱼强制 2D：它是 webp 精灵角色，3D 引擎里
-    // setCatSkin('dafeiyu') 直接 return，不套用任何 3D 材质。放进去会
-    // 显示成默认黑猫。任何引擎下选中大肥鱼都用 2D 窗口渲染。
+    // 桌宠全部走上游 3D 引擎；大肥鱼在上游本来就是 webp 精灵，走独立精灵窗。
     const snapshot = await call('kuro_state');
-    if (snapshot?.activeCat?.id === 'builtin-dafeiyu') engine = '2d';
+    const engine = engineFor(snapshot?.activeCat);
     const windows = await listWindows();
     if (windows.length) {
       setText('footer', '宠物窗口已在运行，唤回原有实例。');

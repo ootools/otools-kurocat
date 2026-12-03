@@ -2,7 +2,7 @@
  * 3D 宠物窗口：用上游真实的 catEngine3d 渲染，OTools native 提供输入状态。
  */
 import {
-  applyTheme, call, closePetWindow, currentPet, hostInvoke, onThemeChange, openPet, windowControl,
+  applyTheme, call, currentPet, hostInvoke, onThemeChange, openPet, windowControl,
 } from './bridge.js';
 import { installPet3D } from './pet3d-engine.js';
 
@@ -21,7 +21,7 @@ let pressed = new Set();
 let drag = null;
 let hookEnsured = false;
 let ready = false;
-let handingOffTo2d = false;
+let handingOffToSprite = false;
 let treatSqueezing = false;
 
 function resize() {
@@ -54,13 +54,13 @@ async function refreshState() {
     canvas.style.opacity = String(settings.opacity ?? 1);
     windowControl('set_ignore_cursor_events', { value: !!settings.clickThrough }).catch(() => {});
     windowControl('set_always_on_top', { value: settings.alwaysOnTop !== false }).catch(() => {});
-    // 大肥鱼是上游的 webp 精灵角色，强制走 2D（上游 wants3DNow() 同样排除
-    // dafeiyu）。3D 引擎对它直接 return，不套材质，会退化成默认黑猫。
+    // 大肥鱼在上游没有 3D 版本（webp 精灵角色），由 Panel 直接开精灵窗；
+    // 这里只做兜底：万一被误开进 3D 窗，转去上游原版精灵窗。
     if (state.cat?.id === 'builtin-dafeiyu') {
-      if (!handingOffTo2d) {
-        handingOffTo2d = true;
+      if (!handingOffToSprite) {
+        handingOffToSprite = true;
         await call('kuro_window_close', { title: PET.title });
-        await openPet('2d', PET.catId);
+        await openPet('sprite', PET.catId);
       }
       return;
     }
@@ -203,8 +203,10 @@ menu.addEventListener('click', async (event) => {
       const next = list[(index + 1) % list.length];
       if (!next) return;
       if (PET.catId) {
+        // 大肥鱼没有 3D 版本，换到它时走原版精灵窗。
+        const engine = next.id === 'builtin-dafeiyu' ? 'sprite' : '3d';
         await call('kuro_window_close', { title: PET.title });
-        await openPet('3d', next.id);
+        await openPet(engine, next.id);
       } else {
         await call('kuro_switch_cat', { id: next.id });
       }
@@ -212,10 +214,6 @@ menu.addEventListener('click', async (event) => {
     else if (action === 'reset-pos') await call('kuro_window_reset_position', { title: PET.title });
     else if (action === 'panel') {
       await hostInvoke('request_panel_open_plugin', { pluginRef: 'otools-kurocat', silent: false, files: null });
-    } else if (action === 'switch-2d') {
-      await call('kuro_set_settings', { patch: { renderEngine: '2d' } });
-      await closePetWindow('3d', PET.catId);
-      await openPet('2d', PET.catId);
     } else if (action === 'hide') await call('kuro_window_hide', { title: PET.title });
     else if (action === 'close') await call('kuro_window_close', { title: PET.title });
   } catch (_) {}

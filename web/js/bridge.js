@@ -45,8 +45,8 @@ export function copyText(text) {
 }
 
 const WINDOW_OPTIONS = {
-  width: 300,
-  height: 340,
+  width: 420,
+  height: 460,
   alwaysOnTop: true,
   decorations: false,
   skipTaskbar: true,
@@ -55,54 +55,60 @@ const WINDOW_OPTIONS = {
   windowType: 'overlay',
 };
 
-const WINDOW_OPTIONS_3D = {
+// 大肥鱼是上游原版 webp 精灵角色（上游 wants3DNow() 排除它），
+// 用单独的轻量精灵窗口；尺寸按原精灵 224×278 加边距。
+const WINDOW_OPTIONS_SPRITE = {
   ...WINDOW_OPTIONS,
-  width: 420,
-  height: 460,
+  width: 224,
+  height: 320,
 };
 
 /**
  * 多猫窗口命名契约（Panel 与宠物窗口必须完全一致）：
- * - windowId: `pet-<catId>` / `pet3d-<catId>`，宿主只要求 1~256 字节无控制字符；
- * - title:    `KuroCat · 桌宠 · <catId>`，前缀与 native/window.rs 的
- *             PET_TITLE_PREFIX 对齐，EnumWindows 才能枚举到并一键排列；
- * - url:      `pet.html?cat=<catId>`，宠物窗口据此渲染指定猫而非全局 activeCat。
- * 不传 catId 时保留旧的单窗口命名，兼容已有用户与 pet3d.js 的 2D 降级。
+ * - `3d`:      windowId=`pet3d-<catId>`，title=`KuroCat · 桌宠 3D · <catId>`
+ * - `sprite`:  windowId=`pet-<catId>`，title=`KuroCat · 桌宠 · <catId>`（大肥鱼专用）
+ * 前缀与 native/window.rs 的 PET_TITLE_PREFIX 对齐，EnumWindows 才能枚举到一键排列。
+ * 桌宠已全面 3D 化，不再有 2D Canvas 降级窗口。
  */
 export const PET_TITLE_PREFIX = 'KuroCat · 桌宠';
 
-function petWindowId(catId, use3d) {
-  const base = use3d ? 'pet3d' : 'pet';
+function isSprite(engine) {
+  return engine === 'sprite';
+}
+
+function petWindowId(catId, engine) {
+  const base = isSprite(engine) ? 'pet' : 'pet3d';
   return catId ? `${base}-${catId}` : base;
 }
 
-export function petTitle(catId, use3d) {
-  const base = use3d ? `${PET_TITLE_PREFIX} 3D` : PET_TITLE_PREFIX;
+export function petTitle(catId, engine) {
+  const base = isSprite(engine) ? PET_TITLE_PREFIX : `${PET_TITLE_PREFIX} 3D`;
   return catId ? `${base} · ${catId}` : base;
 }
 
 /** 当前宠物窗口的标识；Panel 页面调用时 catId 为空。 */
 export function currentPet() {
   const catId = new URLSearchParams(location.search).get('cat') || '';
-  const use3d = /(^|\/)pet3d\.html$/.test(location.pathname);
+  const sprite = /(^|\/)dafeiyu\.html$/.test(location.pathname);
+  const engine = sprite ? 'sprite' : '3d';
   return {
     catId,
-    engine: use3d ? '3d' : '2d',
-    title: petTitle(catId, use3d),
-    windowId: petWindowId(catId, use3d),
+    engine,
+    title: petTitle(catId, engine),
+    windowId: petWindowId(catId, engine),
   };
 }
 
-export async function openPet(engine = '2d', catId = '') {
-  const use3d = engine === '3d';
+/** 打开一只猫的桌宠窗口：默认 3D，大肥鱼传 'sprite' 走上游原版精灵窗。 */
+export async function openPet(engine = '3d', catId = '') {
+  const sprite = isSprite(engine);
   const safeId = String(catId || '').slice(0, 200);
+  const file = sprite ? 'dafeiyu.html' : 'pet3d.html';
   return hostInvoke('open_custom_plugin_window', {
-    windowId: petWindowId(safeId, use3d),
-    title: petTitle(safeId, use3d),
-    url: use3d
-      ? (safeId ? `pet3d.html?cat=${encodeURIComponent(safeId)}` : 'pet3d.html')
-      : (safeId ? `pet.html?cat=${encodeURIComponent(safeId)}` : 'pet.html'),
-    options: use3d ? WINDOW_OPTIONS_3D : WINDOW_OPTIONS,
+    windowId: petWindowId(safeId, engine),
+    title: petTitle(safeId, engine),
+    url: safeId ? `${file}?cat=${encodeURIComponent(safeId)}` : file,
+    options: sprite ? WINDOW_OPTIONS_SPRITE : WINDOW_OPTIONS,
   });
 }
 
@@ -113,7 +119,7 @@ export async function closePet() {
 
 /** 只收起一只猫：native 按精确 window title 找到 HWND 后发 WM_CLOSE。 */
 export async function closePetWindow(engine, catId) {
-  return call('kuro_window_close', { title: petTitle(catId, engine === '3d') });
+  return call('kuro_window_close', { title: petTitle(catId, engine) });
 }
 
 export async function listWindows() {

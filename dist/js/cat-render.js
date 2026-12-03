@@ -1,69 +1,18 @@
 /**
- * 2D 猫咪绘制器。端口自 KuroCat 的「皮肤 + 斑点 + 表情」思路，
- * 用紧凑的 Canvas 2D 重画（不引 three.js / wasm，宠物窗口常驻内存很低）。
+ * Panel 卡片头像绘制工具（不再是桌宠渲染引擎）。
  *
- * 坐标：逻辑画布 300x340，猫中心 (150,200)。斑点坐标按头部包围盒归一化。
+ * 桌宠窗口已全面 3D 化：6 款角色走上游 KuroCat 的 catEngine3d + Three.js，
+ * 大肥鱼走它自己的原版 webp 精灵窗（dafeiyu-render.js）。
+ * 这里保留一份紧凑的 Canvas 画法，仅用来给 Panel 列表生成静态缩略图。
+ *
+ * 坐标：逻辑画布 300x340，猫中心 (150,200)。
  */
 
-import { DAFEIYU_SPRITES } from './dafeiyu-assets.js';
+import { drawDafeiyu, drawDafeiyuAvatar } from './dafeiyu-render.js';
+
+export { preloadDafeiyu } from './dafeiyu-render.js';
 
 const TAU = Math.PI * 2;
-
-// 大肥鱼用上游 KuroCat 的真实 webp 精灵帧（内联 data URL，跨协议稳定），
-// 其余 6 款猫是 Canvas 代码绘制。这里只做懒解码和按情绪选帧，不改原字节。
-const dafeiyuSprites = new Map();
-let dafeiyuRequested = false;
-
-function ensureDafeiyuSprites() {
-  if (dafeiyuRequested) return;
-  dafeiyuRequested = true;
-  for (const [name, src] of Object.entries(DAFEIYU_SPRITES)) {
-    const img = new Image();
-    img.decoding = 'async';
-    img.src = src;
-    dafeiyuSprites.set(name, img);
-  }
-}
-
-/** 等大肥鱼精灵解码完成；Panel 头像是一次性绘制，加载完要重画一次。 */
-export function preloadDafeiyu() {
-  ensureDafeiyuSprites();
-  return Promise.all(
-    [...dafeiyuSprites.values()].map((img) => img.complete
-      ? Promise.resolve()
-      : new Promise((resolve) => {
-        img.addEventListener('load', resolve, { once: true });
-        img.addEventListener('error', resolve, { once: true });
-      }))
-  );
-}
-
-function dafeiyuFrame(mood, blink) {
-  if (mood === 'pat' || mood === 'happy') return 'notail_happy2';
-  if (mood === 'angry') return 'notail_shy';
-  if (blink > 0.82) return 'notail_blink';
-  return 'notail_idle';
-}
-
-function drawDafeiyu(ctx, t, typing, mood, blink) {
-  ensureDafeiyuSprites();
-  const frame = dafeiyuSprites.get(dafeiyuFrame(mood, blink));
-  if (!frame || !frame.complete || !frame.naturalWidth) {
-    // 素材还没解码出来时退回 Canvas 画法，避免闪空白。
-    return false;
-  }
-  const breathe = Math.sin(t / 720) * 2.5;
-  const sway = Math.sin(t / 430) * (typing ? 3 : 1.5);
-  ctx.save();
-  ctx.translate(sway, breathe);
-  // 上游精灵是 224x278；底部落在 y=320，经过 drawCat 的舞台缩放后
-  // 正好停在键盘上沿，既不挡键帽也不留大空隙。
-  const w = 224;
-  const h = 278;
-  ctx.drawImage(frame, 150 - w / 2, 320 - h, w, h);
-  ctx.restore();
-  return true;
-}
 
 function withAlpha(hex, alpha) {
   const value = String(hex || '').trim();
@@ -809,19 +758,7 @@ export function drawCatAvatar(ctx, cat, size = 96) {
   if (!cat || !ctx) return;
   // 大肥鱼用真实精灵直接裁脸部（精灵 224x278，取 x=24,y=60 的 176x176
   // 才能把双眼和刘海一起框进来）；不从合成画布裁，否则只会截到女仆帽。
-  if (cat.id === 'builtin-dafeiyu') {
-    const sprite = dafeiyuSprites.get('notail_idle');
-    if (sprite && sprite.complete && sprite.naturalWidth) {
-      ctx.clearRect(0, 0, size, size);
-      ctx.save();
-      ctx.beginPath();
-      ctx.arc(size / 2, size / 2, size / 2 - 0.5, 0, TAU);
-      ctx.clip();
-      ctx.drawImage(sprite, 24, 60, 176, 176, 0, 0, size, size);
-      ctx.restore();
-      return;
-    }
-  }
+  if (cat.id === 'builtin-dafeiyu' && drawDafeiyuAvatar(ctx, size)) return;
   const off = document.createElement('canvas');
   off.width = 300;
   off.height = 340;

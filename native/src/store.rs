@@ -204,6 +204,7 @@ pub struct Settings {
     pub fps_cap: u32,
     #[serde(alias = "switch_animation")]
     pub switch_animation: bool,
+    /// 兼容旧配置：桌宠已全面 3D 化，字段只保留不参与渲染选择。
     #[serde(alias = "render_engine")]
     pub render_engine: String,
 }
@@ -275,7 +276,8 @@ impl Settings {
         if self.fps_cap != 0 && self.fps_cap != 30 && self.fps_cap != 60 {
             self.fps_cap = 0;
         }
-        one_of(&mut self.render_engine, &["2d", "3d"], "3d");
+        // 旧配置里的 "2d" 强制归一到 "3d"，不再提供 2D 桌宠。
+        self.render_engine = "3d".into();
     }
 }
 
@@ -698,7 +700,7 @@ pub fn schema() -> Value {
         "privacyGuard": "输密码时自动捂眼并隐藏按键",
         "typingSound / idlePurr / volume / muted": "打字音效、待机踩奶、音量 0..1、静音",
         "fpsCap": "0 自动 | 30 | 60",
-        "renderEngine": "3d（上游 Three.js 引擎）| 2d（轻量 Canvas）"
+        "renderEngine": "已废弃，桌宠统一使用上游 3D 引擎；大肥鱼用上游原版精灵窗"
       },
       "note": "upsert_cat 传完整 cat 并可选 activate；patch_cat 只传要改的字段。改动立即落盘并热更新宠物窗口。"
     })
