@@ -39,6 +39,9 @@ jobs:
           node-version: "22"
       - uses: dtolnay/rust-toolchain@stable
 
+      - name: 安装前端依赖
+        run: npm ci
+
       - name: 解析版本
         id: meta
         shell: bash
