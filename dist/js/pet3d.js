@@ -1,0 +1,196 @@
+/**
+ * 3D 宠物窗口：用上游真实的 catEngine3d 渲染，OTools native 提供输入状态。
+ */
+import { applyTheme, call, hostInvoke, onThemeChange, windowControl } from './bridge.js';
+import { installPet3D } from './pet3d-engine.js';
+
+const canvas = document.getElementById('cat3d');
+const menu = document.getElementById('pet-menu');
+const tip = document.getElementById('tip');
+
+let driver = null;
+let state = { cat: null, settings: {}, privacy: false };
+let inputSeq = 0;
+let actionSeq = 0;
+let pressed = new Set();
+let drag = null;
+let hookEnsured = false;
+let ready = false;
+
+function resize() {
+  const dpr = Math.min(window.devicePixelRatio || 1, 1.5);
+  canvas.width = 420 * dpr;
+  canvas.height = 460 * dpr;
+  canvas.style.width = '420px';
+  canvas.style.height = '460px';
+  if (driver) driver.resize();
+}
+
+function showTip(text, duration = 4000) {
+  tip.textContent = text;
+  tip.style.opacity = '1';
+  if (duration > 0) setTimeout(() => { tip.style.opacity = '0'; }, duration);
+}
+
+async function refreshState() {
+  try {
+    const next = await call('kuro_state');
+    const settings = next.cats?.settings || {};
+    state = {
+      cat: next.activeCat,
+      settings,
+      privacy: !!next.hook?.privacy,
+    };
+    canvas.style.opacity = String(settings.opacity ?? 1);
+    windowControl('set_ignore_cursor_events', { value: !!settings.clickThrough }).catch(() => {});
+    windowControl('set_always_on_top', { value: settings.alwaysOnTop !== false }).catch(() => {});
+    if (driver) {
+      driver.applySettings(settings);
+      driver.setCat(state.cat, false);
+      driver.privacy(state.privacy);
+    }
+    if (!hookEnsured) {
+      hookEnsured = true;
+      call('kuro_hook_install')
+        .then(() => call('kuro_hook_pause', { paused: settings.captureInput === false }))
+        .catch(() => { hookEnsured = false; });
+    }
+    if (!ready) {
+      ready = true;
+      showTip('拖动移动 · 点头摸摸 · 右键菜单');
+    }
+  } catch (error) {
+    showTip(`原生后端未就绪：${error.message}`, 0);
+  }
+}
+
+async function pollInput() {
+  if (!driver || state.settings?.captureInput === false) return;
+  try {
+    const result = await call('kuro_poll_input', { after: inputSeq, limit: 200 });
+    inputSeq = result.seq || inputSeq;
+    for (const event of result.events || []) {
+      if (event.kind === 'key') {
+        if (event.down) {
+          pressed.add(event.code);
+          if (pressed.has(17) && pressed.has(16) && event.code === 80) {
+            pressed.clear();
+            togglePause();
+            continue;
+          }
+          driver.keyDown(event.code);
+        } else {
+          pressed.delete(event.code);
+          driver.keyUp(event.code);
+        }
+      } else if (event.kind === 'mouse' && event.down) {
+        driver.mouseDown('left');
+        setTimeout(() => driver.mouseUp('left'), 90);
+      }
+    }
+  } catch (_) { /* 重试 */ }
+}
+
+async function pollActions() {
+  if (!driver) return;
+  try {
+    const result = await call('kuro_poll_actions', { after: actionSeq });
+    actionSeq = result.seq || actionSeq;
+    for (const action of result.actions || []) {
+      if (action.action === 'switch') {
+        driver.setCat(state.cat, true);
+      } else if (action.action.startsWith('feed:')) {
+        driver.tap('chin');
+      } else if (action.action.startsWith('mood:')) {
+        driver.mood(action.action.slice(5));
+      } else {
+        driver.mood(action.action);
+      }
+    }
+  } catch (_) { /* 忽略 */ }
+}
+
+async function togglePause() {
+  try {
+    const status = await call('kuro_hook_status');
+    await call('kuro_hook_pause', { paused: !status.paused });
+    showTip(status.paused ? '已恢复监听' : '已暂停监听', 1800);
+  } catch (_) {}
+}
+
+// ── 交互 ──────────────────────────────────────────────────────────────────
+canvas.addEventListener('pointermove', (event) => {
+  const rect = canvas.getBoundingClientRect();
+  const nx = ((event.clientX - rect.left) / rect.width) * 2 - 1;
+  const ny = ((event.clientY - rect.top) / rect.height) * 2 - 1;
+  driver?.mouseMove(nx, -ny);
+  if (!drag) return;
+  if (Math.hypot(event.clientX - drag.x, event.clientY - drag.y) > 5) drag.moved = true;
+  if (drag.moved) call('kuro_window_drag_move').catch(() => {});
+});
+
+canvas.addEventListener('pointerdown', (event) => {
+  if (event.button === 2) return;
+  drag = { x: event.clientX, y: event.clientY, moved: false, pointerId: event.pointerId };
+  call('kuro_window_drag_begin', { title: 'KuroCat · 桌宠 3D' }).catch(() => { drag = null; });
+});
+
+function finishDrag() {
+  if (!drag) return;
+  const done = drag;
+  drag = null;
+  call('kuro_window_drag_end').catch(() => {});
+  if (!done.moved) driver?.tap('head');
+}
+canvas.addEventListener('pointerup', finishDrag);
+canvas.addEventListener('pointercancel', finishDrag);
+
+canvas.addEventListener('contextmenu', (event) => {
+  event.preventDefault();
+  menu.hidden = !menu.hidden;
+});
+document.addEventListener('pointerdown', (event) => {
+  if (!menu.hidden && !menu.contains(event.target) && event.target !== canvas) menu.hidden = true;
+});
+
+menu.addEventListener('click', async (event) => {
+  const action = event.target?.dataset?.action;
+  if (!action) return;
+  menu.hidden = true;
+  try {
+    if (action.startsWith('mood:')) driver?.mood(action.slice(5));
+    else if (action.startsWith('feed:')) driver?.tap('chin');
+    else if (action === 'next') {
+      const result = await call('kuro_state');
+      const list = result.cats?.cats || [];
+      const index = list.findIndex((cat) => cat.id === result.activeCat?.id);
+      const next = list[(index + 1) % list.length];
+      if (next) await call('kuro_switch_cat', { id: next.id });
+    } else if (action === 'pause') await togglePause();
+    else if (action === 'reset-pos') await call('kuro_window_reset_position', { title: 'KuroCat · 桌宠 3D' });
+    else if (action === 'panel') {
+      await hostInvoke('request_panel_open_plugin', { pluginRef: 'otools-kurocat', silent: false, files: null });
+    } else if (action === 'switch-2d') {
+      await call('kuro_set_settings', { patch: { renderEngine: '2d' } });
+      await closePet('3d');
+      await openPet('2d');
+    } else if (action === 'hide') await call('kuro_window_hide', { title: 'KuroCat · 桌宠 3D' });
+    else if (action === 'close') await call('kuro_window_close', { title: 'KuroCat · 桌宠 3D' });
+  } catch (_) {}
+  refreshState();
+});
+
+// ── 启动 ──────────────────────────────────────────────────────────────────
+try {
+  driver = installPet3D(canvas);
+  resize();
+  await refreshState();
+  showTip('3D 引擎已就绪（上游 KuroCat 渲染引擎）', 3600);
+} catch (error) {
+  showTip(`3D 引擎加载失败：${error.message}`, 0);
+}
+
+onThemeChange(() => applyTheme());
+setInterval(pollInput, 30);
+setInterval(pollActions, 200);
+setInterval(refreshState, 1500);

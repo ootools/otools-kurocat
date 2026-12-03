@@ -41,6 +41,14 @@ python scripts/smoke-native.py   # ctypes 端到端冒烟（不需要宿主）
 还可换项圈色、戴电竞耳机、挂带名字的小鱼猫牌、投喂 4 种口味猫条、触发 7 种表情，
 并设置密码捂眼、打字音效、待机踩奶、音量与帧率。全部设置项与上游对照见 [docs/COVERAGE.md](docs/COVERAGE.md)。
 
+## 渲染引擎
+
+默认使用**上游 KuroCat 真实的 3D 引擎**：`upstream3d/` 是从上游 `qianyiai/KuroCat` main 分支裁剪出的渲染链
+（`catEngine3d.ts` / `keyboard3d.ts` / `furShader3d.ts` 等），配合同版本 Three.js 0.187 打包成
+`web/js/pet3d-engine.js`，在 `pet3d.html` 里驱动。不是重画的近似版——3D 猫、键盘、鼠标、鱼牌都由上游引擎渲染。
+裁剪掉的是钓鱼、换班动画、音效 mp3 与 9 语言包（用 stub 顶替），不影响桌宠本体。
+在 Panel「外观」里可切到 2D 经典（轻量 Canvas，兼容低性能环境）。
+
 ## 数据与隐私
 
 - 皮肤/设置：`dirs::data_dir()/otools-kurocat/{cats.json,settings.json}`

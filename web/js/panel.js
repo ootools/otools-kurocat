@@ -43,6 +43,7 @@ const SETTING_FIELDS = [
   ['set-muted', 'muted', 'checkbox'],
   ['set-volume', 'volume', 'number'],
   ['set-fps-cap', 'fpsCap', 'number'],
+  ['set-render-engine', 'renderEngine', 'select'],
 ];
 
 function setText(id, text) {
@@ -152,22 +153,26 @@ for (const [id, key, type] of SETTING_FIELDS) {
   }
 }
 
+function currentEngine() {
+  const select = $('set-render-engine');
+  return select?.value === '2d' ? '2d' : '3d';
+}
+
 $('btn-toggle-pet').addEventListener('click', async () => {
+  const engine = currentEngine();
   try {
     const windows = await listWindows();
     if (windows.length) {
       setText('footer', '宠物窗口已在运行，唤回原有实例。');
-      await openPet();
-    } else {
-      await openPet();
     }
+    await openPet(engine);
   } catch (error) {
     setText('footer', `打开宠物窗口失败：${error.message}`);
   }
 });
 $('btn-close-pet').addEventListener('click', async () => {
   try {
-    await closePet();
+    await closePet(currentEngine());
     setText('footer', '宠物窗口已收起。');
   } catch (error) {
     setText('footer', `收起失败：${error.message}`);

@@ -1,0 +1,36 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>KuroCat 3D</title>
+  <link rel="stylesheet" href="css/pet3d.css">
+</head>
+<body>
+  <canvas id="cat3d" width="420" height="460" aria-label="桌面猫咪 3D"></canvas>
+  <div id="tip" class="tip">正在加载 3D 引擎…</div>
+  <div id="pet-menu" class="pet-menu" hidden>
+    <button data-action="next">换一只猫</button>
+    <button data-action="mood:pat">摸摸头</button>
+    <button data-action="mood:happy">开心</button>
+    <button data-action="mood:angry">生气</button>
+    <button data-action="mood:boop">戳鼻</button>
+    <button data-action="mood:chin">爱心</button>
+    <button data-action="mood:dizzy">晃晕</button>
+    <button data-action="mood:sleep">瞌睡</button>
+    <hr>
+    <button data-action="feed:tuna">🐟 喂金枪鱼猫条</button>
+    <button data-action="feed:chicken">🐟 喂鲜鸡肉猫条</button>
+    <button data-action="feed:salmon">🐟 喂三文鱼猫条</button>
+    <button data-action="feed:bonito">🐟 喂海盐鲣鱼猫条</button>
+    <hr>
+    <button data-action="pause">暂停 / 恢复监听</button>
+    <button data-action="reset-pos">重置位置到右下角</button>
+    <button data-action="panel">打开设置面板</button>
+    <button data-action="switch-2d">切换 2D 经典</button>
+    <button data-action="hide">隐藏窗口</button>
+    <button data-action="close">关闭窗口</button>
+  </div>
+  <script type="module" src="js/pet3d.js"></script>
+</body>
+</html>

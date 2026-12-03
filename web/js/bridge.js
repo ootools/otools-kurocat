@@ -55,17 +55,25 @@ const WINDOW_OPTIONS = {
   windowType: 'overlay',
 };
 
-export async function openPet() {
+const WINDOW_OPTIONS_3D = {
+  ...WINDOW_OPTIONS,
+  width: 420,
+  height: 460,
+};
+
+export async function openPet(engine = '2d') {
+  const use3d = engine === '3d';
   return hostInvoke('open_custom_plugin_window', {
-    windowId: 'pet',
-    title: 'KuroCat · 桌宠',
-    url: 'pet.html',
-    options: WINDOW_OPTIONS,
+    windowId: use3d ? 'pet3d' : 'pet',
+    title: use3d ? 'KuroCat · 桌宠 3D' : 'KuroCat · 桌宠',
+    url: use3d ? 'pet3d.html' : 'pet.html',
+    options: use3d ? WINDOW_OPTIONS_3D : WINDOW_OPTIONS,
   });
 }
 
-export async function closePet() {
-  return hostInvoke('close_custom_plugin_windows', { windowId: 'pet' });
+export async function closePet(engine) {
+  const windowId = engine === '3d' ? 'pet3d' : engine === '2d' ? 'pet' : undefined;
+  return hostInvoke('close_custom_plugin_windows', windowId ? { windowId } : {});
 }
 
 export async function listWindows() {

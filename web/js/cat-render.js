@@ -128,23 +128,38 @@ function drawTail(ctx, palette, t, typing) {
 function drawEars(ctx, cat, palette) {
   const folded = cat.face?.ear === 'folded';
   for (const side of [-1, 1]) {
-    const baseX = 150 + side * 42;
+    // 上游 3D 手办的头身比很大：耳朵外扩、耳尖更高。
+    const baseX = 150 + side * 58;
     if (folded) {
-      ellipse(ctx, baseX, 138, 25, 17, palette.body, side * 0.35);
-      ellipse(ctx, baseX + side * 3, 141, 13, 9, palette.ear_inner, side * 0.35);
+      ellipse(ctx, baseX, 132, 28, 19, palette.body, side * 0.35);
+      ellipse(ctx, baseX + side * 3, 135, 15, 10, palette.ear_inner, side * 0.35);
     } else {
       triangle(ctx, [
-        [baseX - 22, 149],
-        [baseX + side * 7, 96],
-        [baseX + 23, 151],
+        [baseX - 26, 143],
+        [baseX + side * 9, 84],
+        [baseX + 26, 145],
       ], palette.body);
       triangle(ctx, [
-        [baseX - 11, 146],
-        [baseX + side * 5, 112],
-        [baseX + 12, 146],
+        [baseX - 13, 140],
+        [baseX + side * 6, 103],
+        [baseX + 14, 141],
       ], palette.ear_inner);
     }
   }
+}
+
+/**
+ * 上游 3D 手办的眼睛是「斜吊杏眼 + 竖瞳」，不是圆眼。
+ * 这里用两条二次曲线围出吊梢轮廓，瞳孔按视线微移，愤怒时眉压得更低。
+ */
+function slantedEye(ctx, cx, cy, halfW, halfH, tilt, fill) {
+  ctx.beginPath();
+  ctx.moveTo(cx - halfW, cy - tilt * halfW);
+  ctx.quadraticCurveTo(cx, cy - halfH * 1.5, cx + halfW, cy + tilt * halfW);
+  ctx.quadraticCurveTo(cx, cy + halfH * 1.15, cx - halfW, cy - tilt * halfW);
+  ctx.closePath();
+  ctx.fillStyle = fill;
+  ctx.fill();
 }
 
 function drawEyes(ctx, cat, palette, opts) {
@@ -153,34 +168,53 @@ function drawEyes(ctx, cat, palette, opts) {
   const sleepy = mood === 'sleep' || cat.face?.eye === 'sleepy';
   const closed = sleepy || blink > 0.82;
   const almond = cat.face?.eye === 'almond';
-  const eyeY = 183;
+  const eyeY = 179;
+  const angry = mood === 'angry';
   for (const side of [-1, 1]) {
-    const eyeX = 150 + side * 25;
-    const ry = almond ? 10 : 12.5;
+    const eyeX = 150 + side * 31;
+    const halfW = almond ? 15 : 17;
+    const halfH = almond ? 8 : 9.5;
+    // 吊梢方向：外侧高、内侧低，愤怒时更斜。
+    const tilt = (angry ? 0.42 : 0.26) * side;
     if (closed) {
-      line(ctx, [[eyeX - 9, eyeY + 2], [eyeX, eyeY + 5], [eyeX + 9, eyeY + 2]], palette.stripe, 2.4);
+      line(ctx, [[eyeX - 13, eyeY + 2], [eyeX, eyeY + 6], [eyeX + 13, eyeY + 1]], palette.stripe, 2.6);
       continue;
     }
     if (mood === 'happy' || mood === 'pat') {
-      line(ctx, [[eyeX - 9, eyeY + 3], [eyeX, eyeY - 6], [eyeX + 9, eyeY + 3]], palette.stripe, 2.6);
+      line(ctx, [[eyeX - 13, eyeY + 4], [eyeX, eyeY - 6], [eyeX + 13, eyeY + 4]], palette.stripe, 2.8);
       continue;
     }
-    ellipse(ctx, eyeX, eyeY, 9, ry, palette.eye);
-    // 瞳孔跟随指针，范围限制在眼球内。
-    const dx = Math.max(-3.2, Math.min(3.2, (mouse.x - eyeX) / gaze));
-    const dy = Math.max(-2.8, Math.min(2.8, (mouse.y - eyeY) / (gaze + 10)));
-    const squint = mood === 'angry' ? 0.58 : 1;
-    ellipse(ctx, eyeX + dx, eyeY + dy, 3.6, 8 * squint, '#20202a');
-    ellipse(ctx, eyeX + dx - 1.2, eyeY + dy - 3, 1.4, 2, 'rgba(255,255,255,.9)');
-    if (mood === 'angry') {
-      line(ctx, [[eyeX - 10, eyeY - 15], [eyeX + 8, eyeY - 10]], palette.stripe, 2.5);
+    slantedEye(ctx, eyeX, eyeY, halfW, halfH, tilt, palette.eye);
+    // 竖瞳：上游猫瞳是细长竖线，跟随指针小幅移动。
+    const dx = Math.max(-3, Math.min(3, (mouse.x - eyeX) / gaze));
+    const dy = Math.max(-2.2, Math.min(2.2, (mouse.y - eyeY) / (gaze + 10)));
+    ctx.save();
+    ctx.translate(eyeX + dx, eyeY + dy);
+    ctx.rotate(tilt * 0.6);
+    ellipse(ctx, 0, 0, 2.6, halfH * 0.82, '#1b1b12');
+    ellipse(ctx, -0.8, -3, 1, 1.5, 'rgba(255,255,255,.85)');
+    ctx.restore();
+    // 眉：默认微压，愤怒时压成八字。
+    const browY = eyeY - halfH - 5;
+    if (angry) {
+      line(ctx, [
+        [eyeX - 15, browY + side * 4],
+        [eyeX + side * 4, browY - 2],
+        [eyeX + 15, browY + side * 9],
+      ], palette.stripe, 3.2);
+    } else {
+      line(ctx, [
+        [eyeX - 13, browY + 2],
+        [eyeX, browY - 1],
+        [eyeX + 13, browY + 2],
+      ], withAlpha(palette.stripe, 0.5), 1.8);
     }
   }
   if (sleepy) {
     ctx.font = '600 16px system-ui, sans-serif';
     ctx.fillStyle = withAlpha(palette.stripe, 0.6 + 0.25 * Math.sin(t / 500));
     const drift = (t / 70) % 42;
-    ctx.fillText('z', 212 + drift * 0.2, 128 - drift);
+    ctx.fillText('z', 218 + drift * 0.2, 122 - drift);
   }
 }
 

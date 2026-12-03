@@ -204,6 +204,8 @@ pub struct Settings {
     pub fps_cap: u32,
     #[serde(alias = "switch_animation")]
     pub switch_animation: bool,
+    #[serde(alias = "render_engine")]
+    pub render_engine: String,
 }
 
 impl Default for Settings {
@@ -237,6 +239,7 @@ impl Default for Settings {
             muted: false,
             fps_cap: 0,
             switch_animation: true,
+            render_engine: "3d".into(),
         }
     }
 }
@@ -272,6 +275,7 @@ impl Settings {
         if self.fps_cap != 0 && self.fps_cap != 30 && self.fps_cap != 60 {
             self.fps_cap = 0;
         }
+        one_of(&mut self.render_engine, &["2d", "3d"], "3d");
     }
 }
 
@@ -610,6 +614,7 @@ pub fn update_settings(patch: Value) -> Result<Value, String> {
         "muted",
         "fpsCap",
         "switchAnimation",
+        "renderEngine",
     ];
     let mut guard = store().lock().map_err(|e| e.to_string())?;
     let mut value = serde_json::to_value(&guard.settings).unwrap_or_default();
@@ -692,7 +697,8 @@ pub fn schema() -> Value {
         "nameTag / nameTagText / nameTagMaterial": "小鱼猫牌开关、名字（最多 8 字）、质感",
         "privacyGuard": "输密码时自动捂眼并隐藏按键",
         "typingSound / idlePurr / volume / muted": "打字音效、待机踩奶、音量 0..1、静音",
-        "fpsCap": "0 自动 | 30 | 60"
+        "fpsCap": "0 自动 | 30 | 60",
+        "renderEngine": "3d（上游 Three.js 引擎）| 2d（轻量 Canvas）"
       },
       "note": "upsert_cat 传完整 cat 并可选 activate；patch_cat 只传要改的字段。改动立即落盘并热更新宠物窗口。"
     })

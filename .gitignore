@@ -4,5 +4,6 @@ lib/*.dll
 lib/*.so
 lib/*.dylib
 _shots/
+_upstream/
 node_modules/
 .DS_Store

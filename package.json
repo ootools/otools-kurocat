@@ -1,13 +1,18 @@
 {
   "name": "otools-kurocat",
-  "version": "0.1.7",
+  "version": "0.2.0",
   "private": true,
   "type": "module",
   "description": "KuroCat desktop pet ported as an OTools plugin (panel + custom window + native MCP backend)",
   "scripts": {
-    "build": "node scripts/build-web.mjs",
+    "build": "node scripts/build-3d.mjs && node scripts/build-web.mjs",
     "build:native": "bash scripts/build-native.sh",
     "pack": "node scripts/build-web.mjs && node scripts/pack-plugin.mjs && node scripts/verify-plugin.mjs dist-pack",
     "serve": "node scripts/serve-dist.mjs 6593"
+  },
+  "devDependencies": {
+    "@types/three": "^0.187.0",
+    "esbuild": "^0.28.2",
+    "three": "^0.187.0"
   }
 }
