@@ -205,6 +205,12 @@ pub fn ingest(payload: &Value) -> bool {
             "permission_request" => ("waiting", "等待授权", payload["body"].as_str().unwrap_or("")),
             "question_request" => ("waiting", "等待回答", payload["body"].as_str().unwrap_or("")),
             "user_prompt_sent" => ("thinking", "正在思考", ""),
+            // YoYoCode webhook-only 状态事件（只在编程伴侣订阅时才会收到）
+            "thinking" => ("thinking", "正在思考", payload["body"].as_str().unwrap_or("")),
+            "tool_call" => ("working", "调用工具", payload["body"].as_str().unwrap_or("")),
+            "permission_resolved" => ("working", "授权已处理", payload["body"].as_str().unwrap_or("")),
+            "session_started" => ("working", "会话已开始", payload["title"].as_str().unwrap_or("")),
+            "turn_retrying" => ("thinking", "自动重试", payload["body"].as_str().unwrap_or("")),
             "" => ("working", "正在工作", ""),
             _ => ("working", raw_event, payload["body"].as_str().unwrap_or("")),
         }
@@ -345,6 +351,37 @@ mod tests {
             .expect("codeg status should be present");
         assert_eq!(item["state"], "waiting");
         assert_eq!(item["title"], "等待授权");
+        clear_all();
+    }
+
+    #[test]
+    fn companion_status_events_map_to_states() {
+        for (event, expected_state, expected_title) in [
+            ("thinking", "thinking", "正在思考"),
+            ("tool_call", "working", "调用工具"),
+            ("permission_resolved", "working", "授权已处理"),
+            ("session_started", "working", "会话已开始"),
+            ("turn_retrying", "thinking", "自动重试"),
+        ] {
+            clear_all();
+            assert!(ingest(&json!({
+                "source": "codeg",
+                "event": event,
+                "agent_name": "Codex",
+                "conversation_id": 7,
+                "body": "detail",
+                "title": "title"
+            })));
+            let snap = snapshot();
+            let item = snap["statuses"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .find(|item| item["agent"] == "Codex")
+                .unwrap_or_else(|| panic!("status missing for {event}"));
+            assert_eq!(item["state"], expected_state, "event {event}");
+            assert_eq!(item["title"], expected_title, "event {event}");
+        }
         clear_all();
     }
 

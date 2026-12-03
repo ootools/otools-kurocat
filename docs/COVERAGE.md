@@ -58,6 +58,7 @@
 | 宿主统一 AI 定制皮肤 | ✅ 改造 | 走 `window.otools.ai`，不填密钥 |
 | AI Agent 进度气泡（多会话并行，最多 4 路） | ⚠️ | 已放宽到 4 条，仍无会话名分组 |
 | 发给 AI 自动配置（Claude Code/Cursor/Codex/WorkBuddy 等 9 客户端） | ⚠️ | 只做 YoYoCode 一键 + 通用 curl 命令 |
+| 编程伴侣 webhook 事件（每渠道独立订阅、5 个状态事件不吵其它渠道） | ✅ | 依赖 YoYoCode 的 `WebhookConfig.events`；一键写入 9 事件白名单，全局事件列表零改动 |
 | 内置 MCP Server（10 工具） | ✅ 改造 | 改为宿主 MCP native backend，10 工具齐 |
 | OBS 透明源 / 直播伴侣绿幕窗 | ⊘ | 宿主自定义窗口已透明，插件另开 HTTP 源会与宿主窗口体系冲突 |
 | 多显示器选择 | ❌ | 未做 |

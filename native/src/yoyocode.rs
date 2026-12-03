@@ -14,15 +14,46 @@ use std::time::Duration;
 
 const WEBHOOK_KEY: &str = "chat_event_webhooks";
 
+/// 编程伴侣预设：只给桌宠状态服务订阅这些事件。
+/// 不含 user_prompt_sent——它会把用户提示词原文推给外部 webhook，属于需显式
+/// opt-in 的隐私事件。其余 4 个基础事件走 YoYoCode 全局过滤，5 个状态事件是
+/// webhook-only，不会推送到任何 IM 渠道（这正是这个预设的意义）。
+const COMPANION_EVENTS: &[&str] = &[
+    "turn_complete",
+    "error",
+    "permission_request",
+    "question_request",
+    "thinking",
+    "tool_call",
+    "permission_resolved",
+    "session_started",
+    "turn_retrying",
+];
+
 fn platform_data_dir() -> PathBuf {
     dirs::data_dir().unwrap_or_else(|| PathBuf::from("."))
 }
+
+/// 新版数据库文件名优先（YoYoCode 启动时会把旧名 rename 过来）。
+/// 顺序即优先级：`yoyocode.db` > `yoyocode-dev.db` > `codeg.db` > `codeg-dev.db`。
+const DB_NAMES: &[(&str, bool, bool)] = &[
+    ("yoyocode.db", false, true),
+    ("yoyocode-dev.db", true, true),
+    ("codeg.db", false, false),
+    ("codeg-dev.db", true, false),
+];
 
 fn candidates() -> Vec<(String, PathBuf)> {
     let mut out = Vec::new();
     if let Ok(dir) = std::env::var("CODEG_DATA_DIR") {
         if !dir.trim().is_empty() {
             out.push(("CODEG_DATA_DIR".into(), PathBuf::from(dir)));
+        }
+    }
+    if let Ok(dir) = std::env::var("CODEG_HOME") {
+        if !dir.trim().is_empty() {
+            // 新版路径解析把 CODEG_HOME 放在第一位，数据目录就在其下。
+            out.push(("CODEG_HOME".into(), PathBuf::from(dir)));
         }
     }
     let root = platform_data_dir();
@@ -42,14 +73,21 @@ struct FoundDb {
     path: PathBuf,
     modified: u64,
     bytes: u64,
-    /// candidates() 里的顺序即优先级；同目录内再按修改时间取新的。
+    /// candidates() 里的顺序即优先级；同目录内再按新库名/修改时间取优。
     priority: usize,
+    dev: bool,
+    /// 新版文件名 yoyocode.db / yoyocode-dev.db。
+    fresh: bool,
 }
 
 fn all_dbs() -> Vec<FoundDb> {
+    scan_dbs(candidates())
+}
+
+fn scan_dbs(candidates: Vec<(String, PathBuf)>) -> Vec<FoundDb> {
     let mut out = Vec::new();
-    for (priority, (label, dir)) in candidates().into_iter().enumerate() {
-        for name in ["codeg.db", "codeg-dev.db"] {
+    for (priority, (label, dir)) in candidates.into_iter().enumerate() {
+        for (name, dev, fresh) in DB_NAMES {
             let path = dir.join(name);
             if let Ok(meta) = std::fs::metadata(&path) {
                 if !meta.is_file() {
@@ -67,27 +105,33 @@ fn all_dbs() -> Vec<FoundDb> {
                     modified,
                     bytes: meta.len(),
                     priority,
+                    dev: *dev,
+                    fresh: *fresh,
                 });
             }
         }
     }
-    out.sort_by(|a, b| a.priority.cmp(&b.priority).then(b.modified.cmp(&a.modified)));
+    out.sort_by(|a, b| {
+        a.priority
+            .cmp(&b.priority)
+            .then(b.fresh.cmp(&a.fresh))
+            .then(b.modified.cmp(&a.modified))
+    });
     out
 }
 
 pub fn detect() -> Value {
     let dbs = all_dbs();
-    let recommended = dbs
-        .iter()
-        .find(|db| db.path.file_name().and_then(|n| n.to_str()) == Some("codeg.db"))
-        .or_else(|| dbs.first());
+    // 已按 目录优先级 → 新库名 → 修改时间 排好；第一个非 dev 库就是推荐项。
+    let recommended = dbs.iter().find(|db| !db.dev).or_else(|| dbs.first());
     json!({
         "found": dbs.iter().map(|db| json!({
             "label": db.label,
             "path": db.path.to_string_lossy().to_string(),
             "modified": db.modified,
             "bytes": db.bytes,
-            "dev": db.path.file_name().and_then(|n| n.to_str()) == Some("codeg-dev.db"),
+            "dev": db.dev,
+            "fresh": db.fresh,
         })).collect::<Vec<_>>(),
         "recommended": recommended.map(|db| db.path.to_string_lossy().to_string()),
         "endpoint": crate::status::endpoint(),
@@ -189,7 +233,13 @@ pub fn configure(explicit: Option<&str>) -> Result<Value, String> {
         let old = item["url"].as_str().unwrap_or("");
         !is_ours(old, port)
     });
-    webhooks.push(json!({ "url": url, "enabled": true }));
+    // events 是本 webhook 独立的事件白名单：只投给它自己，不会打开任何
+    // 消息渠道的全局事件列表。旧版插件写入的无 events 配置会被上面移除。
+    webhooks.push(json!({
+        "url": url,
+        "enabled": true,
+        "events": COMPANION_EVENTS.to_vec(),
+    }));
     write_webhooks(&conn, &webhooks)?;
 
     Ok(json!({
@@ -197,8 +247,9 @@ pub fn configure(explicit: Option<&str>) -> Result<Value, String> {
         "database": path.to_string_lossy().to_string(),
         "url": url,
         "totalWebhooks": webhooks.len(),
+        "events": COMPANION_EVENTS,
         "notice": "已写入 YoYoCode 事件 webhook；YoYoCode 会在 30 秒内自动刷新配置，无需重启。",
-        "eventFilter": "YoYoCode 默认推送除 user_prompt_sent 外的所有事件；若你自定义过事件过滤，请在设置 → 事件里勾选 turn_complete / error / permission_request。",
+        "eventFilter": "本 webhook 单独订阅 9 个事件（含 thinking/tool_call 等状态事件）；全局事件列表未改动，其它消息渠道不会被推送。user_prompt_sent 不在订阅内，避免提示词原文外泄。",
     }))
 }
 
@@ -229,6 +280,59 @@ mod tests {
     fn detects_own_webhook_by_port() {
         assert!(is_ours("http://127.0.0.1:27422/status?token=abc", 27422));
         assert!(!is_ours("http://127.0.0.1:27423/status?token=abc", 27422));
+    }
+
+    #[test]
+    fn companion_events_exclude_prompt_text_and_include_status() {
+        assert!(
+            !COMPANION_EVENTS.contains(&"user_prompt_sent"),
+            "must not forward raw prompt text to a webhook"
+        );
+        for event in [
+            "turn_complete",
+            "error",
+            "permission_request",
+            "question_request",
+            "thinking",
+            "tool_call",
+            "permission_resolved",
+            "session_started",
+            "turn_retrying",
+        ] {
+            assert!(COMPANION_EVENTS.contains(&event), "missing {event}");
+        }
+    }
+
+    #[test]
+    fn scan_prefers_new_yoyocode_db_name() {
+        let dir = std::env::temp_dir().join(format!(
+            "kurocat-dbname-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        std::fs::create_dir_all(&dir).unwrap();
+        // 故意让旧名文件"更新"：新版必须仍优先 yoyocode.db，不能按 mtime 选错。
+        std::fs::write(dir.join("yoyocode.db"), b"new").unwrap();
+        std::fs::write(dir.join("codeg.db"), b"old").unwrap();
+        let found = scan_dbs(vec![("test".into(), dir.clone())]);
+        assert_eq!(found.len(), 2);
+        assert_eq!(found[0].path.file_name().unwrap(), "yoyocode.db");
+        assert!(found[0].fresh && !found[0].dev);
+        assert!(!found[1].fresh);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn db_name_order_puts_new_files_first() {
+        assert_eq!(DB_NAMES[0].0, "yoyocode.db");
+        assert_eq!(DB_NAMES[1].0, "yoyocode-dev.db");
+        assert_eq!(DB_NAMES[2].0, "codeg.db");
+        assert!(DB_NAMES[0].2 && DB_NAMES[1].2);
+        assert!(!DB_NAMES[2].2 && !DB_NAMES[3].2);
+        assert!(DB_NAMES[1].1 && DB_NAMES[3].1);
     }
 
     #[test]

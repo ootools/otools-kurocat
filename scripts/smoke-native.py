@@ -155,6 +155,12 @@ def main() -> None:
         conn.close()
         check("保留既有 webhook", any(item["url"] == "https://example.com/hook" for item in stored), str(stored))
         check("写入状态端点", any("/status" in item["url"] for item in stored), str(stored))
+        ours_hook = next(item for item in stored if "/status" in item["url"])
+        check("写入独立事件白名单", len(ours_hook.get("events", [])) == 9, str(ours_hook))
+        check("订阅思考/工具状态事件", "thinking" in ours_hook.get("events", []) and "tool_call" in ours_hook.get("events", []), str(ours_hook))
+        check("不订阅提示词原文事件", "user_prompt_sent" not in ours_hook.get("events", []), str(ours_hook))
+        legacy_hook = next(item for item in stored if item["url"] == "https://example.com/hook")
+        check("既有 webhook 配置未被改动", "events" not in legacy_hook, str(legacy_hook))
 
         configured_again = data("kuro_yoyocode_configure", {"path": str(db)})
         check("重复配置幂等", configured_again["totalWebhooks"] == 2, str(configured_again))
