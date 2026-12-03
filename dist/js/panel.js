@@ -5,6 +5,7 @@ import {
   aiAvailable, applyTheme, call, closePet, copyText, listWindows, onThemeChange,
   openPet, pageMode,
 } from './bridge.js';
+import { drawCatAvatar } from './cat-render.js';
 
 const $ = (id) => document.getElementById(id);
 const escapeHtml = (value) => String(value ?? '').replace(/[&<>"']/g, (char) => ({
@@ -56,25 +57,28 @@ async function refresh() {
 function renderCats() {
   const cats = state.cats?.cats || [];
   const active = state.cats?.active || '';
-  $('cat-grid').innerHTML = cats.map((cat) => {
-    const palette = cat.palette || {};
-    const eye = palette.eye || '#ffd166';
-    return `<div class="cat-card ${cat.id === active ? 'active' : ''}" data-cat="${escapeHtml(cat.id)}">
+  $('cat-grid').innerHTML = cats.map((cat) => `
+    <div class="cat-card ${cat.id === active ? 'active' : ''}" data-cat="${escapeHtml(cat.id)}">
       ${cat.builtin ? '<span class="badge">内置</span>' : ''}
-      <div class="cat-face" style="background:${escapeHtml(palette.body)}">
-        <div class="cat-eyes"><i style="background:${escapeHtml(eye)}"></i><i style="background:${escapeHtml(eye)}"></i></div>
-      </div>
+      <canvas class="cat-avatar" width="96" height="96"></canvas>
       <div class="cat-name">${escapeHtml(cat.name || cat.id)}</div>
       <div class="cat-id">${escapeHtml(cat.id)}</div>
-    </div>`;
-  }).join('') || '<p class="muted">还没有猫咪，试试 AI 定制。</p>';
+    </div>`).join('') || '<p class="muted">还没有猫咪，试试 AI 定制。</p>';
+  $('cat-grid').querySelectorAll('.cat-card').forEach((card) => {
+    const cat = cats.find((item) => item.id === card.dataset.cat);
+    if (cat) drawCatAvatar(card.querySelector('canvas').getContext('2d'), cat, 96);
+  });
 
   const current = cats.find((cat) => cat.id === active);
   $('active-cat').innerHTML = current
-    ? `<div class="cat-face" style="background:${escapeHtml(current.palette?.body)}"><div class="cat-eyes"><i style="background:${escapeHtml(current.palette?.eye)}"></i><i style="background:${escapeHtml(current.palette?.eye)}"></i></div></div>
+    ? `<canvas class="cat-avatar" width="72" height="72"></canvas>
        <div><strong>${escapeHtml(current.name)}</strong><br><code>${escapeHtml(current.id)}</code>
        <div class="muted">花纹 ${escapeHtml(current.pattern?.kind || 'none')} · 配饰 ${escapeHtml(current.accessory || 'none')}</div></div>`
     : '未选择角色';
+  if (current) {
+    const canvas = $('active-cat').querySelector('canvas');
+    drawCatAvatar(canvas.getContext('2d'), current, 72);
+  }
 }
 
 function renderEndpoint() {

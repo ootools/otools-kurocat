@@ -320,6 +320,32 @@ export function drawCat(ctx, view) {
   }
 }
 
+/**
+ * Panel 卡片头像：复用同一个 drawCat，裁出头部区域。
+ * 不另画一套简化脸，列表里看到的就是真正上桌的那只猫。
+ */
+export function drawCatAvatar(ctx, cat, size = 96) {
+  if (!cat || !ctx) return;
+  const off = document.createElement('canvas');
+  off.width = 300;
+  off.height = 340;
+  drawCat(off.getContext('2d'), {
+    cat,
+    t: 0,
+    mood: 'idle',
+    typing: false,
+    settings: { scale: 1, showStatusBubble: false, showKeyBubble: false },
+  });
+  ctx.clearRect(0, 0, size, size);
+  ctx.save();
+  ctx.beginPath();
+  ctx.arc(size / 2, size / 2, size / 2 - 0.5, 0, TAU);
+  ctx.clip();
+  // 头部约 x=87..213 / y=110..230，留一点余量给耳朵和斑点。
+  ctx.drawImage(off, 78, 100, 144, 144, 0, 0, size, size);
+  ctx.restore();
+}
+
 export const KEY_LABELS = {
   8: 'Backspace', 9: 'Tab', 13: 'Enter', 16: 'Shift', 17: 'Ctrl', 18: 'Alt',
   20: 'Caps', 27: 'Esc', 32: 'Space', 37: '←', 38: '↑', 39: '→', 40: '↓',
