@@ -149,18 +149,48 @@ $('btn-close-pet').addEventListener('click', async () => {
 // ── AI 定制 ──────────────────────────────────────────────────────────────
 async function loadModels() {
   const select = $('ai-model');
+  const hint = $('ai-model-hint');
   if (!(await aiAvailable())) {
     select.innerHTML = '<option value="">当前宿主不支持 AI 接口</option>';
     return;
   }
   try {
     const catalog = await window.otools.ai.models();
-    select.innerHTML = (catalog.models || []).map((model) =>
-      `<option value="${escapeHtml(model.id)}" ${model.id === catalog.selection?.model ? 'selected' : ''}>${escapeHtml(model.id)}</option>`
-    ).join('') || '<option value="">宿主未配置模型</option>';
+    const caps = typeof window.otools.ai.capabilities === 'function'
+      ? await window.otools.ai.capabilities().catch(() => null)
+      : null;
+    const models = Array.isArray(catalog?.models) ? catalog.models : [];
+    // 列表来自宿主：宿主拿 AI Switch 配置的连接直连 /v1/models，插件不直连、不存密钥。
+    // 默认项要取宿主当前配置：catalog.selection 是插件自己的历史选择，
+    // catalog.defaultModel 目前恒为 null，只有 capabilities().model 是宿主默认值。
+    const configured = caps?.model || catalog?.defaultModel || null;
+    const preferred = configured || catalog?.selection?.model || null;
+    const options = models.map((model) =>
+      `<option value="${escapeHtml(model.id)}" ${model.id === preferred ? 'selected' : ''}>${escapeHtml(model.id)}${model.ownedBy ? ` · ${escapeHtml(model.ownedBy)}` : ''}</option>`
+    );
+    if (preferred && !models.some((model) => model.id === preferred)) {
+      options.unshift(`<option value="${escapeHtml(preferred)}" selected>${escapeHtml(preferred)}（宿主配置）</option>`);
+    }
+    select.innerHTML = options.join('') || (preferred
+      ? `<option value="${escapeHtml(preferred)}" selected>${escapeHtml(preferred)}（宿主配置）</option>`
+      : '<option value="">宿主未配置模型</option>');
+    if (hint) {
+      hint.textContent = caps?.provider
+        ? `模型列表来自宿主「${caps.provider}」配置，由宿主直连 /v1/models 获取；插件不直连、不保存密钥。`
+        : '模型列表由宿主用 AI Switch 配置直连 /v1/models 获取；插件不直连、不保存密钥。';
+    }
   } catch (error) {
-    select.innerHTML = '<option value="">模型列表不可用</option>';
-    setText('ai-status', error.message);
+    // 目录拉取失败不代表不能生成：宿主默认模型仍可用于 consume()。
+    const caps = typeof window.otools.ai.capabilities === 'function'
+      ? await window.otools.ai.capabilities().catch(() => null)
+      : null;
+    if (caps?.configured && caps?.model) {
+      select.innerHTML = `<option value="${escapeHtml(caps.model)}" selected>${escapeHtml(caps.model)}（宿主默认）</option>`;
+      if (hint) hint.textContent = '模型目录暂不可用，当前使用宿主默认模型。';
+    } else {
+      select.innerHTML = '<option value="">模型列表不可用</option>';
+      setText('ai-status', error.message);
+    }
   }
 }
 
