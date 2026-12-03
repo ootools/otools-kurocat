@@ -56,11 +56,11 @@ const WINDOW_OPTIONS = {
 };
 
 // 大肥鱼是上游原版 webp 精灵角色（上游 wants3DNow() 排除它），
-// 用单独的轻量精灵窗口；尺寸按原精灵 224×278 加边距。
+// 用单独窗口跑上游完整 2D 引擎；逻辑画布 420×440 与上游一致。
 const WINDOW_OPTIONS_SPRITE = {
   ...WINDOW_OPTIONS,
-  width: 224,
-  height: 320,
+  width: 420,
+  height: 440,
 };
 
 /**

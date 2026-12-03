@@ -1,0 +1,134 @@
+/**
+ * OTools 大肥鱼桌宠驱动：直接使用上游 KuroCat 的完整 2D 引擎 catEngine.ts，
+ * catBreed='dafeiyu' 时它内部会启用 DaFeiYuRenderer（原版 webp 精灵 +
+ * 程序化鲸鱼尾巴 / chibi 手 / Live2D 眼神 / 鼠标 / 键盘 / 按键气泡）。
+ *
+ * 这一份是上游源码逐字打包，只把音效 stub 掉，渲染逻辑一行不改。
+ */
+import { KuroCatEngine } from '../_upstream/KuroCat-main/src/catEngine';
+import type { KeyboardLayoutId } from '../_upstream/KuroCat-main/src/keyboardLayout';
+import type { KeyboardOrientation, TailKeyMode } from '../_upstream/KuroCat-main/src/tailKeyTypes';
+
+export interface DafeiyuSettings {
+  scale?: number;
+  opacity?: number;
+  keyboardLayout?: string;
+  keyboardOrientation?: string;
+  collarColor?: string;
+  headphone?: string;
+  nameTag?: boolean;
+  nameTagText?: string;
+  nameTagMaterial?: string;
+  privacyGuard?: boolean;
+  fpsCap?: number;
+  showKeyBubbles?: boolean;
+  showStatusBubble?: boolean;
+  tailMode?: string;
+  eyeGaze?: string;
+}
+
+export class DafeiyuDriver {
+  private readonly engine: KuroCatEngine;
+  private settings: DafeiyuSettings = {};
+
+  constructor(canvas: HTMLCanvasElement) {
+    this.engine = new KuroCatEngine(canvas, { embedded: true });
+    this.engine.catBreed = 'dafeiyu';
+    this.engine.start();
+  }
+
+  public resize(): void {
+    this.engine.resize();
+  }
+
+  public applySettings(settings: DafeiyuSettings): void {
+    this.settings = settings || {};
+    this.engine.setRenderScale(Number(this.settings.scale || 1));
+    this.engine.setKeyboardConfig(
+      (this.settings.keyboardLayout || '65') as KeyboardLayoutId,
+      (this.settings.keyboardOrientation === 'viewer' ? 'viewer' : 'cat') as KeyboardOrientation,
+      this.settings.keyboardLayout === 'macbook',
+    );
+    this.engine.setHeadphones(this.settings.headphone === 'on');
+    this.engine.setEyeGazeMode(this.settings.eyeGaze === 'window' ? 'window' : 'screen');
+    this.engine.setFpsCap(Number(this.settings.fpsCap || 0));
+    this.engine.showKeyBubbles = this.settings.showKeyBubbles !== false;
+    this.engine.setTailKeyConfig(
+      (this.settings.tailMode || 'smart') as TailKeyMode,
+      [],
+    );
+    const material = this.settings.nameTagMaterial || 'silver';
+    this.engine.setNameTag({
+      enabled: this.settings.nameTag !== false,
+      name: this.settings.nameTagText || '',
+      material: (['silver', 'gold', 'rose', 'cobalt', 'obsidian', 'cream', 'crimson'].includes(material)
+        ? material : 'silver') as Parameters<typeof this.engine.setNameTag>[0]['material'],
+    });
+  }
+
+  public setPrivacy(active: boolean): void {
+    this.engine.setPrivacyMode(active);
+  }
+
+  public onKey(vk: number, repeat = false): void {
+    this.engine.onKeyDown(vk, repeat);
+  }
+
+  public onKeyUp(vk: number): void {
+    this.engine.onKeyUp(vk);
+  }
+
+  public onMouseMove(nx: number, ny: number): void {
+    this.engine.onGlobalMouseMove(nx, ny);
+  }
+
+  public onMouseClick(left: boolean): void {
+    if (left) this.engine.onMouseDown('left');
+    else this.engine.onMouseUp('left');
+  }
+
+  public tap(zone: 'head' | 'chin' | 'body' | 'tail'): void {
+    if (zone === 'head' || zone === 'chin') this.engine.applyRemotePet(zone);
+    else this.engine.applyRemoteTap(zone === 'tail' ? 'tail' : 'body');
+  }
+
+  public mood(name: string): void {
+    const demos: Record<string, () => void> = {
+      happy: () => this.engine.triggerHappyDemo(),
+      pat: () => this.engine.applyRemotePet('chin'),
+      angry: () => this.engine.triggerCrossDemo(),
+      boop: () => this.engine.triggerBoopDemo(),
+      chin: () => this.engine.applyRemotePet('chin'),
+      dizzy: () => this.engine.triggerDizzyDemo(),
+      sleep: () => this.engine.triggerSleepDemo(),
+      wake: () => this.engine.triggerWakeDemo(),
+    };
+    (demos[name] || demos.happy)();
+  }
+
+  public startTreat(flavor: string): void {
+    this.engine.startTreatMode(flavor as Parameters<typeof this.engine.startTreatMode>[0]);
+  }
+
+  public stopTreat(): void {
+    this.engine.stopTreatMode();
+  }
+
+  public treatPointer(clientX: number, clientY: number, squeezing: boolean): void {
+    this.engine.setTreatPointer(clientX, clientY, squeezing);
+  }
+
+  public treatActive(): boolean {
+    return this.engine.getTreatStatus().active;
+  }
+
+  public dispose(): void {
+    this.engine.stop();
+  }
+}
+
+export function installDafeiyu(canvas: HTMLCanvasElement): DafeiyuDriver {
+  const driver = new DafeiyuDriver(canvas);
+  (window as unknown as Record<string, unknown>).__kurocatDafeiyu = driver;
+  return driver;
+}
