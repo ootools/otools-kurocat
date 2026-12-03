@@ -40,7 +40,10 @@ body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "Microsoft Ya
   background: rgba(32, 33, 42, .94);
   box-shadow: 0 6px 20px rgba(0, 0, 0, .3);
   z-index: 5;
+  max-height: 316px;
+  overflow-y: auto;
 }
+.pet-menu hr { border: 0; border-top: 1px solid rgba(255,255,255,.14); margin: 3px 6px; }
 .pet-menu[hidden] { display: none; }
 .pet-menu button {
   border: 0;

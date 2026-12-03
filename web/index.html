@@ -24,6 +24,7 @@
       </div>
       <div class="hero-actions">
         <button id="btn-toggle-pet" class="btn primary">召唤猫咪</button>
+        <button id="btn-reset-pos" class="btn ghost">重置位置</button>
         <button id="btn-close-pet" class="btn ghost">收起</button>
       </div>
     </header>
@@ -69,20 +70,120 @@
           <div class="toggle-grid">
             <label class="toggle"><input id="set-always-on-top" type="checkbox"><span>始终置顶</span></label>
             <label class="toggle"><input id="set-click-through" type="checkbox"><span>鼠标穿透（窗口不可点击）</span></label>
-            <label class="toggle"><input id="set-sound" type="checkbox"><span>摸头呼噜声</span></label>
             <label class="toggle"><input id="set-key-bubble" type="checkbox"><span>显示按键气泡</span></label>
             <label class="toggle"><input id="set-status-bubble" type="checkbox"><span>显示 AI 状态气泡</span></label>
+            <label class="toggle"><input id="set-switch-animation" type="checkbox"><span>老吴换班动画</span></label>
           </div>
+        </div>
+        <div class="card">
+          <h2>装扮与键盘</h2>
+          <div class="form-grid">
+            <label class="field">键盘配列
+              <select id="set-keyboard-layout">
+                <option value="65">65% 紧凑</option>
+                <option value="98">98 键（含小键盘）</option>
+                <option value="108">108 键全尺寸</option>
+                <option value="macbook">MacBook</option>
+              </select>
+            </label>
+            <label class="field">键盘朝向
+              <select id="set-keyboard-orientation">
+                <option value="viewer">面向观众</option>
+                <option value="cat">面向猫咪（180°）</option>
+              </select>
+            </label>
+            <label class="field">项圈铃铛
+              <select id="set-collar-color">
+                <option value="none">无</option>
+                <option value="red">红</option>
+                <option value="blue">蓝</option>
+                <option value="pink">粉</option>
+                <option value="green">绿</option>
+              </select>
+            </label>
+            <label class="field">电竞耳机
+              <select id="set-headphone">
+                <option value="off">关闭</option>
+                <option value="auto">打字时自动</option>
+                <option value="on">常戴</option>
+              </select>
+            </label>
+            <label class="field">尾巴拍键
+              <select id="set-tail-mode">
+                <option value="smart">智能第三只手</option>
+                <option value="custom">仅拍自定义键</option>
+                <option value="edge">近尾边缘区</option>
+                <option value="off">仅摆动不拍键</option>
+              </select>
+            </label>
+            <label class="field">眼神跟随
+              <select id="set-eye-gaze">
+                <option value="window">直视鼠标</option>
+                <option value="screen">自然居中</option>
+              </select>
+            </label>
+          </div>
+          <div class="toggle-grid">
+            <label class="toggle"><input id="set-name-tag" type="checkbox"><span>小鱼猫牌</span></label>
+          </div>
+          <div class="form-grid">
+            <label class="field">猫牌名字（最多 8 字）<input id="set-name-tag-text" type="text" maxlength="8" placeholder="输入猫咪名字…"></label>
+            <label class="field">猫牌质感
+              <select id="set-name-tag-material">
+                <option value="silver">拉丝钛银</option>
+                <option value="gold">香槟雾金</option>
+                <option value="rose">玫瑰金</option>
+                <option value="cobalt">宝石蓝</option>
+                <option value="obsidian">黑钛</option>
+                <option value="cream">奶油滴胶</option>
+                <option value="crimson">朱砂烤漆</option>
+              </select>
+            </label>
+          </div>
+        </div>
+        <div class="card">
+          <h2>互动与投喂</h2>
+          <div class="row" id="mood-buttons">
+            <button class="btn small" data-mood="pat">摸头</button>
+            <button class="btn small" data-mood="happy">开心</button>
+            <button class="btn small" data-mood="angry">生气</button>
+            <button class="btn small" data-mood="boop">戳鼻</button>
+            <button class="btn small" data-mood="chin">爱心</button>
+            <button class="btn small" data-mood="dizzy">晃晕</button>
+            <button class="btn small" data-mood="sleep">瞌睡</button>
+          </div>
+          <div class="row" id="feed-buttons">
+            <button class="btn small" data-feed="tuna">🐟 金枪鱼</button>
+            <button class="btn small" data-feed="chicken">🐟 鲜鸡肉</button>
+            <button class="btn small" data-feed="salmon">🐟 三文鱼</button>
+            <button class="btn small" data-feed="bonito">🐟 海盐鲣鱼</button>
+          </div>
+          <p class="hint">投喂后到宠物窗口，把猫条移到嘴边按住左键挤；右键可收起。</p>
         </div>
         <div class="card">
           <h2>输入与陪伴</h2>
           <div class="toggle-grid">
             <label class="toggle"><input id="set-capture-input" type="checkbox"><span>全局键盘/鼠标监听（只记录键码，不记录文字）</span></label>
+            <label class="toggle"><input id="set-privacy-guard" type="checkbox"><span>输密码自动捂眼（前台窗口疑似密码框时隐藏按键）</span></label>
+            <label class="toggle"><input id="set-sound" type="checkbox"><span>摸头呼噜声</span></label>
+            <label class="toggle"><input id="set-idle-purr" type="checkbox"><span>待机踩奶呼噜声</span></label>
+            <label class="toggle"><input id="set-typing-sound" type="checkbox"><span>打字键鼠音效</span></label>
+            <label class="toggle"><input id="set-muted" type="checkbox"><span>静音</span></label>
           </div>
           <div class="form-grid">
+            <label class="field">音量 <span id="val-volume" class="value"></span>
+              <input id="set-volume" type="range" min="0" max="1" step="0.05">
+            </label>
             <label class="field">闲置多久后睡觉（秒）<input id="set-idle" type="number" min="15" max="3600" step="15"></label>
+            <label class="field">帧率上限
+              <select id="set-fps-cap">
+                <option value="0">自动</option>
+                <option value="60">60 帧</option>
+                <option value="30">30 帧省电</option>
+              </select>
+            </label>
           </div>
-          <p class="hint">Windows 使用低层键盘/鼠标钩子，无需管理员权限；在密码输入框中同样只拿到键码，不保存字符。</p>
+          <p class="hint">Windows 使用低层键盘/鼠标钩子，无需管理员权限；密码框只按窗口标题/类名判断，不读取输入内容。Ctrl+Shift+P 可全局暂停/恢复监听。</p>
         </div>
       </section>
 

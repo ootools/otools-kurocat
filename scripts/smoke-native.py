@@ -83,6 +83,31 @@ def main() -> None:
     installed = data("kuro_hook_install")
     check("输入钩子安装", installed.get("installed") is True, str(installed))
 
+    capability = data("kuro_set_settings", {"patch": {
+        "keyboardLayout": "108", "keyboardOrientation": "cat", "tailMode": "off",
+        "eyeGaze": "screen", "collarColor": "pink", "headphone": "on",
+        "nameTag": True, "nameTagText": "小黑", "nameTagMaterial": "gold",
+        "privacyGuard": False, "typingSound": True, "idlePurr": True,
+        "volume": 0.4, "muted": True, "fpsCap": 30, "switchAnimation": False,
+    }})
+    check("新设置字段回读", capability.get("keyboardLayout") == "108"
+          and capability.get("collarColor") == "pink"
+          and capability.get("nameTagText") == "小黑"
+          and capability.get("volume") == 0.4
+          and capability.get("fpsCap") == 30, str(capability))
+    guard = data("kuro_hook_status")
+    check("隐私开关同步到钩子", guard.get("guard") is False and "privacy" in guard, str(guard))
+    normalized = data("kuro_set_settings", {"patch": {"keyboardLayout": "999", "volume": 9, "nameTagText": "一二三四五六七八九十"}})
+    check("新设置归一化", normalized.get("keyboardLayout") == "65"
+          and normalized.get("volume") == 1.0
+          and len(normalized.get("nameTagText", "")) == 8, str(normalized))
+    data("kuro_set_settings", {"patch": {
+        "privacyGuard": True, "typingSound": False, "idlePurr": False,
+        "muted": False, "volume": 1.0, "fpsCap": 0, "switchAnimation": True,
+        "keyboardLayout": "65", "keyboardOrientation": "viewer", "tailMode": "smart",
+        "eyeGaze": "window", "collarColor": "red", "headphone": "auto",
+    }})
+
     tools = data("__otools_mcp_tools__")["tools"]
     names = {tool["name"] for tool in tools}
     check("MCP 十项工具", len(names) >= 10 and "upsert_cat" in names, str(sorted(names)))

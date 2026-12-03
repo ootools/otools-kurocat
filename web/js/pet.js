@@ -24,6 +24,14 @@ let mouse = { x: 150, y: 180 };
 let lastPointerAt = 0;
 let ready = false;
 let hookEnsured = false;
+let privacy = false;
+let treat = { active: false, flavor: 'tuna', progress: 0, x: 0, y: 0 };
+let treatHeld = false;
+let lastAudioAt = 0;
+let lastFrameAt = 0;
+let switchUntil = 0;
+let audioCtx = null;
+const pressed = new Set();
 
 function resize() {
   const dpr = Math.min(window.devicePixelRatio || 1, 2);
@@ -38,6 +46,40 @@ resize();
 function setMood(next, duration = 1600) {
   mood = next;
   moodUntil = performance.now() + duration;
+}
+
+function sound(freq, duration, type = 'sine', level = 0.04) {
+  const settings = state.settings || {};
+  if (settings.muted || settings.volume === 0) return;
+  const now = performance.now();
+  if (now - lastAudioAt < 24) return;
+  lastAudioAt = now;
+  try {
+    const AudioCtx = window.AudioContext || window.webkitAudioContext;
+    if (!AudioCtx) return;
+    audioCtx = audioCtx || new AudioCtx();
+    const osc = audioCtx.createOscillator();
+    const gain = audioCtx.createGain();
+    const peak = level * Number(settings.volume ?? 1);
+    osc.type = type;
+    osc.frequency.value = freq;
+    gain.gain.setValueAtTime(0.0001, audioCtx.currentTime);
+    gain.gain.exponentialRampToValueAtTime(Math.max(peak, 0.0002), audioCtx.currentTime + 0.008);
+    gain.gain.exponentialRampToValueAtTime(0.0001, audioCtx.currentTime + duration);
+    osc.connect(gain).connect(audioCtx.destination);
+    osc.start();
+    osc.stop(audioCtx.currentTime + duration + 0.02);
+  } catch (_) { /* 没有音频设备时静默 */ }
+}
+
+async function togglePauseGuard() {
+  try {
+    const current = await call('kuro_hook_status');
+    await call('kuro_hook_pause', { paused: !current.paused });
+    tip.textContent = current.paused ? '已恢复监听' : '已暂停监听';
+    tip.style.opacity = '1';
+    setTimeout(() => { tip.style.opacity = '0'; }, 1800);
+  } catch (_) { /* 忽略 */ }
 }
 
 function purr() {
@@ -73,7 +115,9 @@ async function refreshState() {
       cat: next.activeCat,
       settings: next.cats?.settings || {},
       statuses: next.statuses?.statuses || [],
+      privacy: !!next.hook?.privacy,
     };
+    privacy = state.privacy;
     applyWindowSettings();
     // 输入捕获由插件自己的 native 全局钩子提供（WH_KEYBOARD_LL / WH_MOUSE_LL），
     // 不依赖宿主转发。宠物窗口打开时才安装，避免 Panel 常驻时无谓挂钩。
@@ -106,10 +150,24 @@ async function pollInput() {
     const result = await call('kuro_poll_input', { after: inputSeq, limit: 160 });
     inputSeq = result.seq || inputSeq;
     for (const event of result.events || []) {
-      if (event.kind === 'key' && event.down) {
-        lastKey = keyLabel(event.code);
-        typing = true;
-        typingUntil = performance.now() + 260;
+      if (event.kind === 'key') {
+        if (event.down) {
+          pressed.add(event.code);
+          // Ctrl + Shift + P：全局暂停 / 恢复（与上游「暂停监听并隐藏」对应）
+          if (pressed.has(17) && pressed.has(16) && event.code === 80) {
+            pressed.clear();
+            togglePauseGuard();
+            continue;
+          }
+          if (!privacy && state.settings?.typingSound) {
+            sound(880 + Math.random() * 420, 0.028, 'square', 0.018);
+          }
+          lastKey = keyLabel(event.code);
+          typing = true;
+          typingUntil = performance.now() + 260;
+        } else {
+          pressed.delete(event.code);
+        }
       } else if (event.kind === 'mouse' && event.down) {
         setMood('happy', 700);
       }
@@ -130,7 +188,16 @@ async function pollActions() {
         case 'sleep': setMood('sleep', 30000); break;
         case 'wake': setMood('idle', 10); break;
         case 'jump': setMood('happy', 900); break;
-        default: break;
+        case 'switch':
+          if (state.settings?.switchAnimation !== false) switchUntil = performance.now() + 620;
+          break;
+        case 'boop': case 'chin': case 'dizzy': setMood(action.action, 2200); break;
+        default:
+          if (action.action.startsWith('feed:')) {
+            treat = { active: true, flavor: action.action.slice(5), progress: 0, x: 0, y: 0 };
+            setMood('happy', 900);
+          }
+          break;
       }
     }
   } catch (_) { /* 忽略 */ }
@@ -138,6 +205,22 @@ async function pollActions() {
 
 function frame(t) {
   requestAnimationFrame(frame);
+  const cap = Number(state.settings?.fpsCap || 0);
+  if (cap && t - lastFrameAt < 1000 / cap - 1) return;
+  lastFrameAt = t;
+  if (treatHeld && treat.active) {
+    treat.progress = Math.min(1, treat.progress + 0.012);
+    if (treat.progress >= 1) {
+      treat.active = false;
+      treatHeld = false;
+      treat.progress = 0;
+      setMood('pat', 1800);
+      call('kuro_trigger_action', { action: 'pat' }).catch(() => {});
+    }
+  }
+  if (state.settings?.idlePurr && !privacy && !typing && t - lastAudioAt > 2600) {
+    sound(62, 0.5, 'sine', 0.03);
+  }
   if (t > typingUntil) typing = false;
   if (t > moodUntil && mood !== 'idle') mood = 'idle';
   if (t > nextBlink) {
@@ -157,6 +240,9 @@ function frame(t) {
     blink,
     mouse,
     statuses: state.statuses,
+    privacy,
+    treat,
+    switchProgress: switchUntil > t ? 1 - (switchUntil - t) / 620 : 0,
   });
 }
 requestAnimationFrame(frame);
@@ -185,6 +271,12 @@ canvas.addEventListener('pointermove', (event) => {
 canvas.addEventListener('pointerdown', (event) => {
   if (event.button === 2) return;
   const rect = canvas.getBoundingClientRect();
+  const localY = ((event.clientY - rect.top) / rect.height) * 340;
+  if (treat.active && localY < 250) {
+    treatHeld = true;
+    setMood('happy', 500);
+    return;
+  }
   lastPointerAt = performance.now();
   drag = {
     x: event.clientX,
@@ -200,6 +292,7 @@ canvas.addEventListener('pointerdown', (event) => {
 });
 
 function finishDrag() {
+  treatHeld = false;
   if (!drag) return;
   const done = drag;
   drag = null;
@@ -238,6 +331,16 @@ menu.addEventListener('click', async (event) => {
       const index = list.findIndex((cat) => cat.id === cats.activeCat?.id);
       const next = list[(index + 1) % list.length];
       if (next) await call('kuro_switch_cat', { id: next.id });
+    } else if (action.startsWith('mood:')) {
+      setMood(action.slice(5), 2200);
+    } else if (action.startsWith('feed:')) {
+      treat = { active: true, flavor: action.slice(5), progress: 0, x: 0, y: 0 };
+      tip.textContent = '移到嘴边按住左键挤猫条 · 右键收起';
+      tip.style.opacity = '1';
+    } else if (action === 'pause') {
+      await togglePauseGuard();
+    } else if (action === 'reset-pos') {
+      await call('kuro_window_reset_position', { title: PET_TITLE });
     } else if (action === 'hide') {
       await call('kuro_window_hide', { title: PET_TITLE });
     } else if (action === 'close') {

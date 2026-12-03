@@ -26,11 +26,46 @@ static INSTALLED: AtomicBool = AtomicBool::new(false);
 static STARTED: AtomicBool = AtomicBool::new(false);
 static PAUSED: AtomicBool = AtomicBool::new(false);
 static FAILED: std::sync::Mutex<Option<String>> = std::sync::Mutex::new(None);
+// 输密码防偷窥：前台窗口疑似密码框时，短暂进入「捂眼 + 隐藏按键」状态。
+// 只判断窗口标题/类名关键字，不读取输入内容。
+static PRIVACY_GUARD: AtomicBool = AtomicBool::new(true);
+static PRIVACY: AtomicBool = AtomicBool::new(false);
+static PRIVACY_UNTIL: AtomicU64 = AtomicU64::new(0);
 
 use std::sync::Mutex;
 
+pub fn set_privacy_guard(enabled: bool) {
+    PRIVACY_GUARD.store(enabled, Ordering::Relaxed);
+    if !enabled {
+        PRIVACY.store(false, Ordering::Relaxed);
+        PRIVACY_UNTIL.store(0, Ordering::Relaxed);
+    }
+}
+
+pub fn privacy_active() -> bool {
+    PRIVACY.load(Ordering::Relaxed) && crate::store::now_ms() < PRIVACY_UNTIL.load(Ordering::Relaxed)
+}
+
+fn refresh_privacy() {
+    if !PRIVACY_GUARD.load(Ordering::Relaxed) {
+        return;
+    }
+    let suspected = imp::privacy_hint();
+    PRIVACY.store(suspected, Ordering::Relaxed);
+    if suspected {
+        PRIVACY_UNTIL.store(crate::store::now_ms() + 4000, Ordering::Relaxed);
+    }
+}
+
 pub fn push(kind: &'static str, code: i32, down: bool) {
     if PAUSED.load(Ordering::Relaxed) {
+        return;
+    }
+    if down && !privacy_active() && PRIVACY_GUARD.load(Ordering::Relaxed) {
+        refresh_privacy();
+    }
+    // 疑似密码框：按键只用于判断，不进队列，宠物也不显示具体键。
+    if privacy_active() {
         return;
     }
     let seq = SEQ.fetch_add(1, Ordering::Relaxed) + 1;
@@ -95,6 +130,8 @@ pub fn status() -> Value {
     json!({
         "installed": INSTALLED.load(Ordering::SeqCst),
         "paused": PAUSED.load(Ordering::Relaxed),
+        "privacy": privacy_active(),
+        "guard": PRIVACY_GUARD.load(Ordering::Relaxed),
         "seq": SEQ.load(Ordering::Relaxed),
         "error": failed,
         "supported": cfg!(windows),
@@ -105,11 +142,31 @@ pub fn status() -> Value {
 mod imp {
     use windows_sys::Win32::Foundation::{LPARAM, LRESULT, WPARAM};
     use windows_sys::Win32::UI::WindowsAndMessaging::{
-        CallNextHookEx, DispatchMessageW, GetMessageW, KBDLLHOOKSTRUCT, MSLLHOOKSTRUCT,
-        SetWindowsHookExW, TranslateMessage, UnhookWindowsHookEx, HC_ACTION, HHOOK, MSG,
-        WH_KEYBOARD_LL, WH_MOUSE_LL, WM_KEYDOWN, WM_LBUTTONDOWN, WM_LBUTTONUP, WM_MBUTTONDOWN,
-        WM_MBUTTONUP, WM_RBUTTONDOWN, WM_RBUTTONUP, WM_SYSKEYDOWN, WM_XBUTTONDOWN, WM_XBUTTONUP,
+        CallNextHookEx, DispatchMessageW, GetClassNameW, GetForegroundWindow, GetMessageW,
+        GetWindowTextW, KBDLLHOOKSTRUCT, MSLLHOOKSTRUCT, SetWindowsHookExW, TranslateMessage,
+        UnhookWindowsHookEx, HC_ACTION, HHOOK, MSG, WH_KEYBOARD_LL, WH_MOUSE_LL, WM_KEYDOWN,
+        WM_LBUTTONDOWN, WM_LBUTTONUP, WM_MBUTTONDOWN, WM_MBUTTONUP, WM_RBUTTONDOWN, WM_RBUTTONUP,
+        WM_SYSKEYDOWN, WM_XBUTTONDOWN, WM_XBUTTONUP,
     };
+
+    /// 只按窗口标题/类名关键字猜「密码框」，不读取控件内容、不读取字符。
+    /// 覆盖系统登录框、浏览器密码页与常见「登录 / 密码」弹窗。
+    pub(crate) fn privacy_hint() -> bool {
+        unsafe {
+            let hwnd = GetForegroundWindow();
+            if hwnd == std::ptr::null_mut() {
+                return false;
+            }
+            let mut title = [0u16; 256];
+            let title_len = GetWindowTextW(hwnd, title.as_mut_ptr(), title.len() as i32) as usize;
+            let title = String::from_utf16_lossy(&title[..title_len.min(title.len())]).to_lowercase();
+            let mut class = [0u16; 128];
+            let class_len = GetClassNameW(hwnd, class.as_mut_ptr(), class.len() as i32) as usize;
+            let class = String::from_utf16_lossy(&class[..class_len.min(class.len())]).to_lowercase();
+            let keywords = ["密码", "password", "登录", "sign in", "log in", "凭据", "credential"];
+            keywords.iter().any(|word| title.contains(word)) || class.contains("password")
+        }
+    }
 
     const fn null_hook() -> HHOOK {
         std::ptr::null_mut()
@@ -179,6 +236,10 @@ mod imp {
 mod imp {
     pub fn install() -> Result<(), String> {
         Err("global input hook is only available on Windows".into())
+    }
+
+    pub(crate) fn privacy_hint() -> bool {
+        false
     }
 }
 

@@ -174,6 +174,36 @@ pub struct Settings {
     #[serde(alias = "show_status_bubble")]
     pub show_status_bubble: bool,
     pub locale: String,
+    // 上游可感知能力：键盘配列/朝向、装扮、投喂、隐私与音效。
+    #[serde(alias = "keyboard_layout")]
+    pub keyboard_layout: String,
+    #[serde(alias = "keyboard_orientation")]
+    pub keyboard_orientation: String,
+    #[serde(alias = "tail_mode")]
+    pub tail_mode: String,
+    #[serde(alias = "eye_gaze")]
+    pub eye_gaze: String,
+    #[serde(alias = "collar_color")]
+    pub collar_color: String,
+    pub headphone: String,
+    #[serde(alias = "name_tag")]
+    pub name_tag: bool,
+    #[serde(alias = "name_tag_text")]
+    pub name_tag_text: String,
+    #[serde(alias = "name_tag_material")]
+    pub name_tag_material: String,
+    #[serde(alias = "privacy_guard")]
+    pub privacy_guard: bool,
+    #[serde(alias = "typing_sound")]
+    pub typing_sound: bool,
+    #[serde(alias = "idle_purr")]
+    pub idle_purr: bool,
+    pub volume: f64,
+    pub muted: bool,
+    #[serde(alias = "fps_cap")]
+    pub fps_cap: u32,
+    #[serde(alias = "switch_animation")]
+    pub switch_animation: bool,
 }
 
 impl Default for Settings {
@@ -191,6 +221,22 @@ impl Default for Settings {
             status_port: 27422,
             show_status_bubble: true,
             locale: "zh-CN".into(),
+            keyboard_layout: "65".into(),
+            keyboard_orientation: "viewer".into(),
+            tail_mode: "smart".into(),
+            eye_gaze: "window".into(),
+            collar_color: "red".into(),
+            headphone: "auto".into(),
+            name_tag: true,
+            name_tag_text: String::new(),
+            name_tag_material: "silver".into(),
+            privacy_guard: true,
+            typing_sound: false,
+            idle_purr: false,
+            volume: 1.0,
+            muted: false,
+            fps_cap: 0,
+            switch_animation: true,
         }
     }
 }
@@ -203,6 +249,29 @@ impl Settings {
             self.status_port = 27422;
         }
         self.idle_sleep_secs = self.idle_sleep_secs.clamp(15, 3600);
+        self.volume = self.volume.clamp(0.0, 1.0);
+        if self.name_tag_text.chars().count() > 8 {
+            self.name_tag_text = self.name_tag_text.chars().take(8).collect();
+        }
+        let one_of = |value: &mut String, allowed: &[&str], fallback: &str| {
+            if !allowed.contains(&value.as_str()) {
+                *value = fallback.into();
+            }
+        };
+        one_of(&mut self.keyboard_layout, &["65", "98", "108", "macbook"], "65");
+        one_of(&mut self.keyboard_orientation, &["viewer", "cat"], "viewer");
+        one_of(&mut self.tail_mode, &["smart", "custom", "edge", "off"], "smart");
+        one_of(&mut self.eye_gaze, &["screen", "window"], "window");
+        one_of(&mut self.collar_color, &["none", "red", "blue", "pink", "green"], "red");
+        one_of(&mut self.headphone, &["off", "auto", "on"], "auto");
+        one_of(
+            &mut self.name_tag_material,
+            &["silver", "gold", "rose", "cobalt", "obsidian", "cream", "crimson"],
+            "silver",
+        );
+        if self.fps_cap != 0 && self.fps_cap != 30 && self.fps_cap != 60 {
+            self.fps_cap = 0;
+        }
     }
 }
 
@@ -377,6 +446,7 @@ fn load() -> Store {
         .unwrap_or_else(|| cats[0].id.clone());
     let mut settings: Settings = read_json(&settings_path).unwrap_or_default();
     settings.normalize();
+    crate::hook::set_privacy_guard(settings.privacy_guard);
     Store {
         cats,
         active,
@@ -524,6 +594,22 @@ pub fn update_settings(patch: Value) -> Result<Value, String> {
         "statusPort",
         "showStatusBubble",
         "locale",
+        "keyboardLayout",
+        "keyboardOrientation",
+        "tailMode",
+        "eyeGaze",
+        "collarColor",
+        "headphone",
+        "nameTag",
+        "nameTagText",
+        "nameTagMaterial",
+        "privacyGuard",
+        "typingSound",
+        "idlePurr",
+        "volume",
+        "muted",
+        "fpsCap",
+        "switchAnimation",
     ];
     let mut guard = store().lock().map_err(|e| e.to_string())?;
     let mut value = serde_json::to_value(&guard.settings).unwrap_or_default();
@@ -538,6 +624,7 @@ pub fn update_settings(patch: Value) -> Result<Value, String> {
     save_settings(&guard)?;
     // 设置是唯一真源：改完立即同步到输入钩子，前端/MCP 不用记得再调 hook_pause。
     crate::hook::set_paused(!guard.settings.capture_input);
+    crate::hook::set_privacy_guard(guard.settings.privacy_guard);
     Ok(serde_json::to_value(&guard.settings).unwrap_or_default())
 }
 
@@ -595,6 +682,18 @@ pub fn schema() -> Value {
         "accessory": "none | collar | headphone | fish",
         "scale": "number 0.5..1.8"
       },
+      "settings": {
+        "keyboardLayout": "65 | 98 | 108 | macbook",
+        "keyboardOrientation": "viewer | cat",
+        "tailMode": "smart | custom | edge | off",
+        "eyeGaze": "screen | window",
+        "collarColor": "none | red | blue | pink | green",
+        "headphone": "off | auto | on",
+        "nameTag / nameTagText / nameTagMaterial": "小鱼猫牌开关、名字（最多 8 字）、质感",
+        "privacyGuard": "输密码时自动捂眼并隐藏按键",
+        "typingSound / idlePurr / volume / muted": "打字音效、待机踩奶、音量 0..1、静音",
+        "fpsCap": "0 自动 | 30 | 60"
+      },
       "note": "upsert_cat 传完整 cat 并可选 activate；patch_cat 只传要改的字段。改动立即落盘并热更新宠物窗口。"
     })
 }
@@ -609,6 +708,18 @@ mod tests {
         assert_eq!(cats.len(), 7);
         assert!(cats.iter().all(|c| !c.id.is_empty() && c.scale == 1.0));
         assert!(cats.iter().any(|c| c.id == "builtin-dafeiyu" && c.accessory == "fish"));
+    }
+
+    #[test]
+    fn settings_normalize_handles_multibyte_name_tag() {
+        let mut settings = Settings::default();
+        settings.keyboard_layout = "999".into();
+        settings.volume = 9.0;
+        settings.name_tag_text = "一二三四五六七八九十".into();
+        settings.normalize();
+        assert_eq!(settings.keyboard_layout, "65");
+        assert_eq!(settings.volume, 1.0);
+        assert_eq!(settings.name_tag_text, "一二三四五六七八");
     }
 
     #[test]

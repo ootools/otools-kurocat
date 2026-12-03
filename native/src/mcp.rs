@@ -88,7 +88,7 @@ pub fn tools_table() -> Value {
              "删除自定义猫咪；内置皮肤会被重置为出厂配色（不可真正删除）。当前角色被删除时会自动切到第一只。",
              json!({ "id": { "type": "string" } }), &["id"], false, true),
         tool("update_settings", "修改桌宠设置",
-             "修改外观与陪伴设置。支持的字段：scale、opacity、alwaysOnTop、clickThrough、sound、captureInput、showKeyBubble、idleSleepSecs、statusEnabled、statusPort、showStatusBubble、locale。",
+             "修改外观与陪伴设置。支持 scale、opacity、alwaysOnTop、clickThrough、sound、captureInput、showKeyBubble、idleSleepSecs、statusEnabled、statusPort、showStatusBubble、locale，以及 keyboardLayout(65/98/108/macbook)、keyboardOrientation(viewer/cat)、tailMode、eyeGaze、collarColor、headphone、nameTag/nameTagText/nameTagMaterial、privacyGuard、typingSound、idlePurr、volume、muted、fpsCap、switchAnimation。",
              json!({ "patch": { "type": "object" } }), &["patch"], false, false),
     ] })
 }

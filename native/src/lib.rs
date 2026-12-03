@@ -157,6 +157,12 @@ pub fn dispatch(method: &str, payload: Value) -> Value {
                 Err(e) => err(e),
             }
         }
+        "kuro_window_reset_position" => match window::reset_position(
+            &string_arg(&payload, "title"),
+        ) {
+            Ok(value) => ok(value),
+            Err(error) => err(error),
+        },
         "kuro_window_close" => {
             let title = string_arg(&payload, "title");
             match window::close(if title.is_empty() { "KuroCat · 桌宠" } else { &title }) {

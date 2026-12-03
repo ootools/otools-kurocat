@@ -12,8 +12,9 @@ use std::sync::Mutex;
 mod platform {
     use windows_sys::Win32::Foundation::{HWND, POINT, RECT};
     use windows_sys::Win32::UI::WindowsAndMessaging::{
-        FindWindowW, GetCursorPos, GetWindowRect, PostMessageW, SetWindowPos, ShowWindow,
-        SW_HIDE, SWP_NOACTIVATE, SWP_NOSIZE, SWP_NOZORDER, WM_CLOSE,
+        FindWindowW, GetCursorPos, GetSystemMetrics, GetWindowRect, PostMessageW, SetWindowPos,
+        ShowWindow, SW_HIDE, SWP_NOACTIVATE, SWP_NOSIZE, SWP_NOZORDER, WM_CLOSE, SM_CXSCREEN,
+        SM_CYSCREEN,
     };
 
     pub fn find_window(title: &str) -> Option<usize> {
@@ -65,6 +66,10 @@ mod platform {
         // 走 WM_CLOSE 才会触发 Tauri 的 CloseRequested，宿主能顺带清掉窗口注册表。
         unsafe { PostMessageW(hwnd as HWND, WM_CLOSE, 0, 0) };
     }
+
+    pub fn screen_size() -> (i32, i32) {
+        unsafe { (GetSystemMetrics(SM_CXSCREEN), GetSystemMetrics(SM_CYSCREEN)) }
+    }
 }
 
 #[cfg(not(windows))]
@@ -81,6 +86,9 @@ mod platform {
     pub fn move_to(_hwnd: usize, _x: i32, _y: i32) {}
     pub fn hide(_hwnd: usize) {}
     pub fn close(_hwnd: usize) {}
+    pub fn screen_size() -> (i32, i32) {
+        (1920, 1080)
+    }
 }
 
 struct DragState {
@@ -149,4 +157,12 @@ pub fn close(title: &str) -> Result<Value, String> {
     let hwnd = handle(title)?;
     platform::close(hwnd);
     Ok(json!({ "closed": true }))
+}
+
+pub fn reset_position(title: &str) -> Result<Value, String> {
+    let hwnd = handle(title)?;
+    let (screen_w, screen_h) = platform::screen_size();
+    let (x, y) = (screen_w - 320, screen_h - 380);
+    platform::move_to(hwnd, x.max(0), y.max(0));
+    Ok(json!({ "x": x, "y": y }))
 }

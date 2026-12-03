@@ -27,6 +27,22 @@ const SETTING_FIELDS = [
   ['set-idle', 'idleSleepSecs', 'number'],
   ['set-status-enabled', 'statusEnabled', 'checkbox'],
   ['set-status-port', 'statusPort', 'number'],
+  ['set-switch-animation', 'switchAnimation', 'checkbox'],
+  ['set-keyboard-layout', 'keyboardLayout', 'select'],
+  ['set-keyboard-orientation', 'keyboardOrientation', 'select'],
+  ['set-collar-color', 'collarColor', 'select'],
+  ['set-headphone', 'headphone', 'select'],
+  ['set-tail-mode', 'tailMode', 'select'],
+  ['set-eye-gaze', 'eyeGaze', 'select'],
+  ['set-name-tag', 'nameTag', 'checkbox'],
+  ['set-name-tag-text', 'nameTagText', 'text'],
+  ['set-name-tag-material', 'nameTagMaterial', 'select'],
+  ['set-privacy-guard', 'privacyGuard', 'checkbox'],
+  ['set-idle-purr', 'idlePurr', 'checkbox'],
+  ['set-typing-sound', 'typingSound', 'checkbox'],
+  ['set-muted', 'muted', 'checkbox'],
+  ['set-volume', 'volume', 'number'],
+  ['set-fps-cap', 'fpsCap', 'number'],
 ];
 
 function setText(id, text) {
@@ -42,10 +58,11 @@ async function refresh() {
       const input = $(id);
       if (!input) continue;
       if (type === 'checkbox') input.checked = !!settings[key];
-      else input.value = settings[key] ?? '';
+      else input.value = settings[key] ?? (type === 'number' ? 0 : '');
     }
     setText('val-scale', Number(settings.scale || 1).toFixed(2));
     setText('val-opacity', Number(settings.opacity || 0.92).toFixed(2));
+    setText('val-volume', Number(settings.volume ?? 1).toFixed(2));
     renderCats();
     renderEndpoint();
     setText('footer', `原生后端已就绪 · 页面模式 ${pageMode()} · ${state.cats?.cats?.length || 0} 只猫咪`);
@@ -86,14 +103,18 @@ function renderEndpoint() {
   setText('endpoint-url', endpoint.url || '状态服务未启动');
 }
 
-document.querySelectorAll('.tab').forEach((tab) => {
-  tab.addEventListener('click', () => {
-    document.querySelectorAll('.tab').forEach((item) => item.classList.toggle('active', item === tab));
-    document.querySelectorAll('.view').forEach((view) => {
-      view.classList.toggle('active', view.dataset.view === tab.dataset.view);
-    });
+function activateTab(name) {
+  const tab = [...document.querySelectorAll('.tab')].find((item) => item.dataset.view === name);
+  if (!tab) return;
+  document.querySelectorAll('.tab').forEach((item) => item.classList.toggle('active', item === tab));
+  document.querySelectorAll('.view').forEach((view) => {
+    view.classList.toggle('active', view.dataset.view === name);
   });
+}
+document.querySelectorAll('.tab').forEach((tab) => {
+  tab.addEventListener('click', () => activateTab(tab.dataset.view));
 });
+activateTab(new URLSearchParams(location.search).get('tab') || 'pet');
 
 $('btn-refresh').addEventListener('click', refresh);
 
@@ -112,7 +133,9 @@ for (const [id, key, type] of SETTING_FIELDS) {
   const input = $(id);
   if (!input) continue;
   input.addEventListener('change', async () => {
-    const value = type === 'checkbox' ? input.checked : Number(input.value);
+    const value = type === 'checkbox' ? input.checked
+      : (type === 'select' || type === 'text') ? input.value
+        : Number(input.value);
     try {
       await call('kuro_set_settings', { patch: { [key]: value } });
       refresh();
@@ -121,9 +144,10 @@ for (const [id, key, type] of SETTING_FIELDS) {
       refresh();
     }
   });
-  if (type === 'number' && (id === 'set-scale' || id === 'set-opacity')) {
+  if (type === 'number' && ['set-scale', 'set-opacity', 'set-volume'].includes(id)) {
     input.addEventListener('input', () => {
-      setText(id === 'set-scale' ? 'val-scale' : 'val-opacity', Number(input.value).toFixed(2));
+      const label = id === 'set-scale' ? 'val-scale' : id === 'set-opacity' ? 'val-opacity' : 'val-volume';
+      setText(label, Number(input.value).toFixed(2));
     });
   }
 }
@@ -148,6 +172,26 @@ $('btn-close-pet').addEventListener('click', async () => {
   } catch (error) {
     setText('footer', `收起失败：${error.message}`);
   }
+});
+
+$('btn-reset-pos').addEventListener('click', async () => {
+  try {
+    await call('kuro_window_reset_position', { title: 'KuroCat · 桌宠' });
+    setText('footer', '宠物窗口已重置到右下角。');
+  } catch (error) {
+    setText('footer', `重置位置失败：${error.message}`);
+  }
+});
+
+$('mood-buttons').addEventListener('click', async (event) => {
+  const mood = event.target?.dataset?.mood;
+  if (!mood) return;
+  try { await call('kuro_trigger_action', { action: mood }); } catch (_) { /* 窗口未打开时忽略 */ }
+});
+$('feed-buttons').addEventListener('click', async (event) => {
+  const flavor = event.target?.dataset?.feed;
+  if (!flavor) return;
+  try { await call('kuro_trigger_action', { action: `feed:${flavor}` }); } catch (_) { /* 同上 */ }
 });
 
 // ── AI 定制 ──────────────────────────────────────────────────────────────
