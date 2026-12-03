@@ -7,11 +7,12 @@
  *  真实键鼠输入 → 猫立刻缩爪装无辜，老鼠也定住不动；再空闲继续。
  *
  * 实现 SceneExtension：借用引擎真实猫爪 / 视线 / 帧循环；老鼠是程序化
- * Three.js 几何（身体 + 头 + 耳朵 + 眼睛 + 鼻子 + 会摆的尾巴），桌面复用 DeskProp。
+ * Three.js 几何（身体 + 头 + 耳朵 + 眼睛 + 鼻子 + 会摆的尾巴），地面用 FloorProp
+ * （木地板 + 地毯）——捉老鼠发生在地板上，和桌面场景不同。
  */
 import * as THREE from 'three';
 import type { SceneExtension, SceneExtensionContext } from './catEngine3d';
-import { DeskProp } from './deskProp';
+import { FloorProp } from './floorProp';
 
 /** 空闲多久开始捉老鼠（秒）。 */
 const IDLE_TRIGGER_SEC = 5.5;
@@ -42,7 +43,7 @@ function smooth(u: number): number {
 }
 
 export class MouseChaseScene implements SceneExtension {
-  private readonly desk = new DeskProp();
+  private readonly floor = new FloorProp();
   private readonly group = new THREE.Group();
   private readonly mouse = new THREE.Group();
   private readonly tail: THREE.Mesh;
@@ -140,14 +141,14 @@ export class MouseChaseScene implements SceneExtension {
     this.enabled = on;
     if (!on) {
       this.group.visible = false;
-      this.desk.setVisible(false);
+      this.floor.setVisible(false);
       this.phase = 'wait';
       this.phaseTime = 0;
     } else if (!this.attached) {
       this.pendingEnable = true;
     } else {
       this.group.visible = true;
-      this.desk.setVisible(true);
+      this.floor.setVisible(true);
       this.phase = 'wait';
       this.phaseTime = 0;
       this.mouseX = HOLE_X;
@@ -174,8 +175,8 @@ export class MouseChaseScene implements SceneExtension {
       this.home.copy(ctx.home);
       this.restPawR.set(this.home.x + 0.28, 0.34, this.home.z + 0.62);
       this.restPawL.set(this.home.x - 0.28, 0.34, this.home.z + 0.62);
-      this.desk.placeAt(this.home);
-      ctx.scene.add(this.desk.group);
+      this.floor.placeAt(this.home);
+      ctx.scene.add(this.floor.group);
       ctx.scene.add(this.group);
       this.applyMouseTransform();
       if (this.pendingEnable) {
@@ -349,7 +350,7 @@ export class MouseChaseScene implements SceneExtension {
     });
     for (const mat of this.mouseMaterials) mat.dispose();
     this.shadowMat.dispose();
-    this.desk.dispose();
+    this.floor.dispose();
     this.group.clear();
   }
 }

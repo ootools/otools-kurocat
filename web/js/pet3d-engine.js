@@ -48059,6 +48059,75 @@ var YarnScene = class {
   }
 };
 
+// upstream3d/floorProp.ts
+var FloorProp = class {
+  group = new Group();
+  materials = [];
+  constructor() {
+    const plankColors = ["#b98d60", "#c29668", "#ad8256", "#c49a6d", "#b58a5d"];
+    const planks = [];
+    for (let i = 0; i < 9; i += 1) {
+      const mat = new MeshBasicMaterial({ color: plankColors[i % plankColors.length] });
+      this.materials.push(mat);
+      const plank = new Mesh(new BoxGeometry(0.52, 0.06, 3), mat);
+      plank.position.set((i - 4) * 0.52, -0.03, 1);
+      planks.push(plank);
+      if (i < 8) {
+        const seamMat = new MeshBasicMaterial({ color: "#7d5c3a" });
+        this.materials.push(seamMat);
+        const seam = new Mesh(new BoxGeometry(0.012, 0.061, 3), seamMat);
+        seam.position.set((i - 4) * 0.52 + 0.26, -0.029, 1);
+        planks.push(seam);
+      }
+    }
+    this.group.add(...planks);
+    const carpetMat = new MeshBasicMaterial({ color: "#a24d52" });
+    const borderMat = new MeshBasicMaterial({ color: "#d8b06a" });
+    const centerMat = new MeshBasicMaterial({ color: "#b95b5e" });
+    this.materials.push(carpetMat, borderMat, centerMat);
+    const border = new Mesh(new CircleGeometry(1, 48), borderMat);
+    border.rotation.x = -Math.PI / 2;
+    border.scale.set(1.72, 0.72, 1);
+    border.position.set(0.02, 6e-3, 1.18);
+    const carpet = new Mesh(new CircleGeometry(1, 48), carpetMat);
+    carpet.rotation.x = -Math.PI / 2;
+    carpet.scale.set(1.62, 0.64, 1);
+    carpet.position.set(0.02, 8e-3, 1.18);
+    const center = new Mesh(new CircleGeometry(1, 48), centerMat);
+    center.rotation.x = -Math.PI / 2;
+    center.scale.set(1.4, 0.5, 1);
+    center.position.set(0.02, 0.01, 1.18);
+    this.group.add(border, carpet, center);
+    const fringeMat = new MeshBasicMaterial({ color: "#e6cf9a" });
+    this.materials.push(fringeMat);
+    for (let i = 0; i < 9; i += 1) {
+      const x = -1.5 + i * 0.38;
+      for (const z of [0.46, 1.9]) {
+        const fringe = new Mesh(new CircleGeometry(0.028, 10), fringeMat);
+        fringe.rotation.x = -Math.PI / 2;
+        fringe.position.set(x, 0.011, z);
+        this.group.add(fringe);
+      }
+    }
+    this.group.renderOrder = 25;
+    this.group.visible = false;
+  }
+  placeAt(home) {
+    this.group.position.set(home.x, home.y, home.z);
+  }
+  setVisible(on) {
+    this.group.visible = on;
+  }
+  dispose() {
+    this.group.traverse((obj) => {
+      const mesh = obj;
+      mesh.geometry?.dispose();
+    });
+    for (const mat of this.materials) mat.dispose();
+    this.group.clear();
+  }
+};
+
 // upstream3d/mouseChaseScene.ts
 var IDLE_TRIGGER_SEC3 = 5.5;
 var CHASE_INTERVAL_SEC = 2.6;
@@ -48080,7 +48149,7 @@ function smooth3(u) {
   return x * x * (3 - 2 * x);
 }
 var MouseChaseScene = class {
-  desk = new DeskProp();
+  floor = new FloorProp();
   group = new Group();
   mouse = new Group();
   tail;
@@ -48166,14 +48235,14 @@ var MouseChaseScene = class {
     this.enabled = on;
     if (!on) {
       this.group.visible = false;
-      this.desk.setVisible(false);
+      this.floor.setVisible(false);
       this.phase = "wait";
       this.phaseTime = 0;
     } else if (!this.attached) {
       this.pendingEnable = true;
     } else {
       this.group.visible = true;
-      this.desk.setVisible(true);
+      this.floor.setVisible(true);
       this.phase = "wait";
       this.phaseTime = 0;
       this.mouseX = HOLE_X;
@@ -48200,8 +48269,8 @@ var MouseChaseScene = class {
       this.home.copy(ctx.home);
       this.restPawR.set(this.home.x + 0.28, 0.34, this.home.z + 0.62);
       this.restPawL.set(this.home.x - 0.28, 0.34, this.home.z + 0.62);
-      this.desk.placeAt(this.home);
-      ctx.scene.add(this.desk.group);
+      this.floor.placeAt(this.home);
+      ctx.scene.add(this.floor.group);
       ctx.scene.add(this.group);
       this.applyMouseTransform();
       if (this.pendingEnable) {
@@ -48373,7 +48442,7 @@ var MouseChaseScene = class {
     });
     for (const mat of this.mouseMaterials) mat.dispose();
     this.shadowMat.dispose();
-    this.desk.dispose();
+    this.floor.dispose();
     this.group.clear();
   }
 };
