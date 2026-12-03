@@ -13,8 +13,9 @@ import * as THREE from 'three';
 import type { SceneExtension, SceneExtensionContext } from './catEngine3d';
 import { CupPushScene } from './cupPushScene';
 import { YarnScene } from './yarnScene';
+import { MouseChaseScene } from './mouseChaseScene';
 
-export type SceneId = 'keyboard' | 'cupPush' | 'yarn';
+export type SceneId = 'keyboard' | 'cupPush' | 'yarn' | 'mouse';
 
 /** 空闲多久开始自动轮换（秒）。 */
 const AUTO_IDLE_SEC = 12;
@@ -33,6 +34,7 @@ function normalize(value: unknown): SceneId | null {
   if (value === 'keyboard' || value === 'default') return 'keyboard';
   if (value === 'cupPush' || value === 'cup' || value === 'cup-push') return 'cupPush';
   if (value === 'yarn' || value === 'yarnBall' || value === 'wool') return 'yarn';
+  if (value === 'mouse' || value === 'mice' || value === 'chase') return 'mouse';
   return null;
 }
 
@@ -49,6 +51,7 @@ export class SceneManager implements SceneExtension {
   constructor() {
     const cupPush = new CupPushScene();
     const yarn = new YarnScene();
+    const mouse = new MouseChaseScene();
     this.register({ id: 'keyboard', label: '键盘场景', extension: null });
     this.register({
       id: 'cupPush',
@@ -63,6 +66,13 @@ export class SceneManager implements SceneExtension {
       extension: yarn,
       setEnabled: (on) => yarn.setEnabled(on),
       isEnabled: () => yarn.isEnabled(),
+    });
+    this.register({
+      id: 'mouse',
+      label: '捉老鼠',
+      extension: mouse,
+      setEnabled: (on) => mouse.setEnabled(on),
+      isEnabled: () => mouse.isEnabled(),
     });
   }
 

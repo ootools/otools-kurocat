@@ -48059,6 +48059,325 @@ var YarnScene = class {
   }
 };
 
+// upstream3d/mouseChaseScene.ts
+var IDLE_TRIGGER_SEC3 = 5.5;
+var CHASE_INTERVAL_SEC = 2.6;
+var PEEK_SEC = 0.55;
+var SCURRY_SEC = 1.15;
+var STALK_SEC = 0.85;
+var POUNCE_SEC = 0.3;
+var CAUGHT_SEC = 1.25;
+var MISS_SEC = 0.55;
+var ESCAPE_SEC = 0.55;
+var FREEZE_SEC3 = 1.1;
+var MOUSE_R = 0.135;
+var TRACK_Z = 1.18;
+var HOLE_X = -1.38;
+var EXIT_X = 1.3;
+var STALK_X = 0.26;
+function smooth3(u) {
+  const x = Math.max(0, Math.min(1, u));
+  return x * x * (3 - 2 * x);
+}
+var MouseChaseScene = class {
+  desk = new DeskProp();
+  group = new Group();
+  mouse = new Group();
+  tail;
+  shadow;
+  shadowMat;
+  mouseMaterials = [];
+  home = new Vector3();
+  mousePos = new Vector3();
+  gazeOut = new Vector3();
+  pawL = new Vector3();
+  pawR = new Vector3();
+  restPawL = new Vector3();
+  restPawR = new Vector3();
+  attached = false;
+  pendingEnable = false;
+  enabled = false;
+  phase = "wait";
+  phaseTime = 0;
+  nextChaseAt = IDLE_TRIGGER_SEC3;
+  lastInputTick = -1;
+  /** 本场是否扑中（开场随机决定，约 55% 命中）。 */
+  willCatch = true;
+  mouseX = HOLE_X;
+  mouseY = 0;
+  mouseRoll = 0;
+  tailPhase = 0;
+  opacity = 1;
+  constructor() {
+    const furMat = new MeshBasicMaterial({ color: "#8b8f99" });
+    const bellyMat = new MeshBasicMaterial({ color: "#c6cad2" });
+    const earMat = new MeshBasicMaterial({ color: "#e79ab0" });
+    const eyeMat = new MeshBasicMaterial({ color: "#15161c" });
+    const noseMat = new MeshBasicMaterial({ color: "#e0798f" });
+    const tailMat = new MeshBasicMaterial({ color: "#d79aa8" });
+    this.mouseMaterials.push(furMat, bellyMat, earMat, eyeMat, noseMat, tailMat);
+    const body = new Mesh(new SphereGeometry(MOUSE_R, 24, 18), furMat);
+    body.scale.set(1.28, 0.86, 0.94);
+    this.mouse.add(body);
+    const belly = new Mesh(new SphereGeometry(MOUSE_R * 0.74, 20, 14), bellyMat);
+    belly.scale.set(1.1, 0.55, 0.8);
+    belly.position.set(0.02, -0.07, 0.02);
+    this.mouse.add(belly);
+    const head = new Mesh(new SphereGeometry(MOUSE_R * 0.72, 20, 16), furMat);
+    head.position.set(MOUSE_R * 1.05, MOUSE_R * 0.18, 0);
+    this.mouse.add(head);
+    for (const z of [-0.075, 0.075]) {
+      const ear = new Mesh(new CircleGeometry(MOUSE_R * 0.42, 18), earMat);
+      ear.position.set(MOUSE_R * 0.95, MOUSE_R * 0.72, z);
+      ear.rotation.y = Math.PI / 2;
+      this.mouse.add(ear);
+    }
+    for (const z of [-0.062, 0.062]) {
+      const eye = new Mesh(new SphereGeometry(MOUSE_R * 0.13, 12, 10), eyeMat);
+      eye.position.set(MOUSE_R * 1.62, MOUSE_R * 0.28, z);
+      this.mouse.add(eye);
+    }
+    const nose = new Mesh(new SphereGeometry(MOUSE_R * 0.12, 12, 10), noseMat);
+    nose.position.set(MOUSE_R * 1.74, MOUSE_R * 0.1, 0);
+    this.mouse.add(nose);
+    const tailCurve = new CatmullRomCurve3([
+      new Vector3(-MOUSE_R * 1.2, 0, 0),
+      new Vector3(-MOUSE_R * 1.9, 0.02, 0.06),
+      new Vector3(-MOUSE_R * 2.5, 0.05, -0.05),
+      new Vector3(-MOUSE_R * 3, 0.02, 0.08)
+    ]);
+    this.tail = new Mesh(new TubeGeometry(tailCurve, 16, 0.011, 6, false), tailMat);
+    this.mouse.add(this.tail);
+    this.group.add(this.mouse);
+    this.shadowMat = new MeshBasicMaterial({
+      color: "#1d2b3a",
+      transparent: true,
+      opacity: 0.26,
+      depthWrite: false
+    });
+    this.shadow = new Mesh(new CircleGeometry(MOUSE_R * 1.6, 20), this.shadowMat);
+    this.shadow.rotation.x = -Math.PI / 2;
+    this.shadow.position.y = 4e-3;
+    this.group.add(this.shadow);
+    this.group.visible = false;
+    this.group.renderOrder = 26;
+  }
+  setEnabled(on) {
+    this.enabled = on;
+    if (!on) {
+      this.group.visible = false;
+      this.desk.setVisible(false);
+      this.phase = "wait";
+      this.phaseTime = 0;
+    } else if (!this.attached) {
+      this.pendingEnable = true;
+    } else {
+      this.group.visible = true;
+      this.desk.setVisible(true);
+      this.phase = "wait";
+      this.phaseTime = 0;
+      this.mouseX = HOLE_X;
+      this.mouseY = 0;
+      this.mouseRoll = 0;
+      this.opacity = 1;
+      this.lastInputTick = -1;
+      this.nextChaseAt = IDLE_TRIGGER_SEC3;
+      this.applyMouseTransform();
+    }
+  }
+  isEnabled() {
+    return this.enabled;
+  }
+  active() {
+    return this.enabled && this.phase !== "wait";
+  }
+  hideDesk() {
+    return this.enabled;
+  }
+  step(ctx) {
+    if (!this.attached) {
+      this.attached = true;
+      this.home.copy(ctx.home);
+      this.restPawR.set(this.home.x + 0.28, 0.34, this.home.z + 0.62);
+      this.restPawL.set(this.home.x - 0.28, 0.34, this.home.z + 0.62);
+      this.desk.placeAt(this.home);
+      ctx.scene.add(this.desk.group);
+      ctx.scene.add(this.group);
+      this.applyMouseTransform();
+      if (this.pendingEnable) {
+        this.pendingEnable = false;
+        this.setEnabled(true);
+      }
+      return;
+    }
+    if (!this.enabled) return;
+    const inputHappened = this.lastInputTick >= 0 && ctx.inputTick !== this.lastInputTick;
+    this.lastInputTick = ctx.inputTick;
+    if (inputHappened) {
+      this.nextChaseAt = ctx.idleSec + IDLE_TRIGGER_SEC3;
+      if (this.phase !== "wait") {
+        this.phase = "freeze";
+        this.phaseTime = 0;
+      }
+    }
+    this.phaseTime += ctx.dt;
+    this.tailPhase += ctx.dt * 12;
+    switch (this.phase) {
+      case "wait":
+        if (ctx.idleSec >= this.nextChaseAt) {
+          this.willCatch = Math.random() < 0.55;
+          this.mouseX = HOLE_X;
+          this.mouseY = -MOUSE_R * 1.2;
+          this.mouseRoll = 0;
+          this.opacity = 1;
+          this.phase = "peek";
+          this.phaseTime = 0;
+        }
+        break;
+      case "peek": {
+        const u = Math.min(1, this.phaseTime / PEEK_SEC);
+        this.mouseX = HOLE_X + 0.16 * smooth3(u);
+        this.mouseY = -MOUSE_R * 1.2 * (1 - smooth3(u));
+        if (u >= 1) {
+          this.phase = "scurry";
+          this.phaseTime = 0;
+        }
+        break;
+      }
+      case "scurry": {
+        const u = Math.min(1, this.phaseTime / SCURRY_SEC);
+        this.mouseX = MathUtils.lerp(HOLE_X + 0.16, STALK_X, smooth3(u));
+        this.mouseY = Math.abs(Math.sin(u * Math.PI * 7)) * 0.035;
+        this.mouseRoll = Math.sin(u * Math.PI * 7) * 0.06;
+        if (u >= 1) {
+          this.phase = "stalk";
+          this.phaseTime = 0;
+        }
+        break;
+      }
+      case "stalk": {
+        this.mouseX = STALK_X + Math.sin(this.phaseTime * 9) * 0.015;
+        this.mouseY = 0;
+        this.mouseRoll = 0;
+        if (this.phaseTime >= STALK_SEC) {
+          this.phase = "pounce";
+          this.phaseTime = 0;
+        }
+        break;
+      }
+      case "pounce": {
+        const u = Math.min(1, this.phaseTime / POUNCE_SEC);
+        if (this.willCatch) {
+          this.mouseX = STALK_X;
+        } else {
+          this.mouseX = STALK_X + 0.34 * smooth3(u);
+        }
+        this.mouseY = 0;
+        if (u >= 1) {
+          this.phase = this.willCatch ? "caught" : "miss";
+          this.phaseTime = 0;
+        }
+        break;
+      }
+      case "caught": {
+        const u = Math.min(1, this.phaseTime / CAUGHT_SEC);
+        this.mouseX = STALK_X + Math.sin(this.phaseTime * 22) * 0.02;
+        this.mouseRoll = Math.PI * 0.75 * smooth3(Math.min(1, u * 2)) + Math.sin(this.phaseTime * 18) * 0.12;
+        this.mouseY = 0.02;
+        if (u >= 1) {
+          this.phase = "escape";
+          this.phaseTime = 0;
+          this.mouseRoll = 0;
+        }
+        break;
+      }
+      case "miss": {
+        const u = Math.min(1, this.phaseTime / MISS_SEC);
+        this.mouseX = MathUtils.lerp(STALK_X + 0.34, EXIT_X * 0.82, smooth3(u));
+        this.mouseY = Math.abs(Math.sin(u * Math.PI * 11)) * 0.05;
+        if (u >= 1) {
+          this.phase = "escape";
+          this.phaseTime = 0;
+        }
+        break;
+      }
+      case "escape": {
+        const u = Math.min(1, this.phaseTime / ESCAPE_SEC);
+        this.mouseX = MathUtils.lerp(this.mouseX, EXIT_X, smooth3(u));
+        this.mouseY = -MOUSE_R * 1.2 * smooth3(u);
+        this.opacity = 1 - smooth3(Math.max(0, (u - 0.6) / 0.4));
+        if (u >= 1) {
+          this.mouseX = HOLE_X;
+          this.mouseY = -MOUSE_R * 1.2;
+          this.mouseRoll = 0;
+          this.opacity = 1;
+          this.phase = "wait";
+          this.phaseTime = 0;
+          this.nextChaseAt = ctx.idleSec + CHASE_INTERVAL_SEC;
+        }
+        break;
+      }
+      case "freeze":
+        if (this.phaseTime >= FREEZE_SEC3) {
+          this.phase = "wait";
+          this.phaseTime = 0;
+          this.mouseX = HOLE_X;
+          this.mouseY = -MOUSE_R * 1.2;
+          this.mouseRoll = 0;
+          this.nextChaseAt = ctx.idleSec + IDLE_TRIGGER_SEC3;
+        }
+        break;
+    }
+    this.applyMouseTransform();
+  }
+  applyMouseTransform() {
+    this.mousePos.set(this.home.x + this.mouseX, this.mouseY + MOUSE_R, this.home.z + TRACK_Z);
+    this.mouse.position.copy(this.mousePos);
+    this.mouse.rotation.set(0, 0, this.mouseRoll);
+    this.tail.rotation.y = Math.sin(this.tailPhase) * 0.35;
+    for (const mat of this.mouseMaterials) {
+      mat.transparent = this.opacity < 1;
+      mat.opacity = this.opacity;
+    }
+    this.shadow.position.set(this.mousePos.x, 4e-3, this.mousePos.z);
+    this.shadowMat.opacity = 0.26 * this.opacity;
+  }
+  /** 蓄力与扑击时双爪伸向老鼠；平时返回 null 交给引擎默认。 */
+  pawTarget(side) {
+    if (!this.enabled) return null;
+    let weight = 0;
+    if (this.phase === "stalk") weight = smooth3(this.phaseTime / STALK_SEC) * 0.55;
+    else if (this.phase === "pounce") weight = 0.55 + 0.45 * smooth3(this.phaseTime / POUNCE_SEC);
+    else if (this.phase === "caught") weight = 1;
+    else if (this.phase === "miss") weight = 1 - smooth3(this.phaseTime / MISS_SEC);
+    if (weight <= 0) return null;
+    const target = side === "R" ? this.pawR : this.pawL;
+    const rest = side === "R" ? this.restPawR : this.restPawL;
+    const spread = side === "R" ? 0.09 : -0.09;
+    target.set(
+      MathUtils.lerp(rest.x, this.mousePos.x + spread, weight),
+      MathUtils.lerp(rest.y, this.mousePos.y + MOUSE_R * 0.5, weight),
+      MathUtils.lerp(rest.z, this.mousePos.z - 0.04, weight)
+    );
+    return target;
+  }
+  /** 全程盯着老鼠；被发现后交还给默认看鼠标。 */
+  gazeTarget() {
+    if (!this.enabled || this.phase === "wait" || this.phase === "freeze") return null;
+    return this.gazeOut.copy(this.mousePos);
+  }
+  dispose() {
+    this.group.traverse((obj) => {
+      const mesh = obj;
+      mesh.geometry?.dispose();
+    });
+    for (const mat of this.mouseMaterials) mat.dispose();
+    this.shadowMat.dispose();
+    this.desk.dispose();
+    this.group.clear();
+  }
+};
+
 // upstream3d/sceneManager.ts
 var AUTO_IDLE_SEC = 12;
 var AUTO_INTERVAL_SEC = 9;
@@ -48066,6 +48385,7 @@ function normalize2(value) {
   if (value === "keyboard" || value === "default") return "keyboard";
   if (value === "cupPush" || value === "cup" || value === "cup-push") return "cupPush";
   if (value === "yarn" || value === "yarnBall" || value === "wool") return "yarn";
+  if (value === "mouse" || value === "mice" || value === "chase") return "mouse";
   return null;
 }
 var SceneManager = class {
@@ -48080,6 +48400,7 @@ var SceneManager = class {
   constructor() {
     const cupPush = new CupPushScene();
     const yarn = new YarnScene();
+    const mouse = new MouseChaseScene();
     this.register({ id: "keyboard", label: "\u952E\u76D8\u573A\u666F", extension: null });
     this.register({
       id: "cupPush",
@@ -48094,6 +48415,13 @@ var SceneManager = class {
       extension: yarn,
       setEnabled: (on) => yarn.setEnabled(on),
       isEnabled: () => yarn.isEnabled()
+    });
+    this.register({
+      id: "mouse",
+      label: "\u6349\u8001\u9F20",
+      extension: mouse,
+      setEnabled: (on) => mouse.setEnabled(on),
+      isEnabled: () => mouse.isEnabled()
     });
   }
   register(scene) {

@@ -118,6 +118,7 @@ const SCENE_LABELS = {
   keyboard: '场景：键盘陪伴',
   cupPush: '场景：偷推杯子 · 你一动它就装无辜',
   yarn: '场景：玩毛线球 · 你一动它就装无辜',
+  mouse: '场景：捉老鼠 · 扑中还是扑空看运气',
 };
 function applyScene(name) {
   if (!driver) return;

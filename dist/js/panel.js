@@ -23,7 +23,7 @@ const AUTO_SCENE_KEY = 'kurocat.autoScene.v1';
 function loadScene() {
   try {
     const value = localStorage.getItem(SCENE_KEY);
-    return value === 'cupPush' || value === 'yarn' ? value : 'keyboard';
+    return value === 'cupPush' || value === 'yarn' || value === 'mouse' ? value : 'keyboard';
   } catch (_) { return 'keyboard'; }
 }
 function loadAutoScene() {
@@ -342,13 +342,14 @@ $('scene-buttons').addEventListener('click', async (event) => {
     return;
   }
   const scene = event.target?.dataset?.scene;
-  if (scene !== 'keyboard' && scene !== 'cupPush' && scene !== 'yarn') return;
+  if (scene !== 'keyboard' && scene !== 'cupPush' && scene !== 'yarn' && scene !== 'mouse') return;
   saveScene(scene);
   paintSceneButtons();
   const labels = {
     keyboard: '场景已切换：键盘陪伴。',
     cupPush: '场景已切换：空闲时小猫会偷偷推杯子，你一动它就装无辜。',
     yarn: '场景已切换：空闲时小猫会拨毛线球玩，你一动它就装无辜。',
+    mouse: '场景已切换：空闲时小猫会捉老鼠，扑中或扑空全看运气。',
   };
   try {
     await call('kuro_trigger_action', { action: `scene:${scene}` });
