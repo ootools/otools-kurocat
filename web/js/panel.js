@@ -1,0 +1,305 @@
+/**
+ * Panel 面板：猫咪管理、外观/输入设置、宿主 AI 定制、YoYoCode 一键接入、MCP 说明。
+ */
+import {
+  aiAvailable, applyTheme, call, closePet, copyText, listWindows, onThemeChange,
+  openPet, pageMode,
+} from './bridge.js';
+
+const $ = (id) => document.getElementById(id);
+const escapeHtml = (value) => String(value ?? '').replace(/[&<>"']/g, (char) => ({
+  '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;',
+}[char]));
+
+let state = { cats: { cats: [], active: '', settings: {} }, statuses: {}, endpoint: {} };
+let schemaText = '';
+
+const SETTING_FIELDS = [
+  ['set-scale', 'scale', 'number'],
+  ['set-opacity', 'opacity', 'number'],
+  ['set-always-on-top', 'alwaysOnTop', 'checkbox'],
+  ['set-click-through', 'clickThrough', 'checkbox'],
+  ['set-sound', 'sound', 'checkbox'],
+  ['set-key-bubble', 'showKeyBubble', 'checkbox'],
+  ['set-status-bubble', 'showStatusBubble', 'checkbox'],
+  ['set-capture-input', 'captureInput', 'checkbox'],
+  ['set-idle', 'idleSleepSecs', 'number'],
+  ['set-status-enabled', 'statusEnabled', 'checkbox'],
+  ['set-status-port', 'statusPort', 'number'],
+];
+
+function setText(id, text) {
+  const node = $(id);
+  if (node) node.textContent = text;
+}
+
+async function refresh() {
+  try {
+    state = await call('kuro_state');
+    const settings = state.cats?.settings || {};
+    for (const [id, key, type] of SETTING_FIELDS) {
+      const input = $(id);
+      if (!input) continue;
+      if (type === 'checkbox') input.checked = !!settings[key];
+      else input.value = settings[key] ?? '';
+    }
+    setText('val-scale', Number(settings.scale || 1).toFixed(2));
+    setText('val-opacity', Number(settings.opacity || 0.92).toFixed(2));
+    renderCats();
+    renderEndpoint();
+    setText('footer', `原生后端已就绪 · 页面模式 ${pageMode()} · ${state.cats?.cats?.length || 0} 只猫咪`);
+  } catch (error) {
+    setText('footer', `原生后端不可用：${error.message}`);
+  }
+}
+
+function renderCats() {
+  const cats = state.cats?.cats || [];
+  const active = state.cats?.active || '';
+  $('cat-grid').innerHTML = cats.map((cat) => {
+    const palette = cat.palette || {};
+    const eye = palette.eye || '#ffd166';
+    return `<div class="cat-card ${cat.id === active ? 'active' : ''}" data-cat="${escapeHtml(cat.id)}">
+      ${cat.builtin ? '<span class="badge">内置</span>' : ''}
+      <div class="cat-face" style="background:${escapeHtml(palette.body)}">
+        <div class="cat-eyes"><i style="background:${escapeHtml(eye)}"></i><i style="background:${escapeHtml(eye)}"></i></div>
+      </div>
+      <div class="cat-name">${escapeHtml(cat.name || cat.id)}</div>
+      <div class="cat-id">${escapeHtml(cat.id)}</div>
+    </div>`;
+  }).join('') || '<p class="muted">还没有猫咪，试试 AI 定制。</p>';
+
+  const current = cats.find((cat) => cat.id === active);
+  $('active-cat').innerHTML = current
+    ? `<div class="cat-face" style="background:${escapeHtml(current.palette?.body)}"><div class="cat-eyes"><i style="background:${escapeHtml(current.palette?.eye)}"></i><i style="background:${escapeHtml(current.palette?.eye)}"></i></div></div>
+       <div><strong>${escapeHtml(current.name)}</strong><br><code>${escapeHtml(current.id)}</code>
+       <div class="muted">花纹 ${escapeHtml(current.pattern?.kind || 'none')} · 配饰 ${escapeHtml(current.accessory || 'none')}</div></div>`
+    : '未选择角色';
+}
+
+function renderEndpoint() {
+  const endpoint = state.endpoint || {};
+  setText('endpoint-url', endpoint.url || '状态服务未启动');
+}
+
+document.querySelectorAll('.tab').forEach((tab) => {
+  tab.addEventListener('click', () => {
+    document.querySelectorAll('.tab').forEach((item) => item.classList.toggle('active', item === tab));
+    document.querySelectorAll('.view').forEach((view) => {
+      view.classList.toggle('active', view.dataset.view === tab.dataset.view);
+    });
+  });
+});
+
+$('btn-refresh').addEventListener('click', refresh);
+
+$('cat-grid').addEventListener('click', async (event) => {
+  const card = event.target.closest('[data-cat]');
+  if (!card) return;
+  try {
+    await call('kuro_switch_cat', { id: card.dataset.cat });
+    refresh();
+  } catch (error) {
+    setText('footer', `切换失败：${error.message}`);
+  }
+});
+
+for (const [id, key, type] of SETTING_FIELDS) {
+  const input = $(id);
+  if (!input) continue;
+  input.addEventListener('change', async () => {
+    const value = type === 'checkbox' ? input.checked : Number(input.value);
+    try {
+      await call('kuro_set_settings', { patch: { [key]: value } });
+      refresh();
+    } catch (error) {
+      setText('footer', `设置失败：${error.message}`);
+      refresh();
+    }
+  });
+  if (type === 'number' && (id === 'set-scale' || id === 'set-opacity')) {
+    input.addEventListener('input', () => {
+      setText(id === 'set-scale' ? 'val-scale' : 'val-opacity', Number(input.value).toFixed(2));
+    });
+  }
+}
+
+$('btn-toggle-pet').addEventListener('click', async () => {
+  try {
+    const windows = await listWindows();
+    if (windows.length) {
+      setText('footer', '宠物窗口已在运行，唤回原有实例。');
+      await openPet();
+    } else {
+      await openPet();
+    }
+  } catch (error) {
+    setText('footer', `打开宠物窗口失败：${error.message}`);
+  }
+});
+$('btn-close-pet').addEventListener('click', async () => {
+  try {
+    await closePet();
+    setText('footer', '宠物窗口已收起。');
+  } catch (error) {
+    setText('footer', `收起失败：${error.message}`);
+  }
+});
+
+// ── AI 定制 ──────────────────────────────────────────────────────────────
+async function loadModels() {
+  const select = $('ai-model');
+  if (!(await aiAvailable())) {
+    select.innerHTML = '<option value="">当前宿主不支持 AI 接口</option>';
+    return;
+  }
+  try {
+    const catalog = await window.otools.ai.models();
+    select.innerHTML = (catalog.models || []).map((model) =>
+      `<option value="${escapeHtml(model.id)}" ${model.id === catalog.selection?.model ? 'selected' : ''}>${escapeHtml(model.id)}</option>`
+    ).join('') || '<option value="">宿主未配置模型</option>';
+  } catch (error) {
+    select.innerHTML = '<option value="">模型列表不可用</option>';
+    setText('ai-status', error.message);
+  }
+}
+
+function parseJsonLoose(text) {
+  const cleaned = String(text || '').replace(/^```(?:json)?/i, '').replace(/```$/, '').trim();
+  const start = cleaned.indexOf('{');
+  const end = cleaned.lastIndexOf('}');
+  if (start < 0 || end <= start) throw new Error('模型没有返回 JSON 对象');
+  return JSON.parse(cleaned.slice(start, end + 1));
+}
+
+$('btn-ai-generate').addEventListener('click', async () => {
+  const button = $('btn-ai-generate');
+  const prompt = $('ai-prompt').value.trim();
+  if (!prompt) {
+    setText('ai-status', '先描述一下你想要的猫。');
+    return;
+  }
+  button.disabled = true;
+  setText('ai-status', '正在生成…');
+  $('ai-output').textContent = '';
+  try {
+    if (!schemaText) schemaText = JSON.stringify(await call('kuro_cat_schema'));
+    const model = $('ai-model').value;
+    const system = '你是 OTools 桌宠 KuroCat 的皮肤设计师。只输出一个 JSON 对象，不要解释、不要 Markdown。'
+      + '对象必须符合下面的字段规范；为猫起一个简短中文名，id 用小写英文短横线。'
+      + '\n规范：' + schemaText;
+    const request = {
+      messages: [
+        { role: 'system', content: [{ type: 'text', text: system }] },
+        { role: 'user', content: [{ type: 'text', text: prompt }] },
+      ],
+      temperature: 0.8,
+    };
+    if (model) request.model = model;
+    let streamed = '';
+    const result = await window.otools.ai.consume(request, {
+      onEvent(event) {
+        if (event.type === 'delta') {
+          streamed += event.text || '';
+          if (streamed.length % 120 < 12) setText('ai-status', `正在生成… ${streamed.length} 字`);
+        }
+      },
+    });
+    const raw = result.text || streamed;
+    const cat = parseJsonLoose(raw);
+    if (!cat.id || !cat.name) throw new Error('生成结果缺少 id 或 name');
+    $('ai-output').textContent = JSON.stringify(cat, null, 2);
+    await call('kuro_upsert_cat', { cat, activate: true });
+    setText('ai-status', `已生成并切换：${cat.name}`);
+    refresh();
+  } catch (error) {
+    setText('ai-status', `失败：${error.message}`);
+  } finally {
+    button.disabled = false;
+  }
+});
+
+// ── YoYoCode 一键接入 ────────────────────────────────────────────────────
+$('btn-yoyo-detect').addEventListener('click', async () => {
+  try {
+    const result = await call('kuro_yoyocode_detect');
+    const lines = [
+      result.recommended ? `推荐数据库：${result.recommended}` : '未找到 YoYoCode 数据库',
+      ...(result.found || []).map((db) => `· ${db.label} ${db.path}（${(db.bytes / 1048576).toFixed(1)} MB）`),
+      `状态端点：${result.endpoint?.url || '未启动'}${result.endpoint?.running ? '（运行中）' : '（未运行）'}`,
+    ];
+    $('yoyo-result').textContent = lines.join('\n');
+  } catch (error) {
+    $('yoyo-result').textContent = `检测失败：${error.message}`;
+  }
+});
+
+$('btn-yoyo-configure').addEventListener('click', async () => {
+  $('yoyo-result').textContent = '正在写入…';
+  try {
+    const result = await call('kuro_yoyocode_configure');
+    $('yoyo-result').textContent = [
+      `✅ ${result.notice}`,
+      `数据库：${result.database}`,
+      `Webhook：${result.url}`,
+      `现有 webhook 数：${result.totalWebhooks}`,
+      result.eventFilter,
+    ].join('\n');
+  } catch (error) {
+    $('yoyo-result').textContent = `配置失败：${error.message}`;
+  }
+});
+
+$('btn-yoyo-remove').addEventListener('click', async () => {
+  try {
+    const result = await call('kuro_yoyocode_unconfigure');
+    $('yoyo-result').textContent = `已移除 ${result.removed} 条 webhook（${result.database}）。`;
+  } catch (error) {
+    $('yoyo-result').textContent = `撤销失败：${error.message}`;
+  }
+});
+
+$('btn-copy-endpoint').addEventListener('click', async () => {
+  await copyText(state.endpoint?.url || '');
+  setText('footer', '状态服务地址已复制。');
+});
+
+$('btn-copy-hook').addEventListener('click', async () => {
+  await copyText($('hook-command').textContent);
+  setText('footer', 'hook 命令已复制。');
+});
+
+// ── MCP ──────────────────────────────────────────────────────────────────
+async function loadMcp() {
+  try {
+    const table = await call('__otools_mcp_tools__');
+    const tools = table.tools || [];
+    $('mcp-tools').innerHTML = tools.map((tool) =>
+      `<span class="tool-chip" title="${escapeHtml(tool.description)}">${escapeHtml(tool.name)}${tool.annotations?.readOnlyHint ? ' <b>RO</b>' : ''}${tool.annotations?.destructiveHint ? ' <b>危险</b>' : ''}</span>`
+    ).join('');
+    const lines = [
+      '传输：OTools 宿主 MCP 网关（Streamable HTTP，统一 token）',
+      '后端：native · 命名空间 otools_kurocat__*',
+      `工具数：${tools.length}`,
+      '用法：在 OTools 设置 → MCP 中启用本插件，并勾选要暴露的工具。',
+    ];
+    $('mcp-info').textContent = lines.join('\n');
+  } catch (error) {
+    $('mcp-info').textContent = `读取工具表失败：${error.message}`;
+  }
+}
+
+$('btn-copy-tools').addEventListener('click', async () => {
+  const text = [...document.querySelectorAll('.tool-chip')].map((node) => node.textContent.trim().split(' ')[0]).join('\n');
+  await copyText(text);
+  setText('footer', '工具名已复制。');
+});
+
+// ── 启动 ─────────────────────────────────────────────────────────────────
+applyTheme();
+onThemeChange(() => applyTheme());
+refresh();
+loadModels();
+loadMcp();
+call('kuro_endpoint').then(() => refresh()).catch(() => {});
+call('kuro_hook_command').then((result) => { $('hook-command').textContent = result.command; }).catch(() => {});

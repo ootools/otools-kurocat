@@ -1,0 +1,158 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="generator" content="OTools plugin">
+  <title>KuroCat · 黑猫桌宠</title>
+  <link rel="stylesheet" href="css/panel.css">
+</head>
+<body>
+  <div class="app">
+    <header class="hero">
+      <div class="hero-mark" aria-hidden="true">
+        <svg viewBox="0 0 64 64" width="46" height="46">
+          <path d="M13 27 12 11l13 9a24 24 0 0 1 14 0l13-9-1 16c4 5 6 11 6 16 0 12-11 19-25 19S7 55 7 43c0-5 2-11 6-16Z" fill="currentColor"/>
+          <ellipse cx="24" cy="40" rx="3.4" ry="4.6" fill="#ffd166"/>
+          <ellipse cx="40" cy="40" rx="3.4" ry="4.6" fill="#ffd166"/>
+          <path d="m29 47 3 2 3-2" fill="none" stroke="#f19ab0" stroke-width="2" stroke-linecap="round"/>
+        </svg>
+      </div>
+      <div class="hero-text">
+        <h1>KuroCat 黑猫桌宠</h1>
+        <p>透明置顶 · 键鼠陪伴 · AI 编程进度气泡 · 宿主 MCP 工具</p>
+      </div>
+      <div class="hero-actions">
+        <button id="btn-toggle-pet" class="btn primary">召唤猫咪</button>
+        <button id="btn-close-pet" class="btn ghost">收起</button>
+      </div>
+    </header>
+
+    <nav class="tabs" role="tablist">
+      <button class="tab active" data-view="pet" role="tab">猫咪</button>
+      <button class="tab" data-view="style" role="tab">外观与输入</button>
+      <button class="tab" data-view="ai" role="tab">AI 定制</button>
+      <button class="tab" data-view="companion" role="tab">编程伴侣</button>
+      <button class="tab" data-view="mcp" role="tab">MCP</button>
+    </nav>
+
+    <main>
+      <section class="view active" data-view="pet">
+        <div class="card">
+          <div class="card-head">
+            <div>
+              <h2>我的猫咪</h2>
+              <p class="sub">点击卡片切换；皮肤由原生后端保存，宠物窗口实时热更新。</p>
+            </div>
+            <button id="btn-refresh" class="btn small">刷新</button>
+          </div>
+          <div id="cat-grid" class="cat-grid"></div>
+        </div>
+        <div class="card">
+          <h2>当前角色</h2>
+          <div id="active-cat" class="active-cat">加载中…</div>
+        </div>
+      </section>
+
+      <section class="view" data-view="style">
+        <div class="card">
+          <h2>外观</h2>
+          <div class="form-grid">
+            <label class="field">缩放 <span id="val-scale" class="value"></span>
+              <input id="set-scale" type="range" min="0.5" max="1.6" step="0.05">
+            </label>
+            <label class="field">不透明度 <span id="val-opacity" class="value"></span>
+              <input id="set-opacity" type="range" min="0.3" max="1" step="0.05">
+            </label>
+          </div>
+          <div class="toggle-grid">
+            <label class="toggle"><input id="set-always-on-top" type="checkbox"><span>始终置顶</span></label>
+            <label class="toggle"><input id="set-click-through" type="checkbox"><span>鼠标穿透（窗口不可点击）</span></label>
+            <label class="toggle"><input id="set-sound" type="checkbox"><span>摸头呼噜声</span></label>
+            <label class="toggle"><input id="set-key-bubble" type="checkbox"><span>显示按键气泡</span></label>
+            <label class="toggle"><input id="set-status-bubble" type="checkbox"><span>显示 AI 状态气泡</span></label>
+          </div>
+        </div>
+        <div class="card">
+          <h2>输入与陪伴</h2>
+          <div class="toggle-grid">
+            <label class="toggle"><input id="set-capture-input" type="checkbox"><span>全局键盘/鼠标监听（只记录键码，不记录文字）</span></label>
+          </div>
+          <div class="form-grid">
+            <label class="field">闲置多久后睡觉（秒）<input id="set-idle" type="number" min="15" max="3600" step="15"></label>
+          </div>
+          <p class="hint">Windows 使用低层键盘/鼠标钩子，无需管理员权限；在密码输入框中同样只拿到键码，不保存字符。</p>
+        </div>
+      </section>
+
+      <section class="view" data-view="ai">
+        <div class="card">
+          <h2>用宿主 AI 定制猫咪</h2>
+          <p class="sub">调用 OTools 统一 AI 接口（不填 API Key、不走插件自己的密钥）。描述花色后由模型输出皮肤 JSON，直接上桌。</p>
+          <label class="field">模型 <select id="ai-model"></select></label>
+          <label class="field">想要什么样的猫？
+            <textarea id="ai-prompt" rows="4" placeholder="例如：三花猫，白色为主，左耳粉色、右眼琥珀色异瞳，戴红色项圈，背上三块橘色斑点"></textarea>
+          </label>
+          <div class="row">
+            <button id="btn-ai-generate" class="btn primary">生成并上桌</button>
+            <span id="ai-status" class="muted"></span>
+          </div>
+          <details class="raw">
+            <summary>查看生成的 JSON</summary>
+            <pre id="ai-output"></pre>
+          </details>
+        </div>
+      </section>
+
+      <section class="view" data-view="companion">
+        <div class="card accent-card">
+          <h2>YoYoCode 一键接入</h2>
+          <p class="sub">把本插件的本机状态服务登记为 YoYoCode 的全局事件 webhook。之后 Claude Code / Codex 等代理在 YoYoCode 里工作时，猫咪头顶会显示「思考 / 写代码 / 等确认 / 完工 / 出错」。</p>
+          <div class="row">
+            <button id="btn-yoyo-detect" class="btn">检测安装</button>
+            <button id="btn-yoyo-configure" class="btn primary">一键配置</button>
+            <button id="btn-yoyo-remove" class="btn ghost">撤销</button>
+          </div>
+          <pre id="yoyo-result" class="result">尚未检测。</pre>
+          <p class="hint">写入的是 YoYoCode 的 app_metadata 表中 chat_event_webhooks 一行，会保留你已有的 webhook；YoYoCode 每 30 秒自动刷新配置，无需重启。</p>
+        </div>
+        <div class="card">
+          <h2>本机状态服务</h2>
+          <div class="toggle-grid">
+            <label class="toggle"><input id="set-status-enabled" type="checkbox"><span>开启状态接收端点</span></label>
+          </div>
+          <label class="field">端口 <input id="set-status-port" type="number" min="1024" max="65535"></label>
+          <div class="copy-row">
+            <code id="endpoint-url">—</code>
+            <button id="btn-copy-endpoint" class="btn small">复制</button>
+          </div>
+          <p class="hint">端点只监听 127.0.0.1 且带随机 token。修改端口后需重载插件。</p>
+        </div>
+        <div class="card">
+          <h2>其它 AI 工具（通用 hook）</h2>
+          <p class="sub">任意能执行 curl 的 Agent / Hook 都可以推送简化状态：</p>
+          <pre id="hook-command" class="result"></pre>
+          <div class="row"><button id="btn-copy-hook" class="btn small">复制命令</button></div>
+        </div>
+      </section>
+
+      <section class="view" data-view="mcp">
+        <div class="card">
+          <h2>宿主 MCP 网关</h2>
+          <p class="sub">插件声明了 native MCP 后端，外部 AI 通过 OTools 的统一端点调用工具，不需要单独启动 MCP Server。</p>
+          <pre id="mcp-info" class="result"></pre>
+          <div class="row"><button id="btn-copy-tools" class="btn small">复制工具名</button></div>
+          <p class="hint">宿主默认关闭每个插件的 AI 授权，并且工具白名单需要你在 OTools 设置里勾选。plugin.json 的 expose 只是初始勾选建议。</p>
+        </div>
+        <div class="card">
+          <h2>工具一览</h2>
+          <div id="mcp-tools" class="tool-list"></div>
+        </div>
+      </section>
+    </main>
+
+    <footer id="footer" class="footer">原生后端加载中…</footer>
+  </div>
+  <script type="module" src="js/panel.js"></script>
+</body>
+</html>

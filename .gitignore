@@ -1,0 +1,8 @@
+dist-pack/
+target/
+lib/*.dll
+lib/*.so
+lib/*.dylib
+_shots/
+node_modules/
+.DS_Store

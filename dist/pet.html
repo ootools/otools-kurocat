@@ -1,0 +1,20 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>KuroCat</title>
+  <link rel="stylesheet" href="css/pet.css">
+</head>
+<body>
+  <canvas id="cat" width="300" height="340" aria-label="桌面猫咪"></canvas>
+  <div id="tip" class="tip">正在连接原生后端…</div>
+  <div id="pet-menu" class="pet-menu" hidden>
+    <button data-action="next">换一只猫</button>
+    <button data-action="panel">打开设置面板</button>
+    <button data-action="hide">隐藏窗口</button>
+    <button data-action="close">关闭窗口</button>
+  </div>
+  <script type="module" src="js/pet.js"></script>
+</body>
+</html>

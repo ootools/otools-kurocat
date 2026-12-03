@@ -1,0 +1,40 @@
+# KuroCat · OTools 桌宠插件
+
+把 [KuroCat](https://github.com/qianyiai/KuroCat) 的桌面陪伴 + AI 编程伴侣体验移植成
+**独立的 OTools 插件**（与宿主平级的仓库，不放进 `otools/plugins/`）。
+
+形态：`openMode: "panel"` 的 Panel 管理页 + 宿主托管的透明自定义窗口（`windowType: "overlay"`），
+原生 cdylib 提供全局输入钩子、本机状态服务、MCP 工具和 YoYoCode 一键接入。
+
+## 能做什么
+
+- **桌宠**：透明置顶 2D 猫，跟随键鼠打字、眨眼、摆尾、摸头呼噜（24.5Hz）、闲置睡觉。
+- **皮肤**：内置小黑 / 橘座 / 奶牛；支持调色板、花纹（含最多 16 处归一化斑点）、脸型耳型、配饰。
+- **AI 定制**：调用 **OTools 宿主统一 AI 接口** `window.otools.ai`，用自然语言生成皮肤 JSON 并直接上桌；插件不持有任何 API Key。
+- **AI 编程伴侣**：接收 AI Agent 进度，以气泡显示 `思考 / 写代码 / 等确认 / 完工 / 出错`，最多 4 路。
+- **YoYoCode 一键接入**：把本机状态服务写进 YoYoCode 的全局事件 webhook 配置，保留用户已有 webhook；30 秒内自动生效。
+- **MCP**：按宿主 MCP 网关规范暴露 10 个工具，不自己起 MCP Server、不暴露端口给公网。
+
+## 快速开始
+
+```bash
+node scripts/build-web.mjs       # web/ → dist/
+bash scripts/build-native.sh     # 编译 lib/Windows.dll（需要 MSVC 环境）
+node scripts/pack-plugin.mjs     # 生成 dist-pack/otools-kurocat-0.1.0.oplg
+node scripts/verify-plugin.mjs dist-pack
+python scripts/smoke-native.py   # ctypes 端到端冒烟（不需要宿主）
+```
+
+本机开发：`plugin.json` 的 `devUrl` 是 `http://127.0.0.1:6593`，可用
+`node scripts/serve-dist.mjs 6593` 做纯前端预览（原生能力不可用）。
+
+在 OTools 里打开插件后，Panel 顶部点「召唤猫咪」即可创建宠物窗口；右键宠物窗口可换猫 / 打开设置 / 隐藏 / 关闭。
+
+## 数据与隐私
+
+- 皮肤/设置：`dirs::data_dir()/otools-kurocat/{cats.json,settings.json}`
+- 状态服务：`http://127.0.0.1:27422/status?token=<random>`，端点信息写在同目录 `endpoint.json`
+- 输入钩子只记录虚拟键码与按下/抬起，**不记录字符、不落盘、不联网**；可一键暂停
+- YoYoCode 配置只改写 `app_metadata` 表的 `chat_event_webhooks` 一行，不读取会话内容
+
+详细设计与取舍见 [docs/SPEC.md](docs/SPEC.md)。

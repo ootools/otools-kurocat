@@ -1,0 +1,134 @@
+"""Native DLL 端到端冒烟（ctypes 直接调 FFI，不依赖 OTools 宿主）。
+
+覆盖：dispatch 路由、猫咪开关、MCP 工具表/调用、状态 HTTP 服务、
+YoYoCode webhook 一键配置（用临时 sqlite 副本，绝不碰真实 YoYoCode 数据库）。
+
+用法：python scripts/smoke-native.py
+"""
+from __future__ import annotations
+
+import ctypes
+import json
+import os
+import pathlib
+import sqlite3
+import sys
+import tempfile
+import urllib.request
+
+ROOT = pathlib.Path(__file__).resolve().parent.parent
+DLL = ROOT / "lib" / "Windows.dll"
+
+if not DLL.exists():
+    sys.exit("缺少 lib/Windows.dll，先执行 bash scripts/build-native.sh")
+
+dll = ctypes.CDLL(str(DLL))
+dll.otools_plugin_invoke.argtypes = [ctypes.c_char_p, ctypes.c_size_t, ctypes.POINTER(ctypes.c_size_t)]
+dll.otools_plugin_invoke.restype = ctypes.c_void_p
+dll.otools_plugin_free.argtypes = [ctypes.c_void_p, ctypes.c_size_t]
+dll.otools_plugin_free.restype = None
+
+passed = 0
+
+
+def check(name: str, condition: bool, detail: str = "") -> None:
+    global passed
+    if not condition:
+        raise AssertionError(f"FAIL {name}: {detail}")
+    passed += 1
+    print(f"ok  {name}")
+
+
+def invoke(method: str, payload: dict | None = None) -> dict:
+    data = json.dumps({"method": method, "payload": payload or {}}, ensure_ascii=False).encode("utf-8")
+    out_len = ctypes.c_size_t(0)
+    ptr = dll.otools_plugin_invoke(data, len(data), ctypes.byref(out_len))
+    if not ptr:
+        raise RuntimeError(f"{method}: null response")
+    try:
+        raw = ctypes.string_at(ptr, out_len.value)
+    finally:
+        dll.otools_plugin_free(ptr, out_len.value)
+    return json.loads(raw.decode("utf-8"))
+
+
+def data(method: str, payload: dict | None = None):
+    result = invoke(method, payload)
+    check(f"{method} 信封", result.get("ok") is True, str(result))
+    return result["data"]
+
+
+def main() -> None:
+    check("ping", data("kuro_ping")["pong"] is True)
+
+    state = data("kuro_state")
+    check("内置猫咪", len(state["cats"]["cats"]) >= 3, str(state["cats"])[:200])
+    original_active = state["cats"]["active"]
+
+    schema = data("kuro_cat_schema")
+    check("皮肤规范", "palette" in json.dumps(schema, ensure_ascii=False))
+
+    switched = data("kuro_switch_cat", {"id": "builtin-orange"})
+    check("切换猫咪", switched["active"] == "builtin-orange")
+
+    tools = data("__otools_mcp_tools__")["tools"]
+    names = {tool["name"] for tool in tools}
+    check("MCP 十项工具", len(names) >= 10 and "upsert_cat" in names, str(sorted(names)))
+    mcp_result = data("__otools_mcp_call__", {"name": "get_cat_schema", "arguments": {}})
+    check("MCP 调用", mcp_result["isError"] is False)
+
+    endpoint = data("kuro_endpoint")
+    check("状态服务启动", endpoint.get("running") is True, str(endpoint))
+    url = endpoint["url"]
+    token = endpoint["token"]
+    body = json.dumps({
+        "source": "codeg", "event": "permission_request", "agent_name": "Claude Code",
+        "conversation_id": 4242, "body": "需要授权写入文件",
+    }).encode("utf-8")
+    request = urllib.request.Request(url, data=body, headers={"Content-Type": "application/json"})
+    with urllib.request.urlopen(request, timeout=5) as response:
+        check("webhook HTTP 200", response.status == 200)
+    statuses = data("kuro_state")["statuses"]["statuses"]
+    check("状态映射", any(item["state"] == "waiting" and item["agent"] == "Claude Code" for item in statuses), str(statuses))
+    del token  # token 仅在 URL 中使用
+
+    detected = data("kuro_yoyocode_detect")
+    check("YoYoCode 安装检测字段", "found" in detected and "recommended" in detected)
+
+    with tempfile.TemporaryDirectory() as tmp:
+        db = pathlib.Path(tmp) / "codeg.db"
+        conn = sqlite3.connect(db)
+        conn.execute(
+            "CREATE TABLE app_metadata (id INTEGER PRIMARY KEY AUTOINCREMENT, key TEXT UNIQUE NOT NULL, "
+            "value TEXT NOT NULL, created_at TEXT NOT NULL, updated_at TEXT NOT NULL, deleted_at TEXT)"
+        )
+        conn.execute(
+            "INSERT INTO app_metadata (key,value,created_at,updated_at) VALUES (?,?,?,?)",
+            ("chat_event_webhooks", json.dumps([{"url": "https://example.com/hook", "enabled": True}]), "", ""),
+        )
+        conn.commit()
+        conn.close()
+
+        configured = data("kuro_yoyocode_configure", {"path": str(db)})
+        check("YoYoCode 一键配置", configured["ok"] is True, str(configured))
+        conn = sqlite3.connect(db)
+        stored = json.loads(conn.execute(
+            "SELECT value FROM app_metadata WHERE key='chat_event_webhooks'"
+        ).fetchone()[0])
+        conn.close()
+        check("保留既有 webhook", any(item["url"] == "https://example.com/hook" for item in stored), str(stored))
+        check("写入状态端点", any("/status" in item["url"] for item in stored), str(stored))
+
+        configured_again = data("kuro_yoyocode_configure", {"path": str(db)})
+        check("重复配置幂等", configured_again["totalWebhooks"] == 2, str(configured_again))
+
+        removed = data("kuro_yoyocode_unconfigure", {"path": str(db)})
+        check("撤销配置", removed["removed"] == 1, str(removed))
+
+    data("kuro_clear_status_all")
+    data("kuro_switch_cat", {"id": original_active})
+    print(f"\n{passed} 项冒烟通过。")
+
+
+if __name__ == "__main__":
+    main()

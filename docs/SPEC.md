@@ -1,0 +1,127 @@
+# KuroCat OTools 插件规格与移植取舍
+
+## 1. 目标与边界
+
+上游 KuroCat 5.1.8 是 Rust + Tauri 的独立桌面应用（约 46k 行 Rust + 40k 行 TS），
+包含 3D 手办渲染、全配列键盘、密码框防偷窥、Raw Input 游戏适配、OBS 透明源、
+刷机级系统钩子、9 语言与多平台安装包。本插件是**功能切片**，不是逐行移植：
+
+| 能力 | 本插件 | 说明 |
+| --- | --- | --- |
+| 2D 桌宠 / 打字动画 / 摸头呼噜 | ✅ | Canvas 2D 紧凑重绘，保留皮肤字段契约 |
+| 3D 手办模式 | ❌ | 体量过大，且不适配宿主 webview 的窗口生命周期 |
+| 键盘配列 / 手柄 / 触控板 | ⚠️ | 只做按键高亮气泡，不做全配列模型 |
+| 密码框捂眼 | ❌ | 钩子只拿键码，不做 UI Automation 判断；提供「暂停捕获」开关 |
+| OBS 透明源 | ❌ | 宿主自定义窗口本身就是透明层，OBS 可直接窗口捕获 |
+| 游戏防掉帧 / Raw Input | ❌ | 钩子回调只入队，开销可控但未做游戏检测 |
+| AI 定制皮肤 | ✅ 改造 | 改为宿主 `window.otools.ai`，不复用上游的客户端配置 |
+| Agent 进度（原 hooks） | ✅ 改造 | 统一到本机状态服务，YoYoCode 走其原生 webhook |
+| 内置 MCP Server | ✅ 改造 | 改为宿主 MCP 网关的 native backend，不单独监听 27420 |
+| 多语言 / OBS 页 / 托盘菜单 | ❌ | 面板为中文；窗口右键菜单替代托盘 |
+
+## 2. 宿主契约对接
+
+### 2.1 Panel + 自定义窗口
+
+- `plugin.json`：`openMode: "panel"`（管理页嵌宿主 Panel），`customWindow` 给出默认尺寸/透明/置顶参数。
+- Panel 通过 `invoke('open_custom_plugin_window', { windowId:'pet', url:'pet.html', options })` 创建额外窗口；
+  `windowType: "overlay"` 在 macOS 用 NSPanel 悬浮层，Windows 退化为置顶 + 跨工作区。
+- 宠物窗口通过 `plugin:window|start_dragging` / `set_ignore_cursor_events` / `set_always_on_top` 控制窗口。
+- 窗口内 `window.otools` 与 Panel 同源共享存储，二者都通过 native dispatch 读写同一份 cats/settings。
+
+### 2.2 MCP（native backend）
+
+`plugin.json`：
+
+```json
+"mcp": { "enabled": true, "backend": "native", "namespace": "kurocat", "expose": [...] }
+```
+
+插件导出 `__otools_mcp_tools__` 和 `__otools_mcp_call__`，工具表以 `native/src/mcp.rs` 为真源：
+
+| 工具 | 只读 | 说明 |
+| --- | --- | --- |
+| `list_cats` | ✅ | 列出皮肤与当前角色 |
+| `get_cat_schema` | ✅ | 调色板 / 16 斑点坐标 / 脸型耳型规范 |
+| `get_settings` | ✅ | 外观与陪伴设置 |
+| `set_agent_status` | | 注入一条进度气泡 |
+| `trigger_action` | | happy / jump / angry / sleep / wake / purr / pat |
+| `upsert_cat` | 危险 | 创建或整体覆盖皮肤，可立即激活 |
+| `patch_cat` | | 局部修改（含内置皮肤） |
+| `switch_cat` | | 切换角色 |
+| `delete_cat` | 危险 | 删除自定义皮肤；内置皮肤重置 |
+| `update_settings` | | 修改设置白名单字段 |
+
+宿主侧两道闸门（插件授权 + 工具白名单）不受 manifest `expose` 影响；`expose` 只做初始勾选建议。
+destructive 工具不会被预勾选，需用户在宿主设置里显式授权。
+
+### 2.3 AI
+
+面板直接用 `window.otools.ai.models()` 与 `window.otools.ai.consume()`：
+模型选择/推理强度沿用插件偏好，插件不接触网关地址、密钥与 provider。
+系统提示词由 `kuro_cat_schema` 动态生成，避免提示词和工具 schema 漂移。
+
+## 3. AI 编程伴侣 ↔ YoYoCode
+
+YoYoCode（codeg）自带**全局事件 webhook**：ACP 事件经过全局过滤后，
+`chat_channel::webhook` 会把结构化 JSON fire-and-forget POST 到所有已登记 URL。
+配置存在 `%APPDATA%\app.codeg\codeg.db` 的 `app_metadata` 表，key 为 `chat_event_webhooks`，
+事件订阅器每 30 秒从数据库刷新配置——因此外部插件写这一行即可生效，无需重启 YoYoCode。
+
+**一键配置做了什么**
+
+1. 确保本机状态服务已启动（`127.0.0.1:27422`，随机 token）。
+2. 探测候选数据目录：`CODEG_DATA_DIR`、`%APPDATA%\app.codeg`、`%APPDATA%\codeg`，
+   在 `codeg.db` / `codeg-dev.db` 中按修改时间选最新的一个。
+3. 读取并解析已有 `chat_event_webhooks`（**保留用户原有条目**），移除本插件旧 URL 后追加
+   `{"url":"http://127.0.0.1:27422/status?token=…","enabled":true}`，写回同一行。
+4. 撤销时只删本插件 URL。重复配置幂等。
+
+**事件 → 气泡映射**
+
+| YoYoCode event | 气泡 |
+| --- | --- |
+| `turn_complete` | ✅ 完工 |
+| `error` | ❌ 出错 |
+| `permission_request` | ⏳ 等确认 |
+| `question_request` | ⏳ 等回答 |
+| `user_prompt_sent` | 🧠 思考中 |
+| 其它 / 缺省 | 💻 写代码 |
+
+YoYoCode 默认推送除 `user_prompt_sent` 外的事件；若用户自定义过 `chat_event_filter`，
+面板会提示在 YoYoCode 设置 → 事件中勾选需要的事件。
+
+**通用 hook**：任意 Agent 都可以 POST 到同一个端点：
+
+```bash
+curl -sS -X POST 'http://127.0.0.1:27422/status?token=<token>' \
+  -H 'Content-Type: application/json' \
+  -d '{"agent":"Codex","state":"thinking","text":"正在读代码"}'
+```
+
+`state` 取 `thinking / working / waiting / done / error`；同一 agent 后到的覆盖旧状态，
+状态 120 秒过期，最多同时展示 4 路。
+
+## 4. 原生后端结构
+
+| 模块 | 职责 |
+| --- | --- |
+| `hook.rs` | Windows `WH_KEYBOARD_LL` / `WH_MOUSE_LL`，独立线程消息循环；只入队键码，队列上限 512 |
+| `store.rs` | 猫咪/设置 JSON 持久化、动作队列、皮肤 schema |
+| `status.rs` | tiny_http loopback 服务、token 校验、状态归一化与过期 |
+| `mcp.rs` | 10 个网关工具与工具表 |
+| `yoyocode.rs` | SQLite（rusqlite bundled）探测与 webhook 配置 |
+| `lib.rs` | `dispatch(method, payload)` + `otools_plugin_invoke` / `otools_plugin_free` FFI（panic 不跨 DLL） |
+
+## 5. 验证
+
+- `cargo test --manifest-path native/Cargo.toml --lib`：12 项纯逻辑单测
+- `python scripts/smoke-native.py`：29 项 ctypes 端到端冒烟（含真实 HTTP POST、临时 SQLite 副本）
+- `node scripts/build-web.mjs && node scripts/pack-plugin.mjs && node scripts/verify-plugin.mjs dist-pack`：前端构建、打包与包校验
+
+## 6. 已知限制
+
+- 目前只提供 `lib/Windows.dll`；macOS / Linux 需补对应 cdylib（钩子模块已有非 Windows 降级）。
+- 状态服务进程随宿主退出；修改端口需重载插件。
+- 鼠标穿透开启后宠物窗口不可点击，需回 Panel 关闭穿透才能操作右键菜单。
+- 面板目前为中文，未做宿主八语言 i18n。
