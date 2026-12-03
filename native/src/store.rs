@@ -536,6 +536,8 @@ pub fn update_settings(patch: Value) -> Result<Value, String> {
     guard.settings = serde_json::from_value(value).map_err(|e| e.to_string())?;
     guard.settings.normalize();
     save_settings(&guard)?;
+    // 设置是唯一真源：改完立即同步到输入钩子，前端/MCP 不用记得再调 hook_pause。
+    crate::hook::set_paused(!guard.settings.capture_input);
     Ok(serde_json::to_value(&guard.settings).unwrap_or_default())
 }
 

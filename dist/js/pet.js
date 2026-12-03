@@ -23,6 +23,7 @@ let nextBlink = performance.now() + 1800;
 let mouse = { x: 150, y: 180 };
 let lastPointerAt = 0;
 let ready = false;
+let hookEnsured = false;
 
 function resize() {
   const dpr = Math.min(window.devicePixelRatio || 1, 2);
@@ -74,6 +75,14 @@ async function refreshState() {
       statuses: next.statuses?.statuses || [],
     };
     applyWindowSettings();
+    // 输入捕获由插件自己的 native 全局钩子提供（WH_KEYBOARD_LL / WH_MOUSE_LL），
+    // 不依赖宿主转发。宠物窗口打开时才安装，避免 Panel 常驻时无谓挂钩。
+    if (!hookEnsured) {
+      hookEnsured = true;
+      call('kuro_hook_install')
+        .then(() => call('kuro_hook_pause', { paused: state.settings?.captureInput === false }))
+        .catch(() => { hookEnsured = false; });
+    }
     if (!ready) {
       ready = true;
       tip.textContent = '拖动身体移动 · 点脑袋摸摸 · 右键菜单';

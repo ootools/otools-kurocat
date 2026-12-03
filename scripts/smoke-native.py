@@ -74,8 +74,14 @@ def main() -> None:
 
     settings = data("kuro_set_settings", {"patch": {"captureInput": False, "statusPort": 28001}})
     check("设置使用 camelCase", settings.get("captureInput") is False and settings.get("statusPort") == 28001, str(settings))
+    paused = data("kuro_hook_status")
+    check("输入钩子随设置暂停", paused.get("paused") is True, str(paused))
     # 宿主可能已经占用默认 27422，冒烟测试改用独立端口，结束后恢复。
     data("kuro_set_settings", {"patch": {"captureInput": True, "statusPort": 27432}})
+    resumed = data("kuro_hook_status")
+    check("输入钩子随设置恢复", resumed.get("paused") is False, str(resumed))
+    installed = data("kuro_hook_install")
+    check("输入钩子安装", installed.get("installed") is True, str(installed))
 
     tools = data("__otools_mcp_tools__")["tools"]
     names = {tool["name"] for tool in tools}
