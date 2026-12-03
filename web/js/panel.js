@@ -5,7 +5,7 @@ import {
   aiAvailable, applyTheme, call, closePet, copyText, listWindows, onThemeChange,
   openPet, pageMode,
 } from './bridge.js';
-import { drawCatAvatar } from './cat-render.js';
+import { drawCatAvatar, preloadDafeiyu } from './cat-render.js';
 
 const $ = (id) => document.getElementById(id);
 const escapeHtml = (value) => String(value ?? '').replace(/[&<>"']/g, (char) => ({
@@ -333,6 +333,10 @@ $('btn-copy-tools').addEventListener('click', async () => {
 applyTheme();
 onThemeChange(() => applyTheme());
 refresh();
+// 大肥鱼精灵异步解码，加载完重画一次卡片头像。
+preloadDafeiyu().then(() => {
+  if (state.cats?.cats?.length) renderCats();
+});
 loadModels();
 loadMcp();
 call('kuro_endpoint').then(() => refresh()).catch(() => {});

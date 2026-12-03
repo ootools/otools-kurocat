@@ -1,0 +1,2 @@
+# 上游 KuroCat 的 webp 精灵帧按原字节提交，禁止换行转换 / diff 改写
+web/assets/dafeiyu/*.webp -text -diff

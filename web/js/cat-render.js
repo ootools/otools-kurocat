@@ -7,6 +7,64 @@
 
 const TAU = Math.PI * 2;
 
+// 大肥鱼用上游 KuroCat 的真实 webp 精灵帧（assets/dafeiyu/*.webp），
+// 其余 6 款猫是 Canvas 代码绘制。这里只做懒加载和按情绪选帧，不改原字节。
+const DAFEIYU_FRAMES = ['notail_idle', 'notail_blink', 'notail_shy', 'notail_happy2'];
+const dafeiyuSprites = new Map();
+let dafeiyuRequested = false;
+
+function ensureDafeiyuSprites() {
+  if (dafeiyuRequested) return;
+  dafeiyuRequested = true;
+  for (const name of DAFEIYU_FRAMES) {
+    const img = new Image();
+    img.decoding = 'async';
+    img.src = new URL(`../assets/dafeiyu/${name}.webp`, import.meta.url).href;
+    dafeiyuSprites.set(name, img);
+  }
+}
+
+/** 等大肥鱼精灵解码完成；Panel 头像是一次性绘制，加载完要重画一次。 */
+export function preloadDafeiyu() {
+  ensureDafeiyuSprites();
+  return Promise.all(
+    [...dafeiyuSprites.values()].map((img) => img.complete
+      ? Promise.resolve()
+      : new Promise((resolve) => {
+        img.addEventListener('load', resolve, { once: true });
+        img.addEventListener('error', resolve, { once: true });
+      }))
+  );
+}
+
+function dafeiyuFrame(mood, blink) {
+  if (mood === 'pat' || mood === 'happy') return 'notail_happy2';
+  if (mood === 'angry') return 'notail_shy';
+  if (blink > 0.82) return 'notail_blink';
+  return 'notail_idle';
+}
+
+function drawDafeiyu(ctx, t, typing, mood, blink, scale) {
+  ensureDafeiyuSprites();
+  const frame = dafeiyuSprites.get(dafeiyuFrame(mood, blink));
+  if (!frame || !frame.complete || !frame.naturalWidth) {
+    // 素材还没解码出来时退回旧画法，避免闪空白。
+    return false;
+  }
+  const breathe = Math.sin(t / 720) * 2.5;
+  const sway = Math.sin(t / 430) * (typing ? 3 : 1.5);
+  ctx.save();
+  ctx.translate(150, 185);
+  ctx.scale(scale, scale);
+  ctx.translate(-150 + sway, -185 + breathe);
+  // 上游精灵是 224x278；画布 300x340，底部对齐到键盘区上方。
+  const w = 224;
+  const h = 278;
+  ctx.drawImage(frame, 150 - w / 2, 330 - h, w, h);
+  ctx.restore();
+  return true;
+}
+
 function withAlpha(hex, alpha) {
   const value = String(hex || '').trim();
   if (/^#[0-9a-f]{6}$/i.test(value)) {
@@ -284,6 +342,13 @@ export function drawCat(ctx, view) {
   ctx.scale(scale, scale);
   ctx.translate(-150, -185);
 
+  // 大肥鱼使用上游真实精灵帧；素材未就绪时回退到 Canvas 画法。
+  if (cat.id === 'builtin-dafeiyu'
+      && drawDafeiyu(ctx, t, opts.typing, opts.mood, opts.blink, scale)) {
+    if (view.settings?.showStatusBubble !== false) drawStatuses(ctx, view.statuses, t);
+    return;
+  }
+
   const breathe = Math.sin(t / 720) * 1.8;
   drawTail(ctx, palette, t, opts.typing);
   // 身体
@@ -326,6 +391,21 @@ export function drawCat(ctx, view) {
  */
 export function drawCatAvatar(ctx, cat, size = 96) {
   if (!cat || !ctx) return;
+  // 大肥鱼用真实精灵直接裁头部（精灵 224x278，脸在 y≈55..150），
+  // 不从合成画布裁，否则只会截到女仆帽。
+  if (cat.id === 'builtin-dafeiyu') {
+    const sprite = dafeiyuSprites.get('notail_idle');
+    if (sprite && sprite.complete && sprite.naturalWidth) {
+      ctx.clearRect(0, 0, size, size);
+      ctx.save();
+      ctx.beginPath();
+      ctx.arc(size / 2, size / 2, size / 2 - 0.5, 0, TAU);
+      ctx.clip();
+      ctx.drawImage(sprite, 48, 2, 128, 128, 0, 0, size, size);
+      ctx.restore();
+      return;
+    }
+  }
   const off = document.createElement('canvas');
   off.width = 300;
   off.height = 340;
@@ -341,7 +421,6 @@ export function drawCatAvatar(ctx, cat, size = 96) {
   ctx.beginPath();
   ctx.arc(size / 2, size / 2, size / 2 - 0.5, 0, TAU);
   ctx.clip();
-  // 头部约 x=87..213 / y=110..230，留一点余量给耳朵和斑点。
   ctx.drawImage(off, 78, 100, 144, 144, 0, 0, size, size);
   ctx.restore();
 }
