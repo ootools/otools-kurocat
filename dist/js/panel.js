@@ -3,7 +3,8 @@
  */
 import {
   aiAvailable, applyTheme, arrangePetWindows, call, closePet, closePetWindow, copyText,
-  listWindows, onThemeChange, openPet, pageMode, resetPetPositions, setPlatformOs, toError,
+  listWindows, onThemeChange, openPet, pageMode, petWindowId, resetPetPositions, setPlatformOs,
+  toError,
 } from './bridge.js';
 import { drawCatAvatar, preloadDafeiyu } from './cat-render.js';
 
@@ -96,15 +97,31 @@ function setText(id, text) {
   if (node) node.textContent = text;
 }
 
+/**
+ * 用宿主的窗口列表校正本地上屏名单。
+ * 右键菜单「关闭当前猫」只销毁窗口，面板的 localStorage 不会跟着变；
+ * 不校正的话面板还显示「下屏」、「召唤全部」也会把它跳过。
+ * 宿主拿不到列表（老版本 / 纯 web）时保持原样，避免误删。
+ */
+async function reconcileOnScreen() {
+  const list = loadOnScreen();
+  if (!list.length) return list;
+  const windows = await listWindows().catch(() => null);
+  if (!Array.isArray(windows)) return list;
+  const alive = new Set(windows.map((item) => item?.windowId));
+  const kept = list.filter((item) => alive.has(petWindowId(item.id, item.engine)));
+  if (kept.length !== list.length) saveOnScreen(kept);
+  return kept;
+}
+
 async function refresh() {
   try {
     state = await call('kuro_state');
     setPlatformOs(state.platform);
-    // 猫咪被删除时同步清掉本地上屏名单，避免后续「召唤全部」算错数量。
+    // 猫咪被删除 / 窗口被关掉时同步清掉本地上屏名单，避免后续「召唤全部」算错数量。
     const validIds = new Set((state.cats?.cats || []).map((cat) => cat.id));
-    const onScreen = loadOnScreen();
-    const kept = onScreen.filter((item) => validIds.has(item.id));
-    if (kept.length !== onScreen.length) saveOnScreen(kept);
+    const onScreen = (await reconcileOnScreen()).filter((item) => validIds.has(item.id));
+    if (onScreen.length !== loadOnScreen().length) saveOnScreen(onScreen);
     const settings = state.cats?.settings || {};
     for (const [id, key, type] of SETTING_FIELDS) {
       const input = $(id);

@@ -104,7 +104,8 @@ function isSprite(engine) {
   return engine === 'sprite';
 }
 
-function petWindowId(catId, engine) {
+/** 猫的窗口 id（与 openPet 的 windowId 一致），面板用它对照「窗口还在不在」。 */
+export function petWindowId(catId, engine) {
   const base = isSprite(engine) ? 'pet' : 'pet3d';
   return catId ? `${base}-${catId}` : base;
 }
