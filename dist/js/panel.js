@@ -2,8 +2,8 @@
  * Panel 面板：猫咪管理、外观/输入设置、宿主 AI 定制、YoYoCode 一键接入、MCP 说明。
  */
 import {
-  aiAvailable, applyTheme, call, closePet, closePetWindow, copyText, listWindows,
-  onThemeChange, openPet, pageMode,
+  aiAvailable, applyTheme, arrangePetWindows, call, closePet, closePetWindow, copyText,
+  listWindows, onThemeChange, openPet, pageMode, resetPetPositions, setPlatformOs, toError,
 } from './bridge.js';
 import { drawCatAvatar, preloadDafeiyu } from './cat-render.js';
 
@@ -87,6 +87,7 @@ function setText(id, text) {
 async function refresh() {
   try {
     state = await call('kuro_state');
+    setPlatformOs(state.platform);
     // 猫咪被删除时同步清掉本地上屏名单，避免后续「召唤全部」算错数量。
     const validIds = new Set((state.cats?.cats || []).map((cat) => cat.id));
     const onScreen = loadOnScreen();
@@ -107,7 +108,12 @@ async function refresh() {
     renderEndpoint();
     setText('footer', `原生后端已就绪 · 页面模式 ${pageMode()} · ${state.cats?.cats?.length || 0} 只猫咪 · ${loadOnScreen().length} 只上屏`);
   } catch (error) {
-    setText('footer', `原生后端不可用：${error.message}`);
+    // 原生后端不可用时把真实原因显示出来（缺对应平台的 lib/ 最常见），
+    // 否则「当前角色 加载中…」会一直挂着，看不出是插件没 native 还是别的问题。
+    const reason = toError(error).message;
+    setText('footer', `原生后端不可用：${reason}`);
+    $('cat-grid').innerHTML = `<p class="muted">原生后端不可用：${escapeHtml(reason)}</p>`;
+    $('active-cat').textContent = '原生后端不可用';
   }
 }
 
@@ -177,7 +183,7 @@ $('cat-grid').addEventListener('click', async (event) => {
     await call('kuro_switch_cat', { id: card.dataset.cat });
     refresh();
   } catch (error) {
-    setText('footer', `切换失败：${error.message}`);
+    setText('footer', `切换失败：${toError(error).message}`);
   }
 });
 
@@ -197,7 +203,7 @@ async function toggleCatScreen(catId) {
       setText('footer', `${cat?.name || catId} 已上屏（${engine === 'sprite' ? '原版 2D' : '3D'} 独立窗口）。`);
     }
   } catch (error) {
-    setText('footer', `上屏操作失败：${error.message}`);
+    setText('footer', `上屏操作失败：${toError(error).message}`);
   }
   renderCats();
 }
@@ -213,7 +219,7 @@ for (const [id, key, type] of SETTING_FIELDS) {
       await call('kuro_set_settings', { patch: { [key]: value } });
       refresh();
     } catch (error) {
-      setText('footer', `设置失败：${error.message}`);
+      setText('footer', `设置失败：${toError(error).message}`);
       refresh();
     }
   });
@@ -236,7 +242,7 @@ $('btn-toggle-pet').addEventListener('click', async () => {
     }
     await openPet(engine);
   } catch (error) {
-    setText('footer', `打开宠物窗口失败：${error.message}`);
+    setText('footer', `打开宠物窗口失败：${toError(error).message}`);
   }
 });
 $('btn-close-pet').addEventListener('click', async () => {
@@ -246,16 +252,16 @@ $('btn-close-pet').addEventListener('click', async () => {
     renderCats();
     setText('footer', '所有猫咪窗口已收起。');
   } catch (error) {
-    setText('footer', `收起失败：${error.message}`);
+    setText('footer', `收起失败：${toError(error).message}`);
   }
 });
 
 $('btn-arrange').addEventListener('click', async () => {
   try {
-    const result = await call('kuro_window_arrange');
+    const result = await arrangePetWindows();
     setText('footer', `已按屏幕从右下角排列 ${result?.arranged || 0} 只猫咪（${result?.cols || 1} 列 ${result?.rows || 1} 行）。`);
   } catch (error) {
-    setText('footer', `排列失败：${error.message}`);
+    setText('footer', `排列失败：${toError(error).message}`);
   }
 });
 
@@ -277,7 +283,7 @@ $('btn-summon-all').addEventListener('click', async () => {
   } catch (error) {
     saveOnScreen(list);
     renderCats();
-    setText('footer', `召唤失败：${error.message}`);
+    setText('footer', `召唤失败：${toError(error).message}`);
   }
 });
 
@@ -299,16 +305,16 @@ $('btn-new-cat').addEventListener('click', async () => {
     await refresh();
     setText('footer', `已新建 ${cat.name} · 当前共 ${(state.cats?.cats || []).length} 只，数量不限制。`);
   } catch (error) {
-    setText('footer', `新建失败：${error.message}`);
+    setText('footer', `新建失败：${toError(error).message}`);
   }
 });
 
 $('btn-reset-pos').addEventListener('click', async () => {
   try {
-    await call('kuro_window_reset_position', { title: 'KuroCat · 桌宠' });
+    await resetPetPositions();
     setText('footer', '宠物窗口已重置到右下角。');
   } catch (error) {
-    setText('footer', `重置位置失败：${error.message}`);
+    setText('footer', `重置位置失败：${toError(error).message}`);
   }
 });
 
@@ -432,7 +438,7 @@ $('btn-ai-generate').addEventListener('click', async () => {
     setText('ai-status', `已生成并切换：${cat.name}`);
     refresh();
   } catch (error) {
-    setText('ai-status', `失败：${error.message}`);
+    setText('ai-status', `失败：${toError(error).message}`);
   } finally {
     button.disabled = false;
   }
@@ -449,7 +455,7 @@ $('btn-yoyo-detect').addEventListener('click', async () => {
     ];
     $('yoyo-result').textContent = lines.join('\n');
   } catch (error) {
-    $('yoyo-result').textContent = `检测失败：${error.message}`;
+    $('yoyo-result').textContent = `检测失败：${toError(error).message}`;
   }
 });
 
@@ -465,7 +471,7 @@ $('btn-yoyo-configure').addEventListener('click', async () => {
       result.eventFilter,
     ].join('\n');
   } catch (error) {
-    $('yoyo-result').textContent = `配置失败：${error.message}`;
+    $('yoyo-result').textContent = `配置失败：${toError(error).message}`;
   }
 });
 
@@ -474,7 +480,7 @@ $('btn-yoyo-remove').addEventListener('click', async () => {
     const result = await call('kuro_yoyocode_unconfigure');
     $('yoyo-result').textContent = `已移除 ${result.removed} 条 webhook（${result.database}）。`;
   } catch (error) {
-    $('yoyo-result').textContent = `撤销失败：${error.message}`;
+    $('yoyo-result').textContent = `撤销失败：${toError(error).message}`;
   }
 });
 
@@ -504,7 +510,7 @@ async function loadMcp() {
     ];
     $('mcp-info').textContent = lines.join('\n');
   } catch (error) {
-    $('mcp-info').textContent = `读取工具表失败：${error.message}`;
+    $('mcp-info').textContent = `读取工具表失败：${toError(error).message}`;
   }
 }
 

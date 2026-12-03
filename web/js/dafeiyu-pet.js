@@ -4,7 +4,10 @@
  * 程序化鲸鱼尾巴 / chibi 手 / Live2D 眼神 / 鼠标 / 键盘 / 按键气泡。
  * 这跟上游截图是同一套渲染代码，只是音效被 stub 掉。
  */
-import { applyTheme, call, currentPet, hostInvoke, onThemeChange } from './bridge.js';
+import {
+  applyTheme, call, closeSelfPet, createPetDrag, currentPet, hideSelfPet, hostInvoke,
+  onThemeChange, resetPetPositions, setPlatformOs, usesNativeWindowOps,
+} from './bridge.js';
 import { installDafeiyu } from './dafeiyu-engine.js';
 
 const PET = currentPet();
@@ -19,7 +22,7 @@ let actionSeq = 0;
 let hookEnsured = false;
 let ready = false;
 let treatSqueezing = false;
-let drag = null;
+const drag = createPetDrag({ title: PET.title, onTap: () => driver?.tap('head') });
 
 function showTip(text, duration = 4000) {
   tip.textContent = text;
@@ -47,6 +50,7 @@ async function togglePauseGuard() {
 async function refreshState() {
   try {
     const next = await call('kuro_state');
+    setPlatformOs(next.platform);
     const chosen = PET.catId
       ? (next.cats?.cats || []).find((cat) => cat.id === PET.catId) || next.activeCat
       : next.activeCat;
@@ -57,7 +61,8 @@ async function refreshState() {
       driver.applySettings(settings);
       driver.setPrivacy(!!next.hook?.privacy);
     }
-    if (!hookEnsured) {
+    // 全局键鼠钩子只有 Windows 有实现，其他平台别反复重试。
+    if (!hookEnsured && usesNativeWindowOps()) {
       hookEnsured = true;
       call('kuro_hook_install')
         .then(() => call('kuro_hook_pause', { paused: settings.captureInput === false }))
@@ -125,9 +130,7 @@ canvas.addEventListener('pointermove', (event) => {
   driver?.onMouseMove(nx, ny);
   driver?.windowCursor(nx, ny, !!driver?.hitTest(event.clientX, event.clientY));
   if (driver?.treatActive()) driver.treatPointer(event.clientX, event.clientY, treatSqueezing);
-  if (!drag) return;
-  if (Math.hypot(event.clientX - drag.x, event.clientY - drag.y) > 5) drag.moved = true;
-  if (drag.moved) call('kuro_window_drag_move').catch(() => {});
+  drag.move(event);
 });
 
 canvas.addEventListener('pointerdown', (event) => {
@@ -137,8 +140,7 @@ canvas.addEventListener('pointerdown', (event) => {
     driver.treatPointer(event.clientX, event.clientY, true);
     return;
   }
-  drag = { x: event.clientX, y: event.clientY, moved: false, pointerId: event.pointerId };
-  call('kuro_window_drag_begin', { title: PET.title }).catch(() => { drag = null; });
+  drag.down(event);
 });
 
 function finishDrag() {
@@ -147,11 +149,7 @@ function finishDrag() {
     driver?.treatPointer(0, 0, false);
     return;
   }
-  if (!drag) return;
-  const done = drag;
-  drag = null;
-  call('kuro_window_drag_end').catch(() => {});
-  if (!done.moved) driver?.tap('head');
+  drag.up();
 }
 canvas.addEventListener('pointerup', finishDrag);
 canvas.addEventListener('pointercancel', finishDrag);
@@ -170,9 +168,9 @@ menu.addEventListener('click', async (event) => {
   try {
     if (action.startsWith('mood:')) driver?.mood(action.slice(5));
     else if (action === 'pause') await togglePauseGuard();
-    else if (action === 'reset-pos') await call('kuro_window_reset_position', { title: PET.title });
-    else if (action === 'hide') await call('kuro_window_hide', { title: PET.title });
-    else if (action === 'close') await call('kuro_window_close', { title: PET.title });
+    else if (action === 'reset-pos') await resetPetPositions(PET.title);
+    else if (action === 'hide') await hideSelfPet();
+    else if (action === 'close') await closeSelfPet();
     else if (action === 'panel') {
       await hostInvoke('request_panel_open_plugin', {
         pluginRef: 'otools-kurocat', silent: false, files: null,

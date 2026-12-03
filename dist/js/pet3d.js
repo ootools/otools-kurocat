@@ -2,7 +2,8 @@
  * 3D 宠物窗口：用上游真实的 catEngine3d 渲染，OTools native 提供输入状态。
  */
 import {
-  applyTheme, call, currentPet, hostInvoke, onThemeChange, openPet, windowControl,
+  applyTheme, call, closeSelfPet, createPetDrag, currentPet, hideSelfPet, hostInvoke,
+  onThemeChange, openPet, resetPetPositions, setPlatformOs, usesNativeWindowOps, windowControl,
 } from './bridge.js';
 import { installPet3D } from './pet3d-engine.js';
 
@@ -18,7 +19,7 @@ let state = { cat: null, settings: {}, privacy: false };
 let inputSeq = 0;
 let actionSeq = 0;
 let pressed = new Set();
-let drag = null;
+const drag = createPetDrag({ title: PET.title, onTap: () => driver?.tap('head') });
 let hookEnsured = false;
 let ready = false;
 let handingOffToSprite = false;
@@ -42,6 +43,7 @@ function showTip(text, duration = 4000) {
 async function refreshState() {
   try {
     const next = await call('kuro_state');
+    setPlatformOs(next.platform);
     const settings = next.cats?.settings || {};
     const chosen = PET.catId
       ? (next.cats?.cats || []).find((cat) => cat.id === PET.catId) || next.activeCat
@@ -59,7 +61,7 @@ async function refreshState() {
     if (state.cat?.id === 'builtin-dafeiyu') {
       if (!handingOffToSprite) {
         handingOffToSprite = true;
-        await call('kuro_window_close', { title: PET.title });
+        await closeSelfPet();
         await openPet('sprite', PET.catId);
       }
       return;
@@ -69,7 +71,8 @@ async function refreshState() {
       driver.setCat(state.cat, false);
       driver.privacy(state.privacy);
     }
-    if (!hookEnsured) {
+    // 全局键鼠钩子只有 Windows 有实现，其他平台别反复重试（每 1.5s 一次空 IPC）。
+    if (!hookEnsured && usesNativeWindowOps()) {
       hookEnsured = true;
       call('kuro_hook_install')
         .then(() => call('kuro_hook_pause', { paused: settings.captureInput === false }))
@@ -176,9 +179,7 @@ canvas.addEventListener('pointermove', (event) => {
   driver?.mouseMove(relX * 2 - 1, -(relY * 2 - 1));
   driver?.windowCursor(relX, relY, !!driver?.hitTest(event.clientX, event.clientY));
   if (driver?.treatActive()) driver.treatPointer(event.clientX, event.clientY, treatSqueezing);
-  if (!drag) return;
-  if (Math.hypot(event.clientX - drag.x, event.clientY - drag.y) > 5) drag.moved = true;
-  if (drag.moved) call('kuro_window_drag_move').catch(() => {});
+  drag.move(event);
 });
 
 canvas.addEventListener('pointerdown', (event) => {
@@ -188,8 +189,7 @@ canvas.addEventListener('pointerdown', (event) => {
     driver.treatPointer(event.clientX, event.clientY, true);
     return;
   }
-  drag = { x: event.clientX, y: event.clientY, moved: false, pointerId: event.pointerId };
-  call('kuro_window_drag_begin', { title: PET.title }).catch(() => { drag = null; });
+  drag.down(event);
 });
 
 function finishDrag() {
@@ -198,11 +198,7 @@ function finishDrag() {
     driver?.treatPointer(0, 0, false);
     return;
   }
-  if (!drag) return;
-  const done = drag;
-  drag = null;
-  call('kuro_window_drag_end').catch(() => {});
-  if (!done.moved) driver?.tap('head');
+  drag.up();
 }
 canvas.addEventListener('pointerup', finishDrag);
 canvas.addEventListener('pointercancel', finishDrag);
@@ -238,17 +234,17 @@ menu.addEventListener('click', async (event) => {
       if (PET.catId) {
         // 大肥鱼没有 3D 版本，换到它时走上游完整 2D 引擎独立窗口。
         const engine = next.id === 'builtin-dafeiyu' ? 'sprite' : '3d';
-        await call('kuro_window_close', { title: PET.title });
+        await closeSelfPet();
         await openPet(engine, next.id);
       } else {
         await call('kuro_switch_cat', { id: next.id });
       }
     } else if (action === 'pause') await togglePause();
-    else if (action === 'reset-pos') await call('kuro_window_reset_position', { title: PET.title });
+    else if (action === 'reset-pos') await resetPetPositions(PET.title);
     else if (action === 'panel') {
       await hostInvoke('request_panel_open_plugin', { pluginRef: 'otools-kurocat', silent: false, files: null });
-    } else if (action === 'hide') await call('kuro_window_hide', { title: PET.title });
-    else if (action === 'close') await call('kuro_window_close', { title: PET.title });
+    } else if (action === 'hide') await hideSelfPet();
+    else if (action === 'close') await closeSelfPet();
   } catch (_) {}
   refreshState();
 });
