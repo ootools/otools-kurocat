@@ -49335,23 +49335,30 @@ var BUILTIN_WEB_CATS = [
 var DeskProp = class {
   group = new Group();
   materials = [];
-  constructor() {
+  /**
+   * @param rightEdge 桌面右沿的 X（相对 home）。推杯子场景用较小的值，
+   *   保证杯子越过桌沿掉落时仍在画面内；默认 1.40 保持原键盘占位宽度。
+   */
+  constructor(rightEdge = 1.4) {
+    const leftEdge = -1.6;
+    const width = rightEdge - leftEdge;
+    const centerX = (leftEdge + rightEdge) / 2;
     const topMat = new MeshBasicMaterial({ color: "#c9a479" });
     const frontMat = new MeshBasicMaterial({ color: "#a67d54" });
     const edgeMat = new MeshBasicMaterial({ color: "#8d6747" });
     const grainMat = new MeshBasicMaterial({ color: "#b89068", transparent: true, opacity: 0.55 });
     this.materials.push(topMat, frontMat, edgeMat, grainMat);
-    const top = new Mesh(new BoxGeometry(3, 0.08, 1.25), topMat);
-    top.position.set(-0.1, -0.04, 1.02);
-    const front = new Mesh(new BoxGeometry(3, 0.1, 0.055), frontMat);
-    front.position.set(-0.1, -0.05, 1.65);
-    const rightEdge = new Mesh(new BoxGeometry(0.055, 0.1, 1.25), edgeMat);
-    rightEdge.position.set(1.4, -0.05, 1.02);
-    this.group.add(top, front, rightEdge);
+    const top = new Mesh(new BoxGeometry(width, 0.08, 1.25), topMat);
+    top.position.set(centerX, -0.04, 1.02);
+    const front = new Mesh(new BoxGeometry(width, 0.1, 0.055), frontMat);
+    front.position.set(centerX, -0.05, 1.65);
+    const rightEdgeMesh = new Mesh(new BoxGeometry(0.055, 0.1, 1.25), edgeMat);
+    rightEdgeMesh.position.set(rightEdge, -0.05, 1.02);
+    this.group.add(top, front, rightEdgeMesh);
     for (const z of [0.72, 1.02, 1.32]) {
-      const grain = new Mesh(new PlaneGeometry(2.9, 0.018), grainMat);
+      const grain = new Mesh(new PlaneGeometry(width - 0.1, 0.018), grainMat);
       grain.rotation.x = -Math.PI / 2;
-      grain.position.set(-0.1, 1e-3, z);
+      grain.position.set(centerX, 1e-3, z);
       this.group.add(grain);
     }
     this.group.renderOrder = 25;
@@ -49379,15 +49386,17 @@ var SNEAK_INTERVAL_SEC = 1.6;
 var REACH_SEC = 0.42;
 var SNEAK_PUSH_SEC = 0.55;
 var FREEZE_SEC = 1.1;
-var PUSH_STEP = 0.115;
-var EDGE_OFFSET = 0.46;
+var PUSH_STEP = 0.035;
+var EDGE_OFFSET = 0.14;
+var DESK_RIGHT_EDGE = 1.02;
+var CUP_START_X = 0.9;
 function smooth(u) {
   const x = Math.max(0, Math.min(1, u));
   return x * x * (3 - 2 * x);
 }
 var CupPushScene = class {
   /** 桌面道具：切入本场景时替换掉上游的键盘鼠标。 */
-  desk = new DeskProp();
+  desk = new DeskProp(DESK_RIGHT_EDGE);
   group = new Group();
   cup = new Group();
   shadow;
@@ -49490,7 +49499,7 @@ var CupPushScene = class {
     if (!this.attached) {
       this.attached = true;
       this.home.copy(ctx.home);
-      this.start.set(this.home.x + 1.02, 0, this.home.z + 0.9);
+      this.start.set(this.home.x + CUP_START_X, 0, this.home.z + 0.9);
       this.cupPos.copy(this.start);
       this.restPaw.set(this.home.x + 0.28, 0.34, this.home.z + 0.62);
       this.desk.placeAt(this.home);
@@ -49557,10 +49566,10 @@ var CupPushScene = class {
         }
         break;
       case "tip": {
-        const u = Math.min(1, this.phaseTime / 0.6);
-        this.pushed = EDGE_OFFSET + 0.1 * smooth(u);
-        this.cupY = -0.1 * smooth(u);
-        this.cupTilt = -0.06 - 1.05 * smooth(u);
+        const u = Math.min(1, this.phaseTime / 0.5);
+        this.pushed = EDGE_OFFSET + 0.08 * smooth(u);
+        this.cupY = -0.04 * smooth(u);
+        this.cupTilt = -0.06 - 0.94 * smooth(u);
         if (u >= 1) {
           this.phase = "fall";
           this.phaseTime = 0;
@@ -49568,11 +49577,11 @@ var CupPushScene = class {
         break;
       }
       case "fall": {
-        const u = Math.min(1, this.phaseTime / 1.05);
-        this.pushed = EDGE_OFFSET + 0.1 + 0.25 * smooth(u);
-        this.cupY = -0.1 - 1.65 * (u * u);
-        this.cupTilt = -1.11 - 1.6 * u;
-        this.opacity = 1 - smooth(Math.max(0, (u - 0.25) / 0.55));
+        const u = Math.min(1, this.phaseTime / 0.95);
+        this.pushed = EDGE_OFFSET + 0.08 + 0.05 * smooth(u);
+        this.cupY = -0.04 - 0.2 * (u * u);
+        this.cupTilt = -1 - 1 * u;
+        this.opacity = 1 - smooth(Math.max(0, (u - 0.55) / 0.45));
         if (u >= 1) {
           this.phase = "reset";
           this.phaseTime = 0;

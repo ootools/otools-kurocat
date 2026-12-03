@@ -24,9 +24,13 @@ const SNEAK_PUSH_SEC = 0.55;
 /** 被发现后僵住装无辜的时长（秒）。 */
 const FREEZE_SEC = 1.1;
 /** 每次偷推推进的世界坐标距离。 */
-const PUSH_STEP = 0.115;
+const PUSH_STEP = 0.035;
 /** 杯子推到这个偏移就算到桌沿，开始掉落。 */
-const EDGE_OFFSET = 0.46;
+const EDGE_OFFSET = 0.14;
+/** 推杯子场景的桌面右沿（相对 home）：比毛线球场景窄，保证掉落仍在画面内。 */
+const DESK_RIGHT_EDGE = 1.02;
+/** 杯子初始位置（相对 home）：保持在猫右爪可触及、又不贴着画面右缘的位置。 */
+const CUP_START_X = 0.90;
 
 type Phase = 'wait' | 'reach' | 'sneak' | 'freeze' | 'tip' | 'fall' | 'reset';
 
@@ -37,7 +41,7 @@ function smooth(u: number): number {
 
 export class CupPushScene implements SceneExtension {
   /** 桌面道具：切入本场景时替换掉上游的键盘鼠标。 */
-  private readonly desk = new DeskProp();
+  private readonly desk = new DeskProp(DESK_RIGHT_EDGE);
   private readonly group = new THREE.Group();
   private readonly cup = new THREE.Group();
   private readonly shadow: THREE.Mesh;
@@ -148,7 +152,7 @@ export class CupPushScene implements SceneExtension {
     if (!this.attached) {
       this.attached = true;
       this.home.copy(ctx.home);
-      this.start.set(this.home.x + 1.02, 0, this.home.z + 0.90);
+      this.start.set(this.home.x + CUP_START_X, 0, this.home.z + 0.90);
       this.cupPos.copy(this.start);
       this.restPaw.set(this.home.x + 0.28, 0.34, this.home.z + 0.62);
       this.desk.placeAt(this.home);
@@ -226,10 +230,11 @@ export class CupPushScene implements SceneExtension {
         }
         break;
       case 'tip': {
-        const u = Math.min(1, this.phaseTime / 0.6);
-        this.pushed = EDGE_OFFSET + 0.10 * smooth(u);
-        this.cupY = -0.10 * smooth(u);
-        this.cupTilt = -0.06 - 1.05 * smooth(u);
+        // 杯沿越过桌边后开始翻落：横向只多走一点，主要靠翻转表现「掉下去」。
+        const u = Math.min(1, this.phaseTime / 0.5);
+        this.pushed = EDGE_OFFSET + 0.08 * smooth(u);
+        this.cupY = -0.04 * smooth(u);
+        this.cupTilt = -0.06 - 0.94 * smooth(u);
         if (u >= 1) {
           this.phase = 'fall';
           this.phaseTime = 0;
@@ -237,11 +242,12 @@ export class CupPushScene implements SceneExtension {
         break;
       }
       case 'fall': {
-        const u = Math.min(1, this.phaseTime / 1.05);
-        this.pushed = EDGE_OFFSET + 0.10 + 0.25 * smooth(u);
-        this.cupY = -0.10 - 1.65 * (u * u);
-        this.cupTilt = -1.11 - 1.6 * u;
-        this.opacity = 1 - smooth(Math.max(0, (u - 0.25) / 0.55));
+        // 掉落轨迹收在画面内：小幅外移 + 有限下落，落出视野前先淡出。
+        const u = Math.min(1, this.phaseTime / 0.95);
+        this.pushed = EDGE_OFFSET + 0.08 + 0.05 * smooth(u);
+        this.cupY = -0.04 - 0.20 * (u * u);
+        this.cupTilt = -1.0 - 1.0 * u;
+        this.opacity = 1 - smooth(Math.max(0, (u - 0.55) / 0.45));
         if (u >= 1) {
           this.phase = 'reset';
           this.phaseTime = 0;
