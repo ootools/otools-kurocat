@@ -12,7 +12,7 @@ import type { KeyboardOrientation, TailKeyMode } from './tailKeyTypes';
 import type { HandoverStageHost } from './stubs/handoverStage';
 import type { TreatFlavor } from './treatTypes';
 import { SceneManager, type SceneId } from './sceneManager';
-import { catAudio } from './stubs/audio';
+import { catAudio } from './audio';
 export type { SceneId } from './sceneManager';
 
 type SkinPatch = {
