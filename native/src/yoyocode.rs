@@ -26,7 +26,11 @@ fn candidates() -> Vec<(String, PathBuf)> {
         }
     }
     let root = platform_data_dir();
-    out.push(("桌面版".into(), root.join("app.codeg")));
+    // YoYoCode 是产品名，内部仍沿用 codeg 标识；当前桌面版的数据目录是
+    // net.lingyun.yoyocode（app.codeg 是旧版遗留目录）。必须优先探测新目录，
+    // 否则 webhook 会写进一个 YoYoCode 根本不读的库，表现为「配置成功但没反应」。
+    out.push(("YoYoCode".into(), root.join("net.lingyun.yoyocode")));
+    out.push(("桌面版(旧)".into(), root.join("app.codeg")));
     out.push(("服务器版".into(), root.join("codeg")));
     // Linux 上 dirs::data_dir() 已经带 ~/.local/share；macOS 带 ~/Library/Application Support。
     out
@@ -38,11 +42,13 @@ struct FoundDb {
     path: PathBuf,
     modified: u64,
     bytes: u64,
+    /// candidates() 里的顺序即优先级；同目录内再按修改时间取新的。
+    priority: usize,
 }
 
 fn all_dbs() -> Vec<FoundDb> {
     let mut out = Vec::new();
-    for (label, dir) in candidates() {
+    for (priority, (label, dir)) in candidates().into_iter().enumerate() {
         for name in ["codeg.db", "codeg-dev.db"] {
             let path = dir.join(name);
             if let Ok(meta) = std::fs::metadata(&path) {
@@ -60,11 +66,12 @@ fn all_dbs() -> Vec<FoundDb> {
                     path,
                     modified,
                     bytes: meta.len(),
+                    priority,
                 });
             }
         }
     }
-    out.sort_by(|a, b| b.modified.cmp(&a.modified));
+    out.sort_by(|a, b| a.priority.cmp(&b.priority).then(b.modified.cmp(&a.modified)));
     out
 }
 
@@ -222,5 +229,17 @@ mod tests {
     fn detects_own_webhook_by_port() {
         assert!(is_ours("http://127.0.0.1:27422/status?token=abc", 27422));
         assert!(!is_ours("http://127.0.0.1:27423/status?token=abc", 27422));
+    }
+
+    #[test]
+    fn candidates_prefer_yoyocode_data_dir() {
+        let list = candidates();
+        let names: Vec<String> = list
+            .iter()
+            .map(|(_, p)| p.file_name().unwrap_or_default().to_string_lossy().to_string())
+            .collect();
+        let yoyo = names.iter().position(|n| n == "net.lingyun.yoyocode").unwrap();
+        let legacy = names.iter().position(|n| n == "app.codeg").unwrap();
+        assert!(yoyo < legacy, "YoYoCode 新目录必须优先于旧目录");
     }
 }

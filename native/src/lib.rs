@@ -8,6 +8,7 @@ pub mod hook;
 pub mod mcp;
 pub mod status;
 pub mod store;
+pub mod window;
 pub mod yoyocode;
 
 use serde_json::{json, Value};
@@ -137,6 +138,32 @@ pub fn dispatch(method: &str, payload: Value) -> Value {
                 Err(e) => err(e),
             }
         }
+        "kuro_window_drag_begin" => {
+            let title = string_arg(&payload, "title");
+            match window::begin(if title.is_empty() { "KuroCat · 桌宠" } else { &title }) {
+                Ok(value) => ok(value),
+                Err(e) => err(e),
+            }
+        }
+        "kuro_window_drag_move" => match window::move_current() {
+            Ok(value) => ok(value),
+            Err(e) => err(e),
+        },
+        "kuro_window_drag_end" => ok(window::end()),
+        "kuro_window_hide" => {
+            let title = string_arg(&payload, "title");
+            match window::hide(if title.is_empty() { "KuroCat · 桌宠" } else { &title }) {
+                Ok(value) => ok(value),
+                Err(e) => err(e),
+            }
+        }
+        "kuro_window_close" => {
+            let title = string_arg(&payload, "title");
+            match window::close(if title.is_empty() { "KuroCat · 桌宠" } else { &title }) {
+                Ok(value) => ok(value),
+                Err(e) => err(e),
+            }
+        }
         "__otools_mcp_tools__" => ok(mcp::tools_table()),
         "__otools_mcp_call__" => match mcp::call_tool(&payload) {
             Ok(value) => ok(value),
@@ -234,6 +261,11 @@ mod tests {
             "kuro_yoyocode_detect",
             "kuro_yoyocode_configure",
             "kuro_yoyocode_unconfigure",
+            "kuro_window_drag_begin",
+            "kuro_window_drag_move",
+            "kuro_window_drag_end",
+            "kuro_window_hide",
+            "kuro_window_close",
             "__otools_mcp_tools__",
             "__otools_mcp_call__",
             "__otools_shutdown__",

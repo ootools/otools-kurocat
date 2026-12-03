@@ -158,6 +158,9 @@ setInterval(refreshState, 1500);
 refreshState();
 applyTheme();
 
+const PET_TITLE = 'KuroCat · 桌宠';
+let drag = null;
+
 canvas.addEventListener('pointermove', (event) => {
   const rect = canvas.getBoundingClientRect();
   mouse = {
@@ -165,20 +168,46 @@ canvas.addEventListener('pointermove', (event) => {
     y: ((event.clientY - rect.top) / rect.height) * 340,
   };
   lastPointerAt = performance.now();
+  if (!drag) return;
+  if (Math.hypot(event.clientX - drag.x, event.clientY - drag.y) > 5) drag.moved = true;
+  if (drag.moved) call('kuro_window_drag_move').catch(() => {});
 });
 
 canvas.addEventListener('pointerdown', (event) => {
   if (event.button === 2) return;
   const rect = canvas.getBoundingClientRect();
-  const y = ((event.clientY - rect.top) / rect.height) * 340;
   lastPointerAt = performance.now();
-  if (y < 250) {
+  drag = {
+    x: event.clientX,
+    y: event.clientY,
+    ratioY: ((event.clientY - rect.top) / rect.height) * 340,
+    moved: false,
+    pointerId: event.pointerId,
+  };
+  try { canvas.setPointerCapture?.(event.pointerId); } catch (_) { /* 窗口拖动不依赖捕获 */ }
+  // OTools 宿主没注册 tauri-plugin-window，plugin:window|start_dragging 不可用；
+  // 用插件 native 后端直接移动自定义窗口。
+  call('kuro_window_drag_begin', { title: PET_TITLE }).catch(() => { drag = null; });
+});
+
+function finishDrag() {
+  if (!drag) return;
+  const done = drag;
+  drag = null;
+  call('kuro_window_drag_end').catch(() => {});
+  try { canvas.releasePointerCapture?.(done.pointerId); } catch (_) { /* 已释放 */ }
+  if (done.moved) return;
+  // 没真正移动才算触摸：点脑袋摸头，点身体给个快乐反馈。
+  if (done.ratioY < 250) {
     setMood('pat', 1800);
     purr();
   } else {
-    windowControl('start_dragging').catch(() => {});
+    setMood('happy', 700);
   }
-});
+}
+
+canvas.addEventListener('pointerup', finishDrag);
+canvas.addEventListener('pointercancel', finishDrag);
 
 canvas.addEventListener('contextmenu', (event) => {
   event.preventDefault();
@@ -201,9 +230,9 @@ menu.addEventListener('click', async (event) => {
       const next = list[(index + 1) % list.length];
       if (next) await call('kuro_switch_cat', { id: next.id });
     } else if (action === 'hide') {
-      await windowControl('hide');
+      await call('kuro_window_hide', { title: PET_TITLE });
     } else if (action === 'close') {
-      await windowControl('close');
+      await call('kuro_window_close', { title: PET_TITLE });
     } else if (action === 'panel') {
       // 不是把宠物窗口置前，而是请求宿主显示 Panel 并打开本插件页。
       await hostInvoke('request_panel_open_plugin', {

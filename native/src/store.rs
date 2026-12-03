@@ -256,50 +256,93 @@ fn write_json<T: Serialize>(path: &Path, value: &T) -> Result<(), String> {
     fs::rename(&tmp, path).map_err(|e| e.to_string())
 }
 
+struct Preset {
+    id: &'static str,
+    name: &'static str,
+    body: &'static str,
+    belly: &'static str,
+    ear_inner: &'static str,
+    eye: &'static str,
+    nose: &'static str,
+    paw: &'static str,
+    stripe: &'static str,
+    /// tuxedo / tabby / spots 使用的绘制色
+    color: &'static str,
+    pattern: &'static str,
+    accessory: &'static str,
+    /// spots 花纹的归一化坐标与半径（头部区域）
+    spots: &'static [(f64, f64, f64)],
+}
+
 pub fn builtin_cats() -> Vec<Cat> {
-    let mut cats = Vec::new();
-    let presets: [(&str, &str, &str, &str, &str, &str); 3] = [
-        (
-            "builtin-black",
-            "小黑",
-            "#2f2f3a",
-            "#54545f",
-            "#ffd166",
-            "none",
-        ),
-        (
-            "builtin-orange",
-            "橘座",
-            "#e89b5c",
-            "#ffd9a8",
-            "#58c1a8",
-            "tabby",
-        ),
-        (
-            "builtin-tuxedo",
-            "奶牛",
-            "#25252c",
-            "#f5f5f7",
-            "#8fd3ff",
-            "tuxedo",
-        ),
+    // 与上游 KuroCat 的 BUILTIN_WEB_CATS 对齐：6 款猫咪 + 大肥鱼。
+    // 上游是 3D/2D 双引擎，我们只做 2D Canvas，所以用调色板 + 花纹近似还原。
+    let presets: &[Preset] = &[
+        Preset {
+            id: "builtin-black", name: "小黑猫", body: "#2f2f3a", belly: "#54545f",
+            ear_inner: "#e290b2", eye: "#ffd166", nose: "#f19ab0", paw: "#3b3b47",
+            stripe: "#17171d", color: "#ffffff", pattern: "none", accessory: "none", spots: &[],
+        },
+        Preset {
+            id: "builtin-ragdoll", name: "布偶猫", body: "#fbf9f3", belly: "#e8e2d6",
+            ear_inner: "#dec4be", eye: "#2c5594", nose: "#ee8e9e", paw: "#fcfaf4",
+            stripe: "#9e8e7f", color: "#9e8e7f", pattern: "spots", accessory: "none",
+            spots: &[(0.18, 0.34, 0.16), (0.82, 0.34, 0.16), (0.50, 0.16, 0.10)],
+        },
+        Preset {
+            id: "builtin-orange", name: "大橘猫", body: "#e89b5c", belly: "#ffd9a8",
+            ear_inner: "#f3b9b5", eye: "#58c1a8", nose: "#ee8d98", paw: "#fdf6e8",
+            stripe: "#b85d19", color: "#b85d19", pattern: "tabby", accessory: "none", spots: &[],
+        },
+        Preset {
+            id: "builtin-calico", name: "三花猫", body: "#fcfaf5", belly: "#f1ece2",
+            ear_inner: "#f2bfc4", eye: "#5a8f3d", nose: "#ef95a2", paw: "#fcfaf5",
+            stripe: "#ea9446", color: "#3c3634", pattern: "spots", accessory: "none",
+            spots: &[(0.20, 0.24, 0.15), (0.78, 0.62, 0.13), (0.45, 0.82, 0.10)],
+        },
+        Preset {
+            id: "builtin-tuxedo", name: "奶牛猫", body: "#25252c", belly: "#f5f5f7",
+            ear_inner: "#dfb6bc", eye: "#8fd3ff", nose: "#ee9aa6", paw: "#f5f5f7",
+            stripe: "#f5f5f7", color: "#f5f5f7", pattern: "tuxedo", accessory: "none", spots: &[],
+        },
+        Preset {
+            id: "builtin-siamese", name: "暹罗猫", body: "#f3eadb", belly: "#e2d4be",
+            ear_inner: "#bfa494", eye: "#245ab8", nose: "#3c2b22", paw: "#3c2c22",
+            stripe: "#4a382c", color: "#4a382c", pattern: "spots", accessory: "none",
+            spots: &[(0.22, 0.40, 0.15), (0.78, 0.40, 0.15), (0.50, 0.72, 0.11)],
+        },
+        Preset {
+            id: "builtin-dafeiyu", name: "大肥鱼", body: "#2957a4", belly: "#1d3269",
+            ear_inner: "#5cc8ff", eye: "#5cc8ff", nose: "#ff6e94", paw: "#fde7df",
+            stripe: "#1d3269", color: "#ffffff", pattern: "none", accessory: "fish", spots: &[],
+        },
     ];
-    for (id, name, body, belly, eye, pattern) in presets {
+    let mut cats = Vec::new();
+    for preset in presets {
+        let spots = preset
+            .spots
+            .iter()
+            .map(|(x, y, r)| Spot { x: *x, y: *y, r: *r })
+            .collect();
         let mut cat = Cat {
-            id: id.into(),
-            name: name.into(),
+            id: preset.id.into(),
+            name: preset.name.into(),
             builtin: true,
             palette: Palette {
-                body: body.into(),
-                belly: belly.into(),
-                eye: eye.into(),
-                ..Palette::default()
+                body: preset.body.into(),
+                belly: preset.belly.into(),
+                ear_inner: preset.ear_inner.into(),
+                eye: preset.eye.into(),
+                nose: preset.nose.into(),
+                paw: preset.paw.into(),
+                stripe: preset.stripe.into(),
             },
             pattern: Pattern {
-                kind: pattern.into(),
-                color: "#ffffff".into(),
-                spots: Vec::new(),
+                kind: preset.pattern.into(),
+                color: preset.color.into(),
+                spots,
             },
+            accessory: preset.accessory.into(),
             ..Cat::default()
         };
         cat.normalize();
@@ -317,6 +360,13 @@ fn load() -> Store {
         .unwrap_or_else(builtin_cats);
     if cats.is_empty() {
         cats = builtin_cats();
+    }
+    // 老版本只带了 3 只内置猫。升级后补齐缺失的内置角色（含大肥鱼），
+    // 只补不覆盖：用户改过的内置皮肤和自定义猫都保持原样。
+    for preset in builtin_cats() {
+        if !cats.iter().any(|cat| cat.id == preset.id) {
+            cats.push(preset);
+        }
     }
     for cat in &mut cats {
         cat.normalize();
@@ -554,8 +604,9 @@ mod tests {
     #[test]
     fn builtin_cats_are_valid() {
         let cats = builtin_cats();
-        assert_eq!(cats.len(), 3);
+        assert_eq!(cats.len(), 7);
         assert!(cats.iter().all(|c| !c.id.is_empty() && c.scale == 1.0));
+        assert!(cats.iter().any(|c| c.id == "builtin-dafeiyu" && c.accessory == "fish"));
     }
 
     #[test]

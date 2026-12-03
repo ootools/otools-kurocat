@@ -69,15 +69,17 @@ YoYoCode 自带**全局事件 webhook**：ACP 事件经过全局过滤后，
 事件订阅器每 30 秒从数据库刷新配置——因此外部插件写这一行即可生效，无需重启 YoYoCode。
 
 > 命名说明：YoYoCode 是 `spacering-net/codeg` 的分支，产品名是 YoYoCode；
-> 但它沿用了上游的**内部标识**——数据目录仍是 `%APPDATA%\app.codeg`、数据库文件仍是
-> `codeg.db`，webhook payload 里也带 `source: "codeg"`。下面的路径和字段据此而来，
-> 与产品名不一致是上游遗留，不是接错了另一个产品。
+> 但它沿用了上游的**内部标识**——数据库文件仍是 `codeg.db`，webhook payload
+> 里也带 `source: "codeg"`。当前桌面版的数据目录是 `%APPDATA%\net.lingyun.yoyocode`；
+> `%APPDATA%\app.codeg` 是旧版遗留目录，只在找不到新目录时才作为回退。
+> 名称不一致是上游遗留，不是接错了另一个产品。
 
 **一键配置做了什么**
 
 1. 确保本机状态服务已启动（`127.0.0.1:27422`，随机 token）。
-2. 探测候选数据目录：`CODEG_DATA_DIR`、`%APPDATA%\app.codeg`、`%APPDATA%\codeg`，
-   在 `codeg.db` / `codeg-dev.db` 中按修改时间选最新的一个。
+2. 按优先级探测数据目录：`CODEG_DATA_DIR`、`%APPDATA%\net.lingyun.yoyocode`、
+   `%APPDATA%\app.codeg`（旧版）、`%APPDATA%\codeg`，在 `codeg.db` / `codeg-dev.db`
+   中优先取新目录里的 `codeg.db`。顺序很重要：写进旧目录不会生效。
 3. 读取并解析已有 `chat_event_webhooks`（**保留用户原有条目**），移除本插件旧 URL 后追加
    `{"url":"http://127.0.0.1:27422/status?token=…","enabled":true}`，写回同一行。
 4. 撤销时只删本插件 URL。重复配置幂等。

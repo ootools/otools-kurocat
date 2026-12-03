@@ -62,7 +62,8 @@ def main() -> None:
     check("ping", data("kuro_ping")["pong"] is True)
 
     state = data("kuro_state")
-    check("内置猫咪", len(state["cats"]["cats"]) >= 3, str(state["cats"])[:200])
+    check("内置猫咪", len(state["cats"]["cats"]) >= 7, str(state["cats"])[:200])
+    check("大肥鱼", any(cat["id"] == "builtin-dafeiyu" for cat in state["cats"]["cats"]), str(state["cats"])[:200])
     original_active = state["cats"]["active"]
 
     schema = data("kuro_cat_schema")
