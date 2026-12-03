@@ -700,7 +700,7 @@ pub fn schema() -> Value {
         "privacyGuard": "输密码时自动捂眼并隐藏按键",
         "typingSound / idlePurr / volume / muted": "打字音效、待机踩奶、音量 0..1、静音",
         "fpsCap": "0 自动 | 30 | 60",
-        "renderEngine": "已废弃，桌宠统一使用上游 3D 引擎；大肥鱼用上游原版精灵窗"
+        "renderEngine": "已废弃，6 款猫用上游 3D 引擎；大肥鱼用上游完整 2D 引擎（独立窗口）"
       },
       "note": "upsert_cat 传完整 cat 并可选 activate；patch_cat 只传要改的字段。改动立即落盘并热更新宠物窗口。"
     })

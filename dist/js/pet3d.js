@@ -54,8 +54,8 @@ async function refreshState() {
     canvas.style.opacity = String(settings.opacity ?? 1);
     windowControl('set_ignore_cursor_events', { value: !!settings.clickThrough }).catch(() => {});
     windowControl('set_always_on_top', { value: settings.alwaysOnTop !== false }).catch(() => {});
-    // 大肥鱼在上游没有 3D 版本（webp 精灵角色），由 Panel 直接开精灵窗；
-    // 这里只做兜底：万一被误开进 3D 窗，转去上游原版精灵窗。
+    // 大肥鱼在上游没有 3D 版本，由 Panel 直接开独立 2D 引擎窗；
+    // 这里只做兜底：万一被误开进 3D 窗，转去上游完整 2D 引擎窗口。
     if (state.cat?.id === 'builtin-dafeiyu') {
       if (!handingOffToSprite) {
         handingOffToSprite = true;
@@ -203,7 +203,7 @@ menu.addEventListener('click', async (event) => {
       const next = list[(index + 1) % list.length];
       if (!next) return;
       if (PET.catId) {
-        // 大肥鱼没有 3D 版本，换到它时走原版精灵窗。
+        // 大肥鱼没有 3D 版本，换到它时走上游完整 2D 引擎独立窗口。
         const engine = next.id === 'builtin-dafeiyu' ? 'sprite' : '3d';
         await call('kuro_window_close', { title: PET.title });
         await openPet(engine, next.id);

@@ -3,6 +3,7 @@
  * 大肥鱼在上游不走 3D：它用 catBreed='dafeiyu' 触发 DaFeiYuRenderer，
  * 渲染上游原版 webp 精灵 + 程序化鲸鱼尾巴 / chibi 手 / Live2D 眼神 / 鼠标 / 键盘 / 按键气泡。
  *
+ * 上游依赖已 vendor 到 upstream-dafeiyu/upstream/，CI checkout 后无需 _upstream/。
  * 只 stub 音效（mp3），渲染逻辑逐字保留。
  */
 import { build } from 'esbuild';
@@ -23,7 +24,8 @@ await build({
     name: 'stub-audio',
     setup(builder) {
       builder.onResolve({ filter: /(^|\/)audio$/ }, (args) => {
-        if (args.importer.includes('catEngine')) return { path: audioStub };
+        const importer = args.importer.replace(/\\/g, '/');
+        if (importer.includes('upstream/src/catEngine')) return { path: audioStub };
       });
     },
   }],

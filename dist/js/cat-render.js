@@ -1,8 +1,8 @@
 /**
  * Panel 卡片头像绘制工具（不再是桌宠渲染引擎）。
  *
- * 桌宠窗口已全面 3D 化：6 款角色走上游 KuroCat 的 catEngine3d + Three.js，
- * 大肥鱼走它自己的原版 webp 精灵窗（dafeiyu-render.js）。
+ * 桌宠窗口：6 款角色走上游 KuroCat 的 catEngine3d + Three.js，
+ * 大肥鱼走上游完整 2D 引擎 catEngine.ts（独立窗口）。
  * 这里保留一份紧凑的 Canvas 画法，仅用来给 Panel 列表生成静态缩略图。
  *
  * 坐标：逻辑画布 300x340，猫中心 (150,200)。

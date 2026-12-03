@@ -55,8 +55,8 @@ const WINDOW_OPTIONS = {
   windowType: 'overlay',
 };
 
-// 大肥鱼是上游原版 webp 精灵角色（上游 wants3DNow() 排除它），
-// 用单独窗口跑上游完整 2D 引擎；逻辑画布 420×440 与上游一致。
+// 大肥鱼在上游 wants3DNow() 中被排除，必须走完整 2D 引擎 catEngine.ts；
+// 用单独窗口跑上游原版渲染（尾巴/鼠标/键盘/气泡）；逻辑画布 420×440 与上游一致。
 const WINDOW_OPTIONS_SPRITE = {
   ...WINDOW_OPTIONS,
   width: 420,
@@ -68,7 +68,7 @@ const WINDOW_OPTIONS_SPRITE = {
  * - `3d`:      windowId=`pet3d-<catId>`，title=`KuroCat · 桌宠 3D · <catId>`
  * - `sprite`:  windowId=`pet-<catId>`，title=`KuroCat · 桌宠 · <catId>`（大肥鱼专用）
  * 前缀与 native/window.rs 的 PET_TITLE_PREFIX 对齐，EnumWindows 才能枚举到一键排列。
- * 桌宠已全面 3D 化，不再有 2D Canvas 降级窗口。
+ * 不再有我们自绘的 2D Canvas 降级窗口（大肥鱼例外走上游完整 2D 引擎）。
  */
 export const PET_TITLE_PREFIX = 'KuroCat · 桌宠';
 
@@ -99,7 +99,7 @@ export function currentPet() {
   };
 }
 
-/** 打开一只猫的桌宠窗口：默认 3D，大肥鱼传 'sprite' 走上游原版精灵窗。 */
+/** 打开一只猫的桌宠窗口：默认 3D，大肥鱼传 'sprite' 走上游完整 2D 引擎独立窗口。 */
 export async function openPet(engine = '3d', catId = '') {
   const sprite = isSprite(engine);
   const safeId = String(catId || '').slice(0, 200);

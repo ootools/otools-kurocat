@@ -1,10 +1,7 @@
-// 上游 KuroCat 原版渲染器，仅把 4 张 webp 的打包 import 换成插件内联 data URL，
-// 其余渲染逻辑（鲸鱼尾巴 / chibi 手 / Live2D 眼神）逐字保留。
-import { DAFEIYU_SPRITES } from '../web/js/dafeiyu-assets.js';
-const idleUrl = DAFEIYU_SPRITES.notail_idle;
-const blinkUrl = DAFEIYU_SPRITES.notail_blink;
-const shyUrl = DAFEIYU_SPRITES.notail_shy;
-const happyUrl = DAFEIYU_SPRITES.notail_happy2;
+import idleUrl from './assets/dafeiyu/notail_idle.webp';
+import blinkUrl from './assets/dafeiyu/notail_blink.webp';
+import shyUrl from './assets/dafeiyu/notail_shy.webp';
+import happyUrl from './assets/dafeiyu/notail_happy2.webp';
 
 export interface DaFeiYuLayout {
   logicalW: number;

@@ -29,7 +29,7 @@ function saveOnScreen(list) {
 function isOnScreen(catId) {
   return loadOnScreen().some((item) => item.id === catId);
 }
-/** 桌宠全部 3D（上游真实引擎）；大肥鱼是上游原版 webp 精灵，走独立精灵窗。 */
+/** 6 款猫走上游真实 3D 引擎；大肥鱼走上游完整 2D 引擎，用独立窗口显示。 */
 function engineFor(cat) {
   return cat?.id === 'builtin-dafeiyu' ? 'sprite' : '3d';
 }
@@ -178,7 +178,7 @@ async function toggleCatScreen(catId) {
       const engine = engineFor(cat);
       await openPet(engine, catId);
       saveOnScreen([...list, { id: catId, engine }]);
-      setText('footer', `${cat?.name || catId} 已上屏（${engine === 'sprite' ? '原版精灵' : '3D'} 独立窗口）。`);
+      setText('footer', `${cat?.name || catId} 已上屏（${engine === 'sprite' ? '原版 2D' : '3D'} 独立窗口）。`);
     }
   } catch (error) {
     setText('footer', `上屏操作失败：${error.message}`);
@@ -211,7 +211,7 @@ for (const [id, key, type] of SETTING_FIELDS) {
 
 $('btn-toggle-pet').addEventListener('click', async () => {
   try {
-    // 桌宠全部走上游 3D 引擎；大肥鱼在上游本来就是 webp 精灵，走独立精灵窗。
+    // 6 款猫走上游 3D 引擎；大肥鱼在上游走完整 2D 引擎，用独立窗口显示。
     const snapshot = await call('kuro_state');
     const engine = engineFor(snapshot?.activeCat);
     const windows = await listWindows();

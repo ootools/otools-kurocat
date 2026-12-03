@@ -5,9 +5,9 @@
  *
  * 这一份是上游源码逐字打包，只把音效 stub 掉，渲染逻辑一行不改。
  */
-import { KuroCatEngine } from '../_upstream/KuroCat-main/src/catEngine';
-import type { KeyboardLayoutId } from '../_upstream/KuroCat-main/src/keyboardLayout';
-import type { KeyboardOrientation, TailKeyMode } from '../_upstream/KuroCat-main/src/tailKeyTypes';
+import { KuroCatEngine } from './upstream/src/catEngine';
+import type { KeyboardLayoutId } from './upstream/src/keyboardLayout';
+import type { KeyboardOrientation, TailKeyMode } from './upstream/src/tailKeyTypes';
 
 export interface DafeiyuSettings {
   scale?: number;
