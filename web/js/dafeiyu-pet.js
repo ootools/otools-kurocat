@@ -6,7 +6,7 @@
  */
 import {
   applyTheme, call, closeSelfPet, createPetDrag, currentPet, hideSelfPet, hostInvoke,
-  onThemeChange, resetPetPositions, setPlatformOs, usesNativeWindowOps,
+  onThemeChange, resetPetPositions, setPlatformOs, toError,
 } from './bridge.js';
 import { installDafeiyu } from './dafeiyu-engine.js';
 
@@ -61,12 +61,13 @@ async function refreshState() {
       driver.applySettings(settings);
       driver.setPrivacy(!!next.hook?.privacy);
     }
-    // 全局键鼠钩子只有 Windows 有实现，其他平台别反复重试。
-    if (!hookEnsured && usesNativeWindowOps()) {
+    // 全局键鼠钩子：平台不支持（Linux）就不装；权限没给（macOS 输入监控）
+    // 也不要每 1.5s 重试一次，直接把原因显示出来。
+    if (!hookEnsured && next.hook?.supported !== false) {
       hookEnsured = true;
       call('kuro_hook_install')
         .then(() => call('kuro_hook_pause', { paused: settings.captureInput === false }))
-        .catch(() => { hookEnsured = false; });
+        .catch((error) => showTip(`键鼠监听未启用：${toError(error).message}`, 8000));
     }
     if (!ready) {
       ready = true;

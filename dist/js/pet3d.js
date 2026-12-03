@@ -3,7 +3,7 @@
  */
 import {
   applyTheme, call, closeSelfPet, createPetDrag, currentPet, hideSelfPet, hostInvoke,
-  onThemeChange, openPet, resetPetPositions, setPlatformOs, usesNativeWindowOps, windowControl,
+  onThemeChange, openPet, resetPetPositions, setPlatformOs, toError, windowControl,
 } from './bridge.js';
 import { installPet3D } from './pet3d-engine.js';
 
@@ -71,12 +71,13 @@ async function refreshState() {
       driver.setCat(state.cat, false);
       driver.privacy(state.privacy);
     }
-    // 全局键鼠钩子只有 Windows 有实现，其他平台别反复重试（每 1.5s 一次空 IPC）。
-    if (!hookEnsured && usesNativeWindowOps()) {
+    // 全局键鼠钩子：平台不支持（Linux）就不装；权限没给（macOS 输入监控）也
+    // 不要每 1.5s 重试一次，直接把原因显示出来。
+    if (!hookEnsured && next.hook?.supported !== false) {
       hookEnsured = true;
       call('kuro_hook_install')
         .then(() => call('kuro_hook_pause', { paused: settings.captureInput === false }))
-        .catch(() => { hookEnsured = false; });
+        .catch((error) => showTip(`键鼠监听未启用：${toError(error).message}`, 8000));
     }
     if (!ready) {
       ready = true;
