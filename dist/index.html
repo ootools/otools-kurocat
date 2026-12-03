@@ -34,6 +34,7 @@
       <button class="tab" data-view="ai" role="tab">AI 定制</button>
       <button class="tab" data-view="companion" role="tab">编程伴侣</button>
       <button class="tab" data-view="mcp" role="tab">MCP</button>
+      <button class="tab" data-view="about" role="tab">关于</button>
     </nav>
 
     <main>
@@ -147,6 +148,28 @@
         <div class="card">
           <h2>工具一览</h2>
           <div id="mcp-tools" class="tool-list"></div>
+        </div>
+      </section>
+
+      <section class="view" data-view="about">
+        <div class="card about-card">
+          <h2>关于本插件</h2>
+          <p class="notice">本插件<strong>不是 KuroCat 官方原版</strong>，而是基于上游开源项目二次开发的 OTools 移植版。
+            主要工作是把桌宠能力适配到 OTools 平台：Panel 管理页 + 透明自定义窗口、宿主 MCP 网关、
+            宿主统一 AI 接口，以及 YoYoCode 事件 webhook 一键接入，方便在 OTools 中直接使用。</p>
+          <p class="hint">上游 KuroCat 由 qianyiai 开发并开源，版权与商标归原作者所有；本移植版遵循上游开源协议。</p>
+          <div class="link-list">
+            <a class="link-item" href="https://github.com/ootools/otools-kurocat" target="_blank" rel="noopener noreferrer">
+              <span class="link-label">本项目开源地址</span>
+              <code>github.com/ootools/otools-kurocat</code>
+              <span class="link-arrow">↗</span>
+            </a>
+            <a class="link-item" href="https://github.com/qianyiai/KuroCat" target="_blank" rel="noopener noreferrer">
+              <span class="link-label">上游项目开源地址</span>
+              <code>github.com/qianyiai/KuroCat</code>
+              <span class="link-arrow">↗</span>
+            </a>
+          </div>
         </div>
       </section>
     </main>

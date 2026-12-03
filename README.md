@@ -3,6 +3,9 @@
 把 [KuroCat](https://github.com/qianyiai/KuroCat) 的桌面陪伴 + AI 编程伴侣体验移植成
 **独立的 OTools 插件**（与宿主平级的仓库，不放进 `otools/plugins/`）。
 
+> 本插件不是 KuroCat 官方原版，而是基于上游开源项目的二次开发，主要做 OTools 平台适配。
+> 本项目开源地址：<https://github.com/ootools/otools-kurocat>；上游项目开源地址：<https://github.com/qianyiai/KuroCat>。
+
 形态：`openMode: "panel"` 的 Panel 管理页 + 宿主托管的透明自定义窗口（`windowType: "overlay"`），
 原生 cdylib 提供全局输入钩子、本机状态服务、MCP 工具和 YoYoCode 一键接入。
 
