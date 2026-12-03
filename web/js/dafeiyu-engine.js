@@ -17531,6 +17531,8 @@ var KuroCatEngine = class {
 var DafeiyuDriver = class {
   engine;
   settings = {};
+  /** 窗口隐藏/关闭后不再发声。 */
+  audioVisible = true;
   constructor(canvas) {
     this.engine = new KuroCatEngine(canvas, { embedded: true });
     this.engine.catBreed = "dafeiyu";
@@ -17562,10 +17564,20 @@ var DafeiyuDriver = class {
       material: ["silver", "gold", "rose", "cobalt", "obsidian", "cream", "crimson"].includes(material) ? material : "silver"
     });
     catAudio.setEnabled(this.settings.sound !== false);
-    catAudio.setMuted(!!this.settings.muted);
     catAudio.setMasterVolume(Number(this.settings.volume ?? 1));
     catAudio.setTypingSoundEnabled(!!this.settings.typingSound);
     catAudio.setIdlePurrEnabled(!!this.settings.idlePurr);
+    this.syncAudioMuted();
+  }
+  /** 窗口隐藏/关闭时静音，覆盖打字音、呼噜、猫条等所有上游音效。 */
+  setAudioVisible(visible) {
+    const next = Boolean(visible);
+    if (this.audioVisible === next) return;
+    this.audioVisible = next;
+    this.syncAudioMuted();
+  }
+  syncAudioMuted() {
+    catAudio.setMuted(!this.audioVisible || !!this.settings.muted);
   }
   setPrivacy(active) {
     this.engine.setPrivacyMode(active);

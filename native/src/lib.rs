@@ -181,6 +181,7 @@ pub fn dispatch(method: &str, payload: Value) -> Value {
             Err(e) => err(e),
         },
         "kuro_window_drag_end" => ok(window::end()),
+        "kuro_window_visible" => ok(window::visible(&string_arg(&payload, "title"))),
         "kuro_window_hide" => {
             let title = string_arg(&payload, "title");
             match window::hide(if title.is_empty() {
@@ -318,6 +319,7 @@ mod tests {
             "kuro_window_drag_move",
             "kuro_window_drag_end",
             "kuro_window_hide",
+            "kuro_window_visible",
             "kuro_window_close",
             "kuro_window_reset_position",
             "kuro_window_arrange",

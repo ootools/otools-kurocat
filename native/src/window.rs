@@ -73,6 +73,10 @@ mod platform {
         unsafe { ShowWindow(hwnd as HWND, SW_HIDE) };
     }
 
+    pub fn is_visible(hwnd: usize) -> bool {
+        unsafe { IsWindowVisible(hwnd as HWND) != 0 }
+    }
+
     pub fn close(hwnd: usize) {
         // 走 WM_CLOSE 才会触发 Tauri 的 CloseRequested，宿主能顺带清掉窗口注册表。
         unsafe { PostMessageW(hwnd as HWND, WM_CLOSE, 0, 0) };
@@ -157,6 +161,9 @@ mod platform {
     }
     pub fn move_to(_hwnd: usize, _x: i32, _y: i32) {}
     pub fn hide(_hwnd: usize) {}
+    pub fn is_visible(_hwnd: usize) -> bool {
+        true
+    }
     pub fn close(_hwnd: usize) {}
     pub fn screen_size() -> (i32, i32) {
         (1920, 1080)
@@ -262,6 +269,24 @@ pub fn cursor(title: &str) -> Value {
             "inside": inside,
         }),
         None => json!({ "available": false, "x": 0.5, "y": 0.5, "inside": false }),
+    }
+}
+
+/// 查询宠物窗口是否真的显示着。隐藏（右键「隐藏窗口」）或已关闭时返回 false，
+/// 前端据此把该猫的音效静音：音效只应该从看得见的猫身上发出来。
+/// 非 Windows 平台没有窗口句柄，返回 available:false，前端按可见处理。
+pub fn visible(title: &str) -> Value {
+    #[cfg(windows)]
+    {
+        let shown = platform::find_window(title)
+            .map(platform::is_visible)
+            .unwrap_or(false);
+        json!({ "available": true, "visible": shown })
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = title;
+        json!({ "available": false, "visible": true })
     }
 }
 

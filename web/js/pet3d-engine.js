@@ -50468,6 +50468,8 @@ var Pet3DDriver = class {
   scenes = new SceneManager();
   settings = {};
   cat = null;
+  /** 窗口是否真的显示着：隐藏/关闭的猫不应发出任何声音。 */
+  audioVisible = true;
   constructor(canvas, host) {
     this.engine = new KuroCatEngine3D(canvas, { embedded: true, stageHost: host });
     this.engine.setSceneExtension(this.scenes);
@@ -50500,10 +50502,23 @@ var Pet3DDriver = class {
       ["W", "A", "S", "D", "ENTER"]
     );
     catAudio.setEnabled(this.settings.sound !== false);
-    catAudio.setMuted(!!this.settings.muted);
     catAudio.setMasterVolume(Number(this.settings.volume ?? 1));
     catAudio.setTypingSoundEnabled(!!this.settings.typingSound);
     catAudio.setIdlePurrEnabled(!!this.settings.idlePurr);
+    this.syncAudioMuted();
+  }
+  /**
+   * 窗口被右键「隐藏」或关闭时静音。走 catAudio 的 muted 分支，
+   * 打字音/呼噜/猫条/哞叫等所有引擎内音效都会被同一个开关挡住。
+   */
+  setAudioVisible(visible) {
+    const next = Boolean(visible);
+    if (this.audioVisible === next) return;
+    this.audioVisible = next;
+    this.syncAudioMuted();
+  }
+  syncAudioMuted() {
+    catAudio.setMuted(!this.audioVisible || !!this.settings.muted);
   }
   setCat(cat, animate = false) {
     this.cat = cat;

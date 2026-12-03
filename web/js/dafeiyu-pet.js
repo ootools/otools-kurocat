@@ -133,6 +133,17 @@ async function pollCursor() {
   } catch (_) { /* 原生后端未就绪时静默重试 */ }
 }
 
+// 音效只从显示中的猫发出；native 查不到窗口时退回页面可见性。
+async function pollVisibility() {
+  if (!driver) return;
+  try {
+    const result = await call('kuro_window_visible', { title: PET.title });
+    driver.setAudioVisible(result?.available ? !!result.visible : !document.hidden);
+  } catch (_) {
+    driver.setAudioVisible(!document.hidden);
+  }
+}
+
 // ── 交互 ──────────────────────────────────────────────────────────────────
 canvas.addEventListener('pointermove', (event) => {
   const rect = canvas.getBoundingClientRect();
@@ -180,7 +191,10 @@ menu.addEventListener('click', async (event) => {
     if (action.startsWith('mood:')) driver?.mood(action.slice(5));
     else if (action === 'pause') await togglePauseGuard();
     else if (action === 'reset-pos') await resetPetPositions(PET.title);
-    else if (action === 'hide') await hideSelfPet();
+    else if (action === 'hide') {
+      driver?.setAudioVisible(false);
+      await hideSelfPet();
+    }
     else if (action === 'close') await closeSelfPet();
     else if (action === 'panel') {
       await hostInvoke('request_panel_open_plugin', {
@@ -203,5 +217,6 @@ onThemeChange(() => applyTheme());
 setInterval(pollInput, 40);
 setInterval(pollActions, 200);
 setInterval(pollCursor, 50);
+setInterval(pollVisibility, 400);
 setInterval(refreshState, 1500);
 applyTheme();

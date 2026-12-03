@@ -36,6 +36,8 @@ export interface DafeiyuSettings {
 export class DafeiyuDriver {
   private readonly engine: KuroCatEngine;
   private settings: DafeiyuSettings = {};
+  /** 窗口隐藏/关闭后不再发声。 */
+  private audioVisible = true;
 
   constructor(canvas: HTMLCanvasElement) {
     this.engine = new KuroCatEngine(canvas, { embedded: true });
@@ -72,10 +74,22 @@ export class DafeiyuDriver {
     });
     // 声音：总开关 / 静音 / 音量 / 打字音效 / 待机呼噜
     catAudio.setEnabled(this.settings.sound !== false);
-    catAudio.setMuted(!!this.settings.muted);
     catAudio.setMasterVolume(Number(this.settings.volume ?? 1));
     catAudio.setTypingSoundEnabled(!!this.settings.typingSound);
     catAudio.setIdlePurrEnabled(!!this.settings.idlePurr);
+    this.syncAudioMuted();
+  }
+
+  /** 窗口隐藏/关闭时静音，覆盖打字音、呼噜、猫条等所有上游音效。 */
+  public setAudioVisible(visible: boolean): void {
+    const next = Boolean(visible);
+    if (this.audioVisible === next) return;
+    this.audioVisible = next;
+    this.syncAudioMuted();
+  }
+
+  private syncAudioMuted(): void {
+    catAudio.setMuted(!this.audioVisible || !!this.settings.muted);
   }
 
   public setPrivacy(active: boolean): void {

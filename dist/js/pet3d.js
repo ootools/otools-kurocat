@@ -182,6 +182,19 @@ async function pollCursor() {
   } catch (_) { /* 原生后端未就绪时静默重试 */ }
 }
 
+// 音效只从「看得见的猫」发出：右键隐藏窗口后 native 查到 IsWindowVisible=false，
+// 立刻静音；重新召唤回来再恢复。native 不可用时退回页面可见性判断。
+async function pollVisibility() {
+  if (!driver) return;
+  try {
+    const result = await call('kuro_window_visible', { title: PET.title });
+    const visible = result?.available ? !!result.visible : !document.hidden;
+    driver.setAudioVisible(visible);
+  } catch (_) {
+    driver.setAudioVisible(!document.hidden);
+  }
+}
+
 async function togglePause() {
   try {
     const status = await call('kuro_hook_status');
@@ -266,7 +279,11 @@ menu.addEventListener('click', async (event) => {
     else if (action === 'reset-pos') await resetPetPositions(PET.title);
     else if (action === 'panel') {
       await hostInvoke('request_panel_open_plugin', { pluginRef: 'otools-kurocat', silent: false, files: null });
-    } else if (action === 'hide') await hideSelfPet();
+    } else if (action === 'hide') {
+      // 先静音再隐藏，避免这 400ms 轮询间隔里还在响。
+      driver?.setAudioVisible(false);
+      await hideSelfPet();
+    }
     else if (action === 'close') await closeSelfPet();
   } catch (_) {}
   refreshState();
@@ -298,4 +315,5 @@ window.addEventListener('storage', (event) => {
 setInterval(pollInput, 30);
 setInterval(pollActions, 200);
 setInterval(pollCursor, 50);
+setInterval(pollVisibility, 400);
 setInterval(refreshState, 1500);

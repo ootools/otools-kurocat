@@ -176,6 +176,12 @@ def main() -> None:
     else:
         check("无窗口时回退中心", cursor["x"] == 0.5 and cursor["y"] == 0.5, str(cursor))
 
+    # 窗口可见性：隐藏的猫不应播放音效；无窗口时必须明确返回不可见。
+    visibility = data("kuro_window_visible", {"title": "__kurocat_smoke_no_window__"})
+    check("窗口可见性信封", isinstance(visibility.get("visible"), bool), str(visibility))
+    if visibility.get("available"):
+        check("无窗口时判定不可见", visibility["visible"] is False, str(visibility))
+
     # 多猫一键排列：CI 无窗口时返回 0；本机若有真实宠物窗口，坐标必须落在屏幕内。
     arranged = data("kuro_window_arrange")
     check("一键排列信封", arranged.get("arranged", -1) >= 0, str(arranged))
