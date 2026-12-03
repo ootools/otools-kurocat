@@ -2,7 +2,7 @@
  * 大肥鱼桌宠窗口：跑上游 KuroCat 完整 2D 引擎（dafeiyu-engine.js），
  * catBreed='dafeiyu' 时引擎内部启用 DaFeiYuRenderer：原版 webp 精灵 +
  * 程序化鲸鱼尾巴 / chibi 手 / Live2D 眼神 / 鼠标 / 键盘 / 按键气泡。
- * 这跟上游截图是同一套渲染代码，只是音效被 stub 掉。
+ * 这跟上游截图是同一套渲染代码；音效改走本地 WebAudio 合成（不再依赖 mp3）。
  */
 import {
   applyTheme, call, closeSelfPet, createPetDrag, currentPet, hideSelfPet, hostInvoke,
