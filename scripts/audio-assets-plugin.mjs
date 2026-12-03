@@ -23,14 +23,21 @@ export function audioAssetsPlugin() {
   return {
     name: 'audio-assets',
     setup(build) {
-      build.onResolve({ filter: /\?url$/ }, (args) => ({
-        path: path.resolve(path.dirname(args.importer), args.path.replace(/\?url$/, '')),
-        namespace: 'audio-url-asset',
-      }));
+      build.onResolve({ filter: /\?url$/ }, (args) => {
+        // 用稳定的相对路径作为虚拟模块 id：esbuild 会把 namespace:path 写进产物注释，
+        // 若这里放绝对路径，每台机器重建都会产生一堆本机路径噪声 diff。
+        const relative = args.path.replace(/\?url$/, '').replace(/\\/g, '/');
+        return {
+          path: relative,
+          namespace: 'audio-url-asset',
+          pluginData: { fullPath: path.resolve(path.dirname(args.importer), relative) },
+        };
+      });
 
       build.onLoad({ filter: /.*/, namespace: 'audio-url-asset' }, (args) => {
-        const mime = MIME[path.extname(args.path).toLowerCase()] || 'application/octet-stream';
-        const base64 = fs.readFileSync(args.path).toString('base64');
+        const fullPath = args.pluginData?.fullPath || path.resolve(args.path);
+        const mime = MIME[path.extname(fullPath).toLowerCase()] || 'application/octet-stream';
+        const base64 = fs.readFileSync(fullPath).toString('base64');
         return { contents: `data:${mime};base64,${base64}`, loader: 'text' };
       });
 
