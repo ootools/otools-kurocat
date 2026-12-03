@@ -151,18 +151,27 @@ impl Cat {
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
-#[serde(default)]
+// 前端和 MCP 都用 camelCase；老版本落盘的文件是 snake_case，用 alias 兼容读取。
+#[serde(default, rename_all = "camelCase")]
 pub struct Settings {
     pub scale: f64,
     pub opacity: f64,
+    #[serde(alias = "always_on_top")]
     pub always_on_top: bool,
+    #[serde(alias = "click_through")]
     pub click_through: bool,
     pub sound: bool,
+    #[serde(alias = "capture_input")]
     pub capture_input: bool,
+    #[serde(alias = "show_key_bubble")]
     pub show_key_bubble: bool,
+    #[serde(alias = "idle_sleep_secs")]
     pub idle_sleep_secs: u64,
+    #[serde(alias = "status_enabled")]
     pub status_enabled: bool,
+    #[serde(alias = "status_port")]
     pub status_port: u16,
+    #[serde(alias = "show_status_bubble")]
     pub show_status_bubble: bool,
     pub locale: String,
 }
@@ -547,6 +556,29 @@ mod tests {
         let cats = builtin_cats();
         assert_eq!(cats.len(), 3);
         assert!(cats.iter().all(|c| !c.id.is_empty() && c.scale == 1.0));
+    }
+
+    #[test]
+    fn settings_json_uses_camel_case_and_accepts_legacy_keys() {
+        let settings = Settings::default();
+        let value = serde_json::to_value(&settings).unwrap();
+        assert!(value.get("alwaysOnTop").is_some());
+        assert!(value.get("statusPort").is_some());
+        assert!(value.get("showStatusBubble").is_some());
+
+        let modern: Settings = serde_json::from_value(json!({
+            "alwaysOnTop": false, "statusPort": 28000, "captureInput": false
+        })).unwrap();
+        assert!(!modern.always_on_top);
+        assert_eq!(modern.status_port, 28000);
+        assert!(!modern.capture_input);
+
+        let legacy: Settings = serde_json::from_value(json!({
+            "always_on_top": false, "status_port": 28001, "capture_input": false
+        })).unwrap();
+        assert!(!legacy.always_on_top);
+        assert_eq!(legacy.status_port, 28001);
+        assert!(!legacy.capture_input);
     }
 
     #[test]

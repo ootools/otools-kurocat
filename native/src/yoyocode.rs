@@ -173,12 +173,8 @@ pub fn configure(explicit: Option<&str>) -> Result<Value, String> {
         .as_str()
         .ok_or_else(|| "状态服务未启动".to_string())?
         .to_string();
-    let port = endpoint["url"]
-        .as_str()
-        .and_then(|u| u.split(':').nth(3))
-        .and_then(|p| p.split('/').next())
-        .and_then(|p| p.parse::<u16>().ok())
-        .unwrap_or(27422);
+    // 端口取设置的真源；不要从 URL split(':') 猜（http://127.0.0.1:27432/... 只有 3 段）。
+    let port = crate::store::settings()["statusPort"].as_u64().unwrap_or(27422) as u16;
     let path = resolve_path(explicit)?;
     let conn = connect(&path)?;
     let mut webhooks = read_webhooks(&conn)?;

@@ -2,7 +2,7 @@
  * 透明宠物窗口：轮询 native 输入/动作/状态，绘制猫咪并处理交互。
  * 这条窗口与 Panel 是同一个插件实例，共享 native 存储与设置。
  */
-import { applyTheme, call, onThemeChange, windowControl } from './bridge.js';
+import { applyTheme, call, hostInvoke, onThemeChange, windowControl } from './bridge.js';
 import { drawCat, keyLabel } from './cat-render.js';
 
 const canvas = document.getElementById('cat');
@@ -205,8 +205,12 @@ menu.addEventListener('click', async (event) => {
     } else if (action === 'close') {
       await windowControl('close');
     } else if (action === 'panel') {
-      await windowControl('show');
-      await windowControl('set_focus');
+      // 不是把宠物窗口置前，而是请求宿主显示 Panel 并打开本插件页。
+      await hostInvoke('request_panel_open_plugin', {
+        pluginRef: 'otools-kurocat',
+        silent: false,
+        files: null,
+      });
     }
   } catch (_) { /* 交互错误不打断动画 */ }
   refreshState();

@@ -71,6 +71,11 @@ def main() -> None:
     switched = data("kuro_switch_cat", {"id": "builtin-orange"})
     check("切换猫咪", switched["active"] == "builtin-orange")
 
+    settings = data("kuro_set_settings", {"patch": {"captureInput": False, "statusPort": 28001}})
+    check("设置使用 camelCase", settings.get("captureInput") is False and settings.get("statusPort") == 28001, str(settings))
+    # 宿主可能已经占用默认 27422，冒烟测试改用独立端口，结束后恢复。
+    data("kuro_set_settings", {"patch": {"captureInput": True, "statusPort": 27432}})
+
     tools = data("__otools_mcp_tools__")["tools"]
     names = {tool["name"] for tool in tools}
     check("MCP 十项工具", len(names) >= 10 and "upsert_cat" in names, str(sorted(names)))
@@ -127,6 +132,7 @@ def main() -> None:
 
     data("kuro_clear_status_all")
     data("kuro_switch_cat", {"id": original_active})
+    data("kuro_set_settings", {"patch": {"statusPort": 27422}})
     print(f"\n{passed} 项冒烟通过。")
 
 
