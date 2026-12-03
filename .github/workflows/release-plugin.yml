@@ -59,6 +59,7 @@ jobs:
         shell: bash
         run: |
           cargo build --release --manifest-path native/Cargo.toml --target-dir native/target
+          mkdir -p lib
           cp native/target/release/otools_kurocat_native.dll lib/Windows.dll
 
       - name: 打包并校验
