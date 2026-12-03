@@ -47497,6 +47497,48 @@ var BUILTIN_WEB_CATS = [
   }
 ];
 
+// upstream3d/deskProp.ts
+var DeskProp = class {
+  group = new Group();
+  materials = [];
+  constructor() {
+    const topMat = new MeshBasicMaterial({ color: "#c9a479" });
+    const frontMat = new MeshBasicMaterial({ color: "#a67d54" });
+    const edgeMat = new MeshBasicMaterial({ color: "#8d6747" });
+    const grainMat = new MeshBasicMaterial({ color: "#b89068", transparent: true, opacity: 0.55 });
+    this.materials.push(topMat, frontMat, edgeMat, grainMat);
+    const top = new Mesh(new BoxGeometry(3, 0.08, 1.25), topMat);
+    top.position.set(-0.1, -0.04, 1.02);
+    const front = new Mesh(new BoxGeometry(3, 0.1, 0.055), frontMat);
+    front.position.set(-0.1, -0.05, 1.65);
+    const rightEdge = new Mesh(new BoxGeometry(0.055, 0.1, 1.25), edgeMat);
+    rightEdge.position.set(1.4, -0.05, 1.02);
+    this.group.add(top, front, rightEdge);
+    for (const z of [0.72, 1.02, 1.32]) {
+      const grain = new Mesh(new PlaneGeometry(2.9, 0.018), grainMat);
+      grain.rotation.x = -Math.PI / 2;
+      grain.position.set(-0.1, 1e-3, z);
+      this.group.add(grain);
+    }
+    this.group.renderOrder = 25;
+    this.group.visible = false;
+  }
+  placeAt(home) {
+    this.group.position.set(home.x, home.y, home.z);
+  }
+  setVisible(on) {
+    this.group.visible = on;
+  }
+  dispose() {
+    this.group.traverse((obj) => {
+      const mesh = obj;
+      mesh.geometry?.dispose();
+    });
+    for (const mat of this.materials) mat.dispose();
+    this.group.clear();
+  }
+};
+
 // upstream3d/cupPushScene.ts
 var IDLE_TRIGGER_SEC = 3.2;
 var SNEAK_INTERVAL_SEC = 1.6;
@@ -47511,8 +47553,7 @@ function smooth(u) {
 }
 var CupPushScene = class {
   /** 桌面道具：切入本场景时替换掉上游的键盘鼠标。 */
-  table = new Group();
-  tableMaterials = [];
+  desk = new DeskProp();
   group = new Group();
   cup = new Group();
   shadow;
@@ -47573,26 +47614,6 @@ var CupPushScene = class {
     this.shadow.rotation.x = -Math.PI / 2;
     this.shadow.position.y = 4e-3;
     this.group.add(this.shadow);
-    const topMat = new MeshBasicMaterial({ color: "#c9a479" });
-    const frontMat = new MeshBasicMaterial({ color: "#a67d54" });
-    const edgeMat = new MeshBasicMaterial({ color: "#8d6747" });
-    const grainMat = new MeshBasicMaterial({ color: "#b89068", transparent: true, opacity: 0.55 });
-    this.tableMaterials.push(topMat, frontMat, edgeMat, grainMat);
-    const top = new Mesh(new BoxGeometry(3, 0.08, 1.25), topMat);
-    top.position.set(-0.1, -0.04, 1.02);
-    const front = new Mesh(new BoxGeometry(3, 0.1, 0.055), frontMat);
-    front.position.set(-0.1, -0.05, 1.65);
-    const rightEdge = new Mesh(new BoxGeometry(0.055, 0.1, 1.25), edgeMat);
-    rightEdge.position.set(1.4, -0.05, 1.02);
-    this.table.add(top, front, rightEdge);
-    for (const z of [0.72, 1.02, 1.32]) {
-      const grain = new Mesh(new PlaneGeometry(2.9, 0.018), grainMat);
-      grain.rotation.x = -Math.PI / 2;
-      grain.position.set(-0.1, 1e-3, z);
-      this.table.add(grain);
-    }
-    this.table.renderOrder = 25;
-    this.table.visible = false;
     this.group.visible = false;
     this.group.renderOrder = 26;
   }
@@ -47601,14 +47622,14 @@ var CupPushScene = class {
     this.enabled = on;
     if (!on) {
       this.group.visible = false;
-      this.table.visible = false;
+      this.desk.setVisible(false);
       this.phase = "wait";
       this.phaseTime = 0;
     } else if (!this.attached) {
       this.pendingEnable = true;
     } else {
       this.group.visible = true;
-      this.table.visible = true;
+      this.desk.setVisible(true);
       this.phase = "wait";
       this.phaseTime = 0;
       this.pushed = 0;
@@ -47638,8 +47659,8 @@ var CupPushScene = class {
       this.start.set(this.home.x + 1.02, 0, this.home.z + 0.9);
       this.cupPos.copy(this.start);
       this.restPaw.set(this.home.x + 0.28, 0.34, this.home.z + 0.62);
-      this.table.position.set(this.home.x, this.home.y, this.home.z);
-      ctx.scene.add(this.table);
+      this.desk.placeAt(this.home);
+      ctx.scene.add(this.desk.group);
       ctx.scene.add(this.group);
       this.applyCupTransform();
       if (this.pendingEnable) {
@@ -47781,28 +47802,284 @@ var CupPushScene = class {
       mesh.geometry?.dispose();
     });
     for (const mat of this.cupMaterials) mat.dispose();
-    for (const mat of this.tableMaterials) mat.dispose();
     this.shadowMat.dispose();
-    this.table.traverse((obj) => {
+    this.desk.dispose();
+    this.group.clear();
+  }
+};
+
+// upstream3d/yarnScene.ts
+var IDLE_TRIGGER_SEC2 = 4.5;
+var PLAY_INTERVAL_SEC = 2.2;
+var REACH_SEC2 = 0.45;
+var BAT_SEC = 0.35;
+var ROLL_SEC = 1.3;
+var RESET_SEC = 0.75;
+var FREEZE_SEC2 = 1.1;
+var BALL_R = 0.17;
+var ROLL_DISTANCE = 0.72;
+function smooth2(u) {
+  const x = Math.max(0, Math.min(1, u));
+  return x * x * (3 - 2 * x);
+}
+var YarnScene = class {
+  desk = new DeskProp();
+  group = new Group();
+  ball = new Group();
+  shadow;
+  shadowMat;
+  ballMaterials = [];
+  home = new Vector3();
+  ballHome = new Vector3();
+  ballPos = new Vector3();
+  pawOut = new Vector3();
+  gazeOut = new Vector3();
+  restPawL = new Vector3();
+  restPawR = new Vector3();
+  attached = false;
+  pendingEnable = false;
+  enabled = false;
+  phase = "wait";
+  phaseTime = 0;
+  nextPlayAt = IDLE_TRIGGER_SEC2;
+  lastInputTick = -1;
+  /** 本次拨球用哪只爪；每次玩完换手。 */
+  side = "R";
+  /** 球被拨开的方向：右爪向左拨(-1)，左爪向右拨(+1)。 */
+  rollDir = -1;
+  /** 球沿 X 相对原位的偏移。 */
+  rollX = 0;
+  ballY = 0;
+  opacity = 1;
+  constructor() {
+    const yarnMat = new MeshBasicMaterial({ color: "#e87aa6" });
+    const wrapMat = new MeshBasicMaterial({ color: "#c4527f" });
+    const tailMat = new MeshBasicMaterial({ color: "#f09ab9" });
+    const needleMat = new MeshBasicMaterial({ color: "#d9dde8" });
+    this.ballMaterials.push(yarnMat, wrapMat, tailMat, needleMat);
+    const core = new Mesh(new SphereGeometry(BALL_R, 28, 20), yarnMat);
+    this.ball.add(core);
+    const wrapSpecs = [
+      [0, 0, 0],
+      [Math.PI / 2.6, 0.3, 0],
+      [0, Math.PI / 2.4, 0.4]
+    ];
+    for (const [rx, ry, rz] of wrapSpecs) {
+      const ring = new Mesh(new TorusGeometry(BALL_R * 0.99, 0.012, 8, 32), wrapMat);
+      ring.rotation.set(rx, ry, rz);
+      this.ball.add(ring);
+    }
+    const tailCurve = new CatmullRomCurve3([
+      new Vector3(BALL_R * 0.85, -0.02, 0.02),
+      new Vector3(BALL_R * 1.5, -0.06, 0.1),
+      new Vector3(BALL_R * 2.1, -0.1, -0.04),
+      new Vector3(BALL_R * 2.6, -0.02, -0.14)
+    ]);
+    const tail = new Mesh(new TubeGeometry(tailCurve, 18, 0.01, 6, false), tailMat);
+    this.ball.add(tail);
+    const needle = new Mesh(new CylinderGeometry(8e-3, 8e-3, BALL_R * 2.6, 8), needleMat);
+    needle.rotation.z = Math.PI / 2.7;
+    needle.position.set(0.02, BALL_R * 0.55, -0.03);
+    this.ball.add(needle);
+    this.group.add(this.ball);
+    this.shadowMat = new MeshBasicMaterial({
+      color: "#1d2b3a",
+      transparent: true,
+      opacity: 0.26,
+      depthWrite: false
+    });
+    this.shadow = new Mesh(new CircleGeometry(BALL_R * 1.5, 24), this.shadowMat);
+    this.shadow.rotation.x = -Math.PI / 2;
+    this.shadow.position.y = 4e-3;
+    this.group.add(this.shadow);
+    this.group.visible = false;
+    this.group.renderOrder = 26;
+  }
+  setEnabled(on) {
+    this.enabled = on;
+    if (!on) {
+      this.group.visible = false;
+      this.desk.setVisible(false);
+      this.phase = "wait";
+      this.phaseTime = 0;
+    } else if (!this.attached) {
+      this.pendingEnable = true;
+    } else {
+      this.group.visible = true;
+      this.desk.setVisible(true);
+      this.phase = "wait";
+      this.phaseTime = 0;
+      this.rollX = 0;
+      this.ballY = 0;
+      this.opacity = 1;
+      this.lastInputTick = -1;
+      this.nextPlayAt = IDLE_TRIGGER_SEC2;
+      this.applyBallTransform();
+    }
+  }
+  isEnabled() {
+    return this.enabled;
+  }
+  active() {
+    return this.enabled && (this.phase === "reach" || this.phase === "bat" || this.phase === "roll" || this.phase === "freeze" || this.phase === "reset");
+  }
+  hideDesk() {
+    return this.enabled;
+  }
+  step(ctx) {
+    if (!this.attached) {
+      this.attached = true;
+      this.home.copy(ctx.home);
+      this.ballHome.set(this.home.x + 0.4, 0, this.home.z + 1.03);
+      this.ballPos.copy(this.ballHome);
+      this.restPawR.set(this.home.x + 0.28, 0.34, this.home.z + 0.62);
+      this.restPawL.set(this.home.x - 0.28, 0.34, this.home.z + 0.62);
+      this.desk.placeAt(this.home);
+      ctx.scene.add(this.desk.group);
+      ctx.scene.add(this.group);
+      this.applyBallTransform();
+      if (this.pendingEnable) {
+        this.pendingEnable = false;
+        this.setEnabled(true);
+      }
+      return;
+    }
+    if (!this.enabled) return;
+    const inputHappened = this.lastInputTick >= 0 && ctx.inputTick !== this.lastInputTick;
+    this.lastInputTick = ctx.inputTick;
+    if (inputHappened) {
+      this.nextPlayAt = ctx.idleSec + IDLE_TRIGGER_SEC2;
+      if (this.phase === "reach" || this.phase === "bat" || this.phase === "roll" || this.phase === "reset") {
+        this.phase = "freeze";
+        this.phaseTime = 0;
+      }
+    }
+    this.phaseTime += ctx.dt;
+    switch (this.phase) {
+      case "wait":
+        if (ctx.idleSec >= this.nextPlayAt) {
+          this.side = this.side === "R" ? "L" : "R";
+          this.rollDir = this.side === "R" ? -1 : 1;
+          this.phase = "reach";
+          this.phaseTime = 0;
+        }
+        break;
+      case "reach":
+        if (this.phaseTime >= REACH_SEC2) {
+          this.phase = "bat";
+          this.phaseTime = 0;
+        }
+        break;
+      case "bat": {
+        const u = Math.min(1, this.phaseTime / BAT_SEC);
+        this.rollX = this.rollDir * ROLL_DISTANCE * 0.18 * smooth2(u);
+        this.ballY = 0.06 * Math.sin(Math.PI * u);
+        if (u >= 1) {
+          this.phase = "roll";
+          this.phaseTime = 0;
+        }
+        break;
+      }
+      case "roll": {
+        const u = Math.min(1, this.phaseTime / ROLL_SEC);
+        this.rollX = this.rollDir * ROLL_DISTANCE * (0.18 + 0.82 * smooth2(u));
+        this.ballY = Math.abs(Math.sin(u * Math.PI * 2.2)) * 0.11 * (1 - u * 0.6);
+        if (u >= 1) {
+          this.phase = "reset";
+          this.phaseTime = 0;
+        }
+        break;
+      }
+      case "reset": {
+        const u = Math.min(1, this.phaseTime / RESET_SEC);
+        const from = this.rollDir * ROLL_DISTANCE;
+        this.rollX = from * (1 - smooth2(u));
+        this.ballY = 0.03 * Math.sin(Math.PI * u);
+        if (u >= 1) {
+          this.rollX = 0;
+          this.ballY = 0;
+          this.phase = "wait";
+          this.phaseTime = 0;
+          this.nextPlayAt = ctx.idleSec + PLAY_INTERVAL_SEC;
+        }
+        break;
+      }
+      case "freeze":
+        if (this.phaseTime >= FREEZE_SEC2) {
+          this.phase = "reset";
+          this.phaseTime = 0;
+        }
+        break;
+    }
+    this.applyBallTransform();
+  }
+  applyBallTransform() {
+    this.ballPos.set(this.ballHome.x + this.rollX, this.ballHome.y + this.ballY + BALL_R, this.ballHome.z);
+    this.ball.position.copy(this.ballPos);
+    this.ball.rotation.z = -this.rollX / BALL_R;
+    this.ball.rotation.y += 0;
+    for (const mat of this.ballMaterials) {
+      mat.transparent = this.opacity < 1;
+      mat.opacity = this.opacity;
+    }
+    this.shadow.position.set(this.ballPos.x, 4e-3, this.ballPos.z);
+    this.shadowMat.opacity = 0.26 * this.opacity * (1 - Math.min(1, Math.abs(this.rollX) / (ROLL_DISTANCE * 2)));
+  }
+  /** 拨球时伸对应侧的爪子；reach 先到位、bat 再推球，roll 起就缩回。 */
+  pawTarget(side) {
+    if (!this.enabled || side !== this.side) return null;
+    if (this.phase !== "reach" && this.phase !== "bat") return null;
+    const reach = this.phase === "reach" ? smooth2(this.phaseTime / REACH_SEC2) : 1;
+    const rest = side === "R" ? this.restPawR : this.restPawL;
+    const contactX = this.ballPos.x - this.rollDir * BALL_R * 0.55;
+    const contactY = this.ballPos.y + BALL_R * 0.25;
+    const contactZ = this.ballPos.z - BALL_R * 0.55;
+    this.pawOut.set(
+      MathUtils.lerp(rest.x, contactX, reach),
+      MathUtils.lerp(rest.y, contactY, reach),
+      MathUtils.lerp(rest.z, contactZ, reach)
+    );
+    return this.pawOut;
+  }
+  /** 玩球时盯着球；被发现后交还默认看鼠标。 */
+  gazeTarget() {
+    if (!this.enabled) return null;
+    if (this.phase !== "reach" && this.phase !== "bat" && this.phase !== "roll") return null;
+    return this.gazeOut.copy(this.ballPos);
+  }
+  dispose() {
+    this.group.traverse((obj) => {
       const mesh = obj;
       mesh.geometry?.dispose();
     });
-    this.table.clear();
+    for (const mat of this.ballMaterials) mat.dispose();
+    this.shadowMat.dispose();
+    this.desk.dispose();
     this.group.clear();
   }
 };
 
 // upstream3d/sceneManager.ts
+var AUTO_IDLE_SEC = 12;
+var AUTO_INTERVAL_SEC = 9;
 function normalize2(value) {
   if (value === "keyboard" || value === "default") return "keyboard";
   if (value === "cupPush" || value === "cup" || value === "cup-push") return "cupPush";
+  if (value === "yarn" || value === "yarnBall" || value === "wool") return "yarn";
   return null;
 }
 var SceneManager = class {
   scenes = /* @__PURE__ */ new Map();
   current = "keyboard";
+  autoMode = true;
+  lastAutoInputTick = -1;
+  nextAutoAt = AUTO_IDLE_SEC;
+  lastAutoScene = null;
+  /** 手动切场景后给一段「不被自动轮换抢走」的观察期。 */
+  manualHold = false;
   constructor() {
     const cupPush = new CupPushScene();
+    const yarn = new YarnScene();
     this.register({ id: "keyboard", label: "\u952E\u76D8\u573A\u666F", extension: null });
     this.register({
       id: "cupPush",
@@ -47810,6 +48087,13 @@ var SceneManager = class {
       extension: cupPush,
       setEnabled: (on) => cupPush.setEnabled(on),
       isEnabled: () => cupPush.isEnabled()
+    });
+    this.register({
+      id: "yarn",
+      label: "\u73A9\u6BDB\u7EBF\u7403",
+      extension: yarn,
+      setEnabled: (on) => yarn.setEnabled(on),
+      isEnabled: () => yarn.isEnabled()
     });
   }
   register(scene) {
@@ -47828,6 +48112,15 @@ var SceneManager = class {
       active: scene.id === this.current
     }));
   }
+  isAutoMode() {
+    return this.autoMode;
+  }
+  /** 自动轮换开关；开启时重新排期，避免刚开就切。 */
+  setAutoMode(on, idleSec = 0) {
+    this.autoMode = Boolean(on);
+    this.nextAutoAt = idleSec + AUTO_IDLE_SEC;
+    if (!this.autoMode && this.current !== "keyboard") this.switchScene("keyboard");
+  }
   /** 切换场景；未知场景名原样忽略，返回切换后的实际场景。 */
   switchScene(value) {
     const id = normalize2(value);
@@ -47835,6 +48128,7 @@ var SceneManager = class {
     this.scenes.get(this.current)?.setEnabled?.(false);
     this.current = id;
     this.scenes.get(id)?.setEnabled?.(true);
+    this.manualHold = true;
     return this.current;
   }
   /** 点同一个场景再点一次时回到键盘场景，方便 Panel / 右键菜单当开关用。 */
@@ -47844,7 +48138,38 @@ var SceneManager = class {
     return this.switchScene(this.current === id ? "keyboard" : id);
   }
   step(ctx) {
+    if (this.autoMode) this.stepAuto(ctx);
     this.scenes.get(this.current)?.extension?.step(ctx);
+  }
+  /** 空闲轮换逻辑：主人回来 → 回键盘；长时间空闲 → 随机换个非键盘场景。 */
+  stepAuto(ctx) {
+    if (this.manualHold) {
+      this.manualHold = false;
+      this.nextAutoAt = ctx.idleSec + AUTO_IDLE_SEC;
+      return;
+    }
+    const inputHappened = this.lastAutoInputTick >= 0 && ctx.inputTick !== this.lastAutoInputTick;
+    this.lastAutoInputTick = ctx.inputTick;
+    if (inputHappened) {
+      if (this.current !== "keyboard") {
+        this.scenes.get(this.current)?.setEnabled?.(false);
+        this.current = "keyboard";
+        this.scenes.get("keyboard")?.setEnabled?.(true);
+      }
+      this.nextAutoAt = ctx.idleSec + AUTO_IDLE_SEC;
+      this.lastAutoScene = null;
+      return;
+    }
+    if (ctx.idleSec < this.nextAutoAt) return;
+    const others = Array.from(this.scenes.values()).filter((scene) => scene.id !== "keyboard");
+    if (!others.length) return;
+    const choices = others.length > 1 && this.lastAutoScene ? others.filter((scene) => scene.id !== this.lastAutoScene) : others;
+    const picked = choices[Math.floor(Math.random() * choices.length)];
+    this.scenes.get(this.current)?.setEnabled?.(false);
+    this.current = picked.id;
+    picked.setEnabled?.(true);
+    this.lastAutoScene = picked.id;
+    this.nextAutoAt = ctx.idleSec + AUTO_INTERVAL_SEC;
   }
   pawTarget(side) {
     return this.scenes.get(this.current)?.extension?.pawTarget?.(side) ?? null;
@@ -47855,7 +48180,7 @@ var SceneManager = class {
   active() {
     return Boolean(this.scenes.get(this.current)?.extension?.active?.());
   }
-  /** 当前场景是否要隐藏上游键鼠（推杯子场景会换成自己的桌面）。 */
+  /** 当前场景是否要隐藏上游键鼠（推杯子/玩毛线球场景会换成自己的桌面）。 */
   hideDesk() {
     return Boolean(this.scenes.get(this.current)?.extension?.hideDesk?.());
   }
@@ -48010,6 +48335,14 @@ var Pet3DDriver = class {
   }
   listScenes() {
     return this.scenes.listScenes();
+  }
+  /** 空闲随机轮换开关。 */
+  setAutoScene(on) {
+    this.scenes.setAutoMode(on);
+    this.engine.setSceneExtension(this.scenes);
+  }
+  autoScene() {
+    return this.scenes.isAutoMode();
   }
   privacy(active) {
     this.engine.setPrivacyMode(active);

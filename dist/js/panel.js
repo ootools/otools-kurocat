@@ -19,18 +19,30 @@ let schemaText = '';
 const ON_SCREEN_KEY = 'kurocat.onscreen.v1';
 /** 当前场景存在 Panel 本地，刷新面板后按钮状态不丢。 */
 const SCENE_KEY = 'kurocat.scene.v1';
+const AUTO_SCENE_KEY = 'kurocat.autoScene.v1';
 function loadScene() {
-  try { return localStorage.getItem(SCENE_KEY) === 'cupPush' ? 'cupPush' : 'keyboard'; }
-  catch (_) { return 'keyboard'; }
+  try {
+    const value = localStorage.getItem(SCENE_KEY);
+    return value === 'cupPush' || value === 'yarn' ? value : 'keyboard';
+  } catch (_) { return 'keyboard'; }
+}
+function loadAutoScene() {
+  try { return localStorage.getItem(AUTO_SCENE_KEY) !== '0'; } catch (_) { return true; }
 }
 function saveScene(scene) {
   try { localStorage.setItem(SCENE_KEY, scene); } catch (_) { /* 隐私模式忽略 */ }
 }
 function paintSceneButtons() {
   const current = loadScene();
+  const auto = loadAutoScene();
   document.querySelectorAll('#scene-buttons [data-scene]').forEach((button) => {
     button.classList.toggle('active', button.dataset.scene === current);
   });
+  const autoBtn = document.getElementById('btn-auto-scene');
+  if (autoBtn) {
+    autoBtn.classList.toggle('active', auto);
+    autoBtn.textContent = auto ? '🔄 空闲自动轮换：开' : '🔄 空闲自动轮换：关';
+  }
 }
 function loadOnScreen() {
   try {
@@ -319,15 +331,28 @@ $('btn-reset-pos').addEventListener('click', async () => {
 });
 
 $('scene-buttons').addEventListener('click', async (event) => {
+  if (event.target?.dataset?.auto) {
+    const next = !loadAutoScene();
+    try { localStorage.setItem(AUTO_SCENE_KEY, next ? '1' : '0'); } catch (_) { /* 忽略 */ }
+    paintSceneButtons();
+    try {
+      await call('kuro_trigger_action', { action: `scene:auto:${next ? 'on' : 'off'}` });
+      setText('footer', next ? '已开启空闲自动轮换：不操作时会随机换场景。' : '已关闭空闲自动轮换。');
+    } catch (_) { /* 窗口未打开时忽略 */ }
+    return;
+  }
   const scene = event.target?.dataset?.scene;
-  if (scene !== 'keyboard' && scene !== 'cupPush') return;
+  if (scene !== 'keyboard' && scene !== 'cupPush' && scene !== 'yarn') return;
   saveScene(scene);
   paintSceneButtons();
+  const labels = {
+    keyboard: '场景已切换：键盘陪伴。',
+    cupPush: '场景已切换：空闲时小猫会偷偷推杯子，你一动它就装无辜。',
+    yarn: '场景已切换：空闲时小猫会拨毛线球玩，你一动它就装无辜。',
+  };
   try {
     await call('kuro_trigger_action', { action: `scene:${scene}` });
-    setText('footer', scene === 'cupPush'
-      ? '场景已切换：空闲时小猫会偷偷推杯子，你一动它就装无辜。'
-      : '场景已切换：键盘陪伴。');
+    setText('footer', labels[scene]);
   } catch (_) { /* 窗口未打开时忽略，下次开窗会读本地记录 */ }
 });
 $('mood-buttons').addEventListener('click', async (event) => {

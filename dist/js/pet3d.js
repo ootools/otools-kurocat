@@ -114,15 +114,20 @@ async function pollInput() {
   } catch (_) { /* 重试 */ }
 }
 
+const SCENE_LABELS = {
+  keyboard: '场景：键盘陪伴',
+  cupPush: '场景：偷推杯子 · 你一动它就装无辜',
+  yarn: '场景：玩毛线球 · 你一动它就装无辜',
+};
 function applyScene(name) {
   if (!driver) return;
   const scene = driver.switchScene(name);
-  showTip(
-    scene === 'cupPush'
-      ? '场景：偷推杯子 · 你一动它就装无辜'
-      : '场景：键盘陪伴',
-    2600,
-  );
+  showTip(SCENE_LABELS[scene] || '场景：键盘陪伴', 2600);
+}
+function applyAutoScene(on) {
+  if (!driver) return;
+  driver.setAutoScene(on);
+  showTip(on ? '空闲自动轮换：开' : '空闲自动轮换：关', 1800);
 }
 
 async function pollActions() {
@@ -137,6 +142,8 @@ async function pollActions() {
         // 上游 3D 引擎自带完整 Churu 猫条系统，直接交给它渲染。
         driver.startTreat(action.action.slice(5));
         showTip('把猫条移到嘴边，按住左键挤 · 久不挤猫会拍爪', 4200);
+      } else if (action.action.startsWith('scene:auto:')) {
+        applyAutoScene(action.action.slice('scene:auto:'.length) === 'on');
       } else if (action.action.startsWith('scene:')) {
         applyScene(action.action.slice('scene:'.length));
       } else if (action.action === 'cup') {
@@ -216,7 +223,11 @@ menu.addEventListener('click', async (event) => {
   if (!action) return;
   menu.hidden = true;
   try {
-    if (action.startsWith('scene:')) {
+    if (action === 'scene:auto:toggle') {
+      applyAutoScene(!driver?.autoScene());
+    } else if (action.startsWith('scene:auto:')) {
+      applyAutoScene(action.slice('scene:auto:'.length) === 'on');
+    } else if (action.startsWith('scene:')) {
       applyScene(action.slice('scene:'.length));
     } else if (action === 'cup') {
       applyScene(driver?.currentScene() === 'cupPush' ? 'keyboard' : 'cupPush');
@@ -256,6 +267,8 @@ try {
   await refreshState();
   // 场景选择跟随 Panel（同 origin 的 localStorage 直接读，跨窗通过 storage 事件同步）。
   try {
+    const savedAuto = localStorage.getItem('kurocat.autoScene.v1');
+    applyAutoScene(savedAuto !== '0');
     const saved = localStorage.getItem('kurocat.scene.v1');
     if (saved) applyScene(saved);
   } catch (_) { /* 隐私模式忽略 */ }
@@ -266,7 +279,9 @@ try {
 
 onThemeChange(() => applyTheme());
 window.addEventListener('storage', (event) => {
-  if (event.key === 'kurocat.scene.v1' && driver) applyScene(event.newValue || 'keyboard');
+  if (!driver) return;
+  if (event.key === 'kurocat.scene.v1') applyScene(event.newValue || 'keyboard');
+  if (event.key === 'kurocat.autoScene.v1') applyAutoScene(event.newValue !== '0');
 });
 setInterval(pollInput, 30);
 setInterval(pollActions, 200);

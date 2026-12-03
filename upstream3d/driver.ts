@@ -12,6 +12,7 @@ import type { KeyboardOrientation, TailKeyMode } from './tailKeyTypes';
 import type { HandoverStageHost } from './stubs/handoverStage';
 import type { TreatFlavor } from './treatTypes';
 import { SceneManager, type SceneId } from './sceneManager';
+export type { SceneId } from './sceneManager';
 
 type SkinPatch = {
   id?: string;
@@ -219,6 +220,16 @@ export class Pet3DDriver {
 
   public listScenes(): Array<{ id: SceneId; label: string; active: boolean }> {
     return this.scenes.listScenes();
+  }
+
+  /** 空闲随机轮换开关。 */
+  public setAutoScene(on: boolean): void {
+    this.scenes.setAutoMode(on);
+    this.engine.setSceneExtension(this.scenes);
+  }
+
+  public autoScene(): boolean {
+    return this.scenes.isAutoMode();
   }
 
   public privacy(active: boolean): void {

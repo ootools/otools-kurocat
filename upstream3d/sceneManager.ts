@@ -3,14 +3,23 @@
  *
  * 上游 3D 引擎的默认状态就是「键盘场景」（猫看键盘 / 跟着键鼠动作）。
  * 这里把它和插件原创场景统一成可切换的场景列表，接入引擎的 SceneExtension。
- * 新增场景只需在 SCENES 里注册一个 SceneExtension + 切入/切出回调，
+ * 新增场景只需在 constructor 里 register 一个 SceneExtension + 切入/切出回调，
  * 引擎侧、Panel 侧、右键菜单侧都不用再改分支。
+ *
+ * 空闲轮换：主人长时间不操作时，在「键盘以外」的场景之间随机切换；
+ * 一旦真实键鼠输入立刻回到键盘场景（让猫看起来是在陪你用电脑）。
  */
 import * as THREE from 'three';
 import type { SceneExtension, SceneExtensionContext } from './catEngine3d';
 import { CupPushScene } from './cupPushScene';
+import { YarnScene } from './yarnScene';
 
-export type SceneId = 'keyboard' | 'cupPush';
+export type SceneId = 'keyboard' | 'cupPush' | 'yarn';
+
+/** 空闲多久开始自动轮换（秒）。 */
+const AUTO_IDLE_SEC = 12;
+/** 两次自动轮换之间的最短间隔（秒）。 */
+const AUTO_INTERVAL_SEC = 9;
 
 interface RegisteredScene {
   id: SceneId;
@@ -23,15 +32,23 @@ interface RegisteredScene {
 function normalize(value: unknown): SceneId | null {
   if (value === 'keyboard' || value === 'default') return 'keyboard';
   if (value === 'cupPush' || value === 'cup' || value === 'cup-push') return 'cupPush';
+  if (value === 'yarn' || value === 'yarnBall' || value === 'wool') return 'yarn';
   return null;
 }
 
 export class SceneManager implements SceneExtension {
   private readonly scenes = new Map<SceneId, RegisteredScene>();
   private current: SceneId = 'keyboard';
+  private autoMode = true;
+  private lastAutoInputTick = -1;
+  private nextAutoAt = AUTO_IDLE_SEC;
+  private lastAutoScene: SceneId | null = null;
+  /** 手动切场景后给一段「不被自动轮换抢走」的观察期。 */
+  private manualHold = false;
 
   constructor() {
     const cupPush = new CupPushScene();
+    const yarn = new YarnScene();
     this.register({ id: 'keyboard', label: '键盘场景', extension: null });
     this.register({
       id: 'cupPush',
@@ -40,12 +57,18 @@ export class SceneManager implements SceneExtension {
       setEnabled: (on) => cupPush.setEnabled(on),
       isEnabled: () => cupPush.isEnabled(),
     });
+    this.register({
+      id: 'yarn',
+      label: '玩毛线球',
+      extension: yarn,
+      setEnabled: (on) => yarn.setEnabled(on),
+      isEnabled: () => yarn.isEnabled(),
+    });
   }
 
   private register(scene: RegisteredScene): void {
     if (this.scenes.has(scene.id)) return;
     this.scenes.set(scene.id, scene);
-    // 引擎只挂一个扩展：管理器自己就是那个扩展，由它转发给当前场景。
     if (this.current === scene.id) scene.setEnabled?.(true);
     else scene.setEnabled?.(false);
   }
@@ -62,6 +85,17 @@ export class SceneManager implements SceneExtension {
     }));
   }
 
+  public isAutoMode(): boolean {
+    return this.autoMode;
+  }
+
+  /** 自动轮换开关；开启时重新排期，避免刚开就切。 */
+  public setAutoMode(on: boolean, idleSec = 0): void {
+    this.autoMode = Boolean(on);
+    this.nextAutoAt = idleSec + AUTO_IDLE_SEC;
+    if (!this.autoMode && this.current !== 'keyboard') this.switchScene('keyboard');
+  }
+
   /** 切换场景；未知场景名原样忽略，返回切换后的实际场景。 */
   public switchScene(value: unknown): SceneId {
     const id = normalize(value);
@@ -69,6 +103,7 @@ export class SceneManager implements SceneExtension {
     this.scenes.get(this.current)?.setEnabled?.(false);
     this.current = id;
     this.scenes.get(id)?.setEnabled?.(true);
+    this.manualHold = true;
     return this.current;
   }
 
@@ -80,7 +115,44 @@ export class SceneManager implements SceneExtension {
   }
 
   public step(ctx: SceneExtensionContext): void {
+    if (this.autoMode) this.stepAuto(ctx);
     this.scenes.get(this.current)?.extension?.step(ctx);
+  }
+
+  /** 空闲轮换逻辑：主人回来 → 回键盘；长时间空闲 → 随机换个非键盘场景。 */
+  private stepAuto(ctx: SceneExtensionContext): void {
+    if (this.manualHold) {
+      this.manualHold = false;
+      this.nextAutoAt = ctx.idleSec + AUTO_IDLE_SEC;
+      return;
+    }
+    const inputHappened = this.lastAutoInputTick >= 0 && ctx.inputTick !== this.lastAutoInputTick;
+    this.lastAutoInputTick = ctx.inputTick;
+    if (inputHappened) {
+      // 主人回来了，立刻回键盘场景，让猫像是在陪你操作。
+      if (this.current !== 'keyboard') {
+        this.scenes.get(this.current)?.setEnabled?.(false);
+        this.current = 'keyboard';
+        this.scenes.get('keyboard')?.setEnabled?.(true);
+      }
+      this.nextAutoAt = ctx.idleSec + AUTO_IDLE_SEC;
+      this.lastAutoScene = null;
+      return;
+    }
+    if (ctx.idleSec < this.nextAutoAt) return;
+
+    const others = Array.from(this.scenes.values()).filter((scene) => scene.id !== 'keyboard');
+    if (!others.length) return;
+    // 避免连续两次切到同一个场景。
+    const choices = others.length > 1 && this.lastAutoScene
+      ? others.filter((scene) => scene.id !== this.lastAutoScene)
+      : others;
+    const picked = choices[Math.floor(Math.random() * choices.length)];
+    this.scenes.get(this.current)?.setEnabled?.(false);
+    this.current = picked.id;
+    picked.setEnabled?.(true);
+    this.lastAutoScene = picked.id;
+    this.nextAutoAt = ctx.idleSec + AUTO_INTERVAL_SEC;
   }
 
   public pawTarget(side: 'L' | 'R'): THREE.Vector3 | null {
@@ -95,7 +167,7 @@ export class SceneManager implements SceneExtension {
     return Boolean(this.scenes.get(this.current)?.extension?.active?.());
   }
 
-  /** 当前场景是否要隐藏上游键鼠（推杯子场景会换成自己的桌面）。 */
+  /** 当前场景是否要隐藏上游键鼠（推杯子/玩毛线球场景会换成自己的桌面）。 */
   public hideDesk(): boolean {
     return Boolean(this.scenes.get(this.current)?.extension?.hideDesk?.());
   }
