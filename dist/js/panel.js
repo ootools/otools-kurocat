@@ -356,15 +356,22 @@ $('scene-buttons').addEventListener('click', async (event) => {
     setText('footer', labels[scene]);
   } catch (_) { /* 窗口未打开时忽略，下次开窗会读本地记录 */ }
 });
+// 摸头 / 喂猫条都针对「当前角色」：带 target 下发，只有那只猫的窗口会响应。
+// 不区分的话多猫上屏时喂一只等于喂全部。
+const activeCatId = () => state.cats?.active || '';
 $('mood-buttons').addEventListener('click', async (event) => {
   const mood = event.target?.dataset?.mood;
   if (!mood) return;
-  try { await call('kuro_trigger_action', { action: mood }); } catch (_) { /* 窗口未打开时忽略 */ }
+  try {
+    await call('kuro_trigger_action', { action: mood, target: activeCatId() });
+  } catch (_) { /* 窗口未打开时忽略 */ }
 });
 $('feed-buttons').addEventListener('click', async (event) => {
   const flavor = event.target?.dataset?.feed;
   if (!flavor) return;
-  try { await call('kuro_trigger_action', { action: `feed:${flavor}` }); } catch (_) { /* 同上 */ }
+  try {
+    await call('kuro_trigger_action', { action: `feed:${flavor}`, target: activeCatId() });
+  } catch (_) { /* 同上 */ }
 });
 
 // ── AI 定制 ──────────────────────────────────────────────────────────────

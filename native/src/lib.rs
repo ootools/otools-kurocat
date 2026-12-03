@@ -14,7 +14,9 @@ pub mod yoyocode;
 use serde_json::{json, Value};
 
 fn payload_field<'a>(payload: &'a Value, key: &str) -> Option<&'a Value> {
-    payload.get(key).or_else(|| payload.get("payload")?.get(key))
+    payload
+        .get(key)
+        .or_else(|| payload.get("payload")?.get(key))
 }
 
 fn string_arg(payload: &Value, key: &str) -> String {
@@ -25,7 +27,9 @@ fn string_arg(payload: &Value, key: &str) -> String {
 }
 
 fn object_arg(payload: &Value, key: &str) -> Value {
-    payload_field(payload, key).cloned().unwrap_or_else(|| json!({}))
+    payload_field(payload, key)
+        .cloned()
+        .unwrap_or_else(|| json!({}))
 }
 
 fn ok(value: Value) -> Value {
@@ -46,11 +50,15 @@ pub fn dispatch(method: &str, payload: Value) -> Value {
             "hook": hook::status(),
             "endpoint": status::endpoint(),
             "platform": std::env::consts::OS,
+            // 新窗口拿它当轮询起点，避免重放历史动作（否则召唤全部时所有猫一起要猫条）。
+            "actionSeq": store::action_seq(),
         })),
         "kuro_active_cat" => ok(store::active_cat()),
         "kuro_cat_schema" => ok(store::schema()),
         "kuro_poll_input" => {
-            let after = payload_field(&payload, "after").and_then(Value::as_u64).unwrap_or(0);
+            let after = payload_field(&payload, "after")
+                .and_then(Value::as_u64)
+                .unwrap_or(0);
             let limit = payload_field(&payload, "limit")
                 .and_then(Value::as_u64)
                 .unwrap_or(120)
@@ -58,7 +66,9 @@ pub fn dispatch(method: &str, payload: Value) -> Value {
             ok(hook::poll(after, limit))
         }
         "kuro_poll_actions" => {
-            let after = payload_field(&payload, "after").and_then(Value::as_u64).unwrap_or(0);
+            let after = payload_field(&payload, "after")
+                .and_then(Value::as_u64)
+                .unwrap_or(0);
             ok(store::poll_actions(after))
         }
         "kuro_set_settings" => match store::update_settings(object_arg(&payload, "patch")) {
@@ -66,19 +76,20 @@ pub fn dispatch(method: &str, payload: Value) -> Value {
             Err(e) => err(e),
         },
         "kuro_upsert_cat" => {
-            let activate = payload_field(&payload, "activate").and_then(Value::as_bool).unwrap_or(false);
+            let activate = payload_field(&payload, "activate")
+                .and_then(Value::as_bool)
+                .unwrap_or(false);
             match store::upsert_cat(object_arg(&payload, "cat"), activate) {
                 Ok(value) => ok(value),
                 Err(e) => err(e),
             }
         }
-        "kuro_patch_cat" => match store::patch_cat(
-            &string_arg(&payload, "id"),
-            object_arg(&payload, "patch"),
-        ) {
-            Ok(value) => ok(value),
-            Err(e) => err(e),
-        },
+        "kuro_patch_cat" => {
+            match store::patch_cat(&string_arg(&payload, "id"), object_arg(&payload, "patch")) {
+                Ok(value) => ok(value),
+                Err(e) => err(e),
+            }
+        }
         "kuro_delete_cat" => match store::delete_cat(&string_arg(&payload, "id")) {
             Ok(value) => ok(json!(value)),
             Err(e) => err(e),
@@ -92,7 +103,13 @@ pub fn dispatch(method: &str, payload: Value) -> Value {
             if action.is_empty() {
                 err("action is required")
             } else {
-                store::push_action(&action);
+                let target = string_arg(&payload, "target");
+                let target = if target.is_empty() {
+                    None
+                } else {
+                    Some(target.as_str())
+                };
+                store::push_action_for(&action, target);
                 ok(json!({ "triggered": action }))
             }
         }
@@ -109,7 +126,9 @@ pub fn dispatch(method: &str, payload: Value) -> Value {
         },
         "kuro_hook_status" => ok(hook::status()),
         "kuro_hook_pause" => {
-            let paused = payload_field(&payload, "paused").and_then(Value::as_bool).unwrap_or(false);
+            let paused = payload_field(&payload, "paused")
+                .and_then(Value::as_bool)
+                .unwrap_or(false);
             ok(hook::set_paused(paused))
         }
         "kuro_endpoint" => match status::ensure_server() {
@@ -124,7 +143,11 @@ pub fn dispatch(method: &str, payload: Value) -> Value {
         "kuro_yoyocode_detect" => ok(yoyocode::detect()),
         "kuro_yoyocode_configure" => {
             let path = string_arg(&payload, "path");
-            let explicit = if path.is_empty() { None } else { Some(path.as_str()) };
+            let explicit = if path.is_empty() {
+                None
+            } else {
+                Some(path.as_str())
+            };
             match yoyocode::configure(explicit) {
                 Ok(value) => ok(value),
                 Err(e) => err(e),
@@ -132,7 +155,11 @@ pub fn dispatch(method: &str, payload: Value) -> Value {
         }
         "kuro_yoyocode_unconfigure" => {
             let path = string_arg(&payload, "path");
-            let explicit = if path.is_empty() { None } else { Some(path.as_str()) };
+            let explicit = if path.is_empty() {
+                None
+            } else {
+                Some(path.as_str())
+            };
             match yoyocode::unconfigure(explicit) {
                 Ok(value) => ok(value),
                 Err(e) => err(e),
@@ -140,7 +167,11 @@ pub fn dispatch(method: &str, payload: Value) -> Value {
         }
         "kuro_window_drag_begin" => {
             let title = string_arg(&payload, "title");
-            match window::begin(if title.is_empty() { "KuroCat · 桌宠" } else { &title }) {
+            match window::begin(if title.is_empty() {
+                "KuroCat · 桌宠"
+            } else {
+                &title
+            }) {
                 Ok(value) => ok(value),
                 Err(e) => err(e),
             }
@@ -152,20 +183,28 @@ pub fn dispatch(method: &str, payload: Value) -> Value {
         "kuro_window_drag_end" => ok(window::end()),
         "kuro_window_hide" => {
             let title = string_arg(&payload, "title");
-            match window::hide(if title.is_empty() { "KuroCat · 桌宠" } else { &title }) {
+            match window::hide(if title.is_empty() {
+                "KuroCat · 桌宠"
+            } else {
+                &title
+            }) {
                 Ok(value) => ok(value),
                 Err(e) => err(e),
             }
         }
-        "kuro_window_reset_position" => match window::reset_position(
-            &string_arg(&payload, "title"),
-        ) {
-            Ok(value) => ok(value),
-            Err(error) => err(error),
-        },
+        "kuro_window_reset_position" => {
+            match window::reset_position(&string_arg(&payload, "title")) {
+                Ok(value) => ok(value),
+                Err(error) => err(error),
+            }
+        }
         "kuro_window_close" => {
             let title = string_arg(&payload, "title");
-            match window::close(if title.is_empty() { "KuroCat · 桌宠" } else { &title }) {
+            match window::close(if title.is_empty() {
+                "KuroCat · 桌宠"
+            } else {
+                &title
+            }) {
                 Ok(value) => ok(value),
                 Err(e) => err(e),
             }
@@ -210,7 +249,10 @@ fn invoke_impl(input_ptr: *const u8, input_len: usize, output_len: *mut usize) -
     let parsed: Value = serde_json::from_slice(input).unwrap_or_else(|_| json!({}));
     let (method, payload) = match &parsed {
         Value::Object(map) => (
-            map.get("method").and_then(Value::as_str).unwrap_or_default().to_string(),
+            map.get("method")
+                .and_then(Value::as_str)
+                .unwrap_or_default()
+                .to_string(),
             map.get("payload").cloned().unwrap_or(parsed.clone()),
         ),
         _ => (String::new(), Value::Null),

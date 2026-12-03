@@ -19,6 +19,9 @@ let driver = null;
 let state = { cat: null, settings: {} };
 let inputSeq = 0;
 let actionSeq = 0;
+// 只播种一次：新窗口的轮询起点必须是「当前队尾」，否则会把历史动作重放一遍
+// （「召唤全部」时每只猫都会把之前那条 feed 再演一次，全部张嘴要猫条）。
+let seqSeeded = false;
 let hookEnsured = false;
 let ready = false;
 let treatSqueezing = false;
@@ -51,6 +54,11 @@ async function refreshState() {
   try {
     const next = await call('kuro_state');
     setPlatformOs(next.platform);
+    if (!seqSeeded) {
+      seqSeeded = true;
+      inputSeq = Number(next.hook?.seq) || 0;
+      actionSeq = Number(next.actionSeq) || 0;
+    }
     const chosen = PET.catId
       ? (next.cats?.cats || []).find((cat) => cat.id === PET.catId) || next.activeCat
       : next.activeCat;
@@ -99,6 +107,8 @@ async function pollActions() {
     const result = await call('kuro_poll_actions', { after: actionSeq });
     actionSeq = result.seq || actionSeq;
     for (const action of result.actions || []) {
+      // 带 target 的动作只给那只猫处理（喂猫条 / 摸头），否则喂一只等于喂全部。
+      if (action.target && PET.catId && action.target !== PET.catId) continue;
       if (action.action.startsWith('feed:')) {
         driver?.startTreat(action.action.slice(5));
         showTip('把猫条移到嘴边，按住左键挤', 4200);

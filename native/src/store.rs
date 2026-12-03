@@ -262,15 +262,29 @@ impl Settings {
                 *value = fallback.into();
             }
         };
-        one_of(&mut self.keyboard_layout, &["65", "98", "108", "macbook"], "65");
+        one_of(
+            &mut self.keyboard_layout,
+            &["65", "98", "108", "macbook"],
+            "65",
+        );
         one_of(&mut self.keyboard_orientation, &["viewer", "cat"], "viewer");
-        one_of(&mut self.tail_mode, &["smart", "custom", "edge", "off"], "smart");
+        one_of(
+            &mut self.tail_mode,
+            &["smart", "custom", "edge", "off"],
+            "smart",
+        );
         one_of(&mut self.eye_gaze, &["screen", "window"], "window");
-        one_of(&mut self.collar_color, &["none", "red", "blue", "pink", "green"], "red");
+        one_of(
+            &mut self.collar_color,
+            &["none", "red", "blue", "pink", "green"],
+            "red",
+        );
         one_of(&mut self.headphone, &["off", "auto", "on"], "auto");
         one_of(
             &mut self.name_tag_material,
-            &["silver", "gold", "rose", "cobalt", "obsidian", "cream", "crimson"],
+            &[
+                "silver", "gold", "rose", "cobalt", "obsidian", "cream", "crimson",
+            ],
             "silver",
         );
         if self.fps_cap != 0 && self.fps_cap != 30 && self.fps_cap != 60 {
@@ -287,6 +301,9 @@ pub struct Action {
     pub seq: u64,
     pub action: String,
     pub ts: u64,
+    /// 目标猫 id。空表示全局动作（切场景、切猫），所有宠物窗口都要处理；
+    /// 非空时只有该猫的窗口处理，避免「喂一只猫条，所有猫都在吃」。
+    pub target: Option<String>,
 }
 
 #[derive(Debug, Serialize, Deserialize)]
@@ -354,42 +371,109 @@ pub fn builtin_cats() -> Vec<Cat> {
     // 上游是 3D/2D 双引擎，我们只做 2D Canvas，所以用调色板 + 花纹近似还原。
     let presets: &[Preset] = &[
         Preset {
-            id: "builtin-black", name: "小黑猫", body: "#2f2f3a", belly: "#54545f",
-            ear_inner: "#e290b2", eye: "#ffd166", nose: "#f19ab0", paw: "#3b3b47",
-            stripe: "#17171d", color: "#ffffff", pattern: "none", accessory: "none", spots: &[],
+            id: "builtin-black",
+            name: "小黑猫",
+            body: "#2f2f3a",
+            belly: "#54545f",
+            ear_inner: "#e290b2",
+            eye: "#ffd166",
+            nose: "#f19ab0",
+            paw: "#3b3b47",
+            stripe: "#17171d",
+            color: "#ffffff",
+            pattern: "none",
+            accessory: "none",
+            spots: &[],
         },
         Preset {
-            id: "builtin-ragdoll", name: "布偶猫", body: "#fbf9f3", belly: "#e8e2d6",
-            ear_inner: "#dec4be", eye: "#2c5594", nose: "#ee8e9e", paw: "#fcfaf4",
-            stripe: "#9e8e7f", color: "#9e8e7f", pattern: "spots", accessory: "none",
+            id: "builtin-ragdoll",
+            name: "布偶猫",
+            body: "#fbf9f3",
+            belly: "#e8e2d6",
+            ear_inner: "#dec4be",
+            eye: "#2c5594",
+            nose: "#ee8e9e",
+            paw: "#fcfaf4",
+            stripe: "#9e8e7f",
+            color: "#9e8e7f",
+            pattern: "spots",
+            accessory: "none",
             spots: &[(0.18, 0.34, 0.16), (0.82, 0.34, 0.16), (0.50, 0.16, 0.10)],
         },
         Preset {
-            id: "builtin-orange", name: "大橘猫", body: "#e89b5c", belly: "#ffd9a8",
-            ear_inner: "#f3b9b5", eye: "#58c1a8", nose: "#ee8d98", paw: "#fdf6e8",
-            stripe: "#b85d19", color: "#b85d19", pattern: "tabby", accessory: "none", spots: &[],
+            id: "builtin-orange",
+            name: "大橘猫",
+            body: "#e89b5c",
+            belly: "#ffd9a8",
+            ear_inner: "#f3b9b5",
+            eye: "#58c1a8",
+            nose: "#ee8d98",
+            paw: "#fdf6e8",
+            stripe: "#b85d19",
+            color: "#b85d19",
+            pattern: "tabby",
+            accessory: "none",
+            spots: &[],
         },
         Preset {
-            id: "builtin-calico", name: "三花猫", body: "#fcfaf5", belly: "#f1ece2",
-            ear_inner: "#f2bfc4", eye: "#5a8f3d", nose: "#ef95a2", paw: "#fcfaf5",
-            stripe: "#ea9446", color: "#3c3634", pattern: "spots", accessory: "none",
+            id: "builtin-calico",
+            name: "三花猫",
+            body: "#fcfaf5",
+            belly: "#f1ece2",
+            ear_inner: "#f2bfc4",
+            eye: "#5a8f3d",
+            nose: "#ef95a2",
+            paw: "#fcfaf5",
+            stripe: "#ea9446",
+            color: "#3c3634",
+            pattern: "spots",
+            accessory: "none",
             spots: &[(0.20, 0.24, 0.15), (0.78, 0.62, 0.13), (0.45, 0.82, 0.10)],
         },
         Preset {
-            id: "builtin-tuxedo", name: "奶牛猫", body: "#25252c", belly: "#f5f5f7",
-            ear_inner: "#dfb6bc", eye: "#8fd3ff", nose: "#ee9aa6", paw: "#f5f5f7",
-            stripe: "#f5f5f7", color: "#f5f5f7", pattern: "tuxedo", accessory: "none", spots: &[],
+            id: "builtin-tuxedo",
+            name: "奶牛猫",
+            body: "#25252c",
+            belly: "#f5f5f7",
+            ear_inner: "#dfb6bc",
+            eye: "#8fd3ff",
+            nose: "#ee9aa6",
+            paw: "#f5f5f7",
+            stripe: "#f5f5f7",
+            color: "#f5f5f7",
+            pattern: "tuxedo",
+            accessory: "none",
+            spots: &[],
         },
         Preset {
-            id: "builtin-siamese", name: "暹罗猫", body: "#f3eadb", belly: "#e2d4be",
-            ear_inner: "#bfa494", eye: "#245ab8", nose: "#3c2b22", paw: "#3c2c22",
-            stripe: "#4a382c", color: "#4a382c", pattern: "spots", accessory: "none",
+            id: "builtin-siamese",
+            name: "暹罗猫",
+            body: "#f3eadb",
+            belly: "#e2d4be",
+            ear_inner: "#bfa494",
+            eye: "#245ab8",
+            nose: "#3c2b22",
+            paw: "#3c2c22",
+            stripe: "#4a382c",
+            color: "#4a382c",
+            pattern: "spots",
+            accessory: "none",
             spots: &[(0.22, 0.40, 0.15), (0.78, 0.40, 0.15), (0.50, 0.72, 0.11)],
         },
         Preset {
-            id: "builtin-dafeiyu", name: "大肥鱼", body: "#2957a4", belly: "#1d3269",
-            ear_inner: "#5cc8ff", eye: "#5cc8ff", nose: "#ff6e94", paw: "#fde7df",
-            stripe: "#1d3269", color: "#ffffff", pattern: "none", accessory: "fish", spots: &[],
+            id: "builtin-dafeiyu",
+            name: "大肥鱼",
+            body: "#2957a4",
+            belly: "#1d3269",
+            ear_inner: "#5cc8ff",
+            eye: "#5cc8ff",
+            nose: "#ff6e94",
+            paw: "#fde7df",
+            stripe: "#1d3269",
+            color: "#ffffff",
+            pattern: "none",
+            accessory: "fish",
+            spots: &[],
         },
     ];
     let mut cats = Vec::new();
@@ -397,7 +481,11 @@ pub fn builtin_cats() -> Vec<Cat> {
         let spots = preset
             .spots
             .iter()
-            .map(|(x, y, r)| Spot { x: *x, y: *y, r: *r })
+            .map(|(x, y, r)| Spot {
+                x: *x,
+                y: *y,
+                r: *r,
+            })
             .collect();
         let mut cat = Cat {
             id: preset.id.into(),
@@ -574,7 +662,7 @@ pub fn switch_cat(id: &str) -> Result<Value, String> {
     }
     guard.active = id.clone();
     save_cats(&guard)?;
-    push_action_locked(&mut guard, "switch");
+    push_action_locked(&mut guard, "switch", None);
     Ok(json!({ "active": id }))
 }
 
@@ -636,29 +724,40 @@ pub fn update_settings(patch: Value) -> Result<Value, String> {
 }
 
 pub fn push_action(action: &str) {
-    let mut guard = store().lock().unwrap_or_else(|e| e.into_inner());
-    push_action_locked(&mut guard, action);
+    push_action_for(action, None);
 }
 
-fn push_action_locked(guard: &mut Store, action: &str) {
+/// 推一条动作；`target` 给猫 id 表示只让那只猫处理（空 = 全局广播）。
+pub fn push_action_for(action: &str, target: Option<&str>) {
+    let mut guard = store().lock().unwrap_or_else(|e| e.into_inner());
+    push_action_locked(&mut guard, action, target);
+}
+
+fn push_action_locked(guard: &mut Store, action: &str, target: Option<&str>) {
     guard.action_seq += 1;
     guard.actions.push(Action {
         seq: guard.action_seq,
         action: action.to_string(),
         ts: now_ms(),
+        target: target
+            .map(str::trim)
+            .filter(|value| !value.is_empty())
+            .map(str::to_string),
     });
     if guard.actions.len() > 64 {
         guard.actions.remove(0);
     }
 }
 
+/// 当前动作序号。新开的宠物窗口用它当起点，避免把历史动作重放一遍
+/// （否则「召唤全部」时每只猫都会把之前那条 feed 再演一次，全部张着嘴要猫条）。
+pub fn action_seq() -> u64 {
+    store().lock().unwrap_or_else(|e| e.into_inner()).action_seq
+}
+
 pub fn poll_actions(after: u64) -> Value {
     let guard = store().lock().unwrap_or_else(|e| e.into_inner());
-    let items: Vec<&Action> = guard
-        .actions
-        .iter()
-        .filter(|a| a.seq > after)
-        .collect();
+    let items: Vec<&Action> = guard.actions.iter().filter(|a| a.seq > after).collect();
     let seq = guard.action_seq;
     json!({ "seq": seq, "actions": items })
 }
@@ -715,7 +814,9 @@ mod tests {
         let cats = builtin_cats();
         assert_eq!(cats.len(), 7);
         assert!(cats.iter().all(|c| !c.id.is_empty() && c.scale == 1.0));
-        assert!(cats.iter().any(|c| c.id == "builtin-dafeiyu" && c.accessory == "fish"));
+        assert!(cats
+            .iter()
+            .any(|c| c.id == "builtin-dafeiyu" && c.accessory == "fish"));
     }
 
     #[test]
@@ -740,14 +841,16 @@ mod tests {
 
         let modern: Settings = serde_json::from_value(json!({
             "alwaysOnTop": false, "statusPort": 28000, "captureInput": false
-        })).unwrap();
+        }))
+        .unwrap();
         assert!(!modern.always_on_top);
         assert_eq!(modern.status_port, 28000);
         assert!(!modern.capture_input);
 
         let legacy: Settings = serde_json::from_value(json!({
             "always_on_top": false, "status_port": 28001, "capture_input": false
-        })).unwrap();
+        }))
+        .unwrap();
         assert!(!legacy.always_on_top);
         assert_eq!(legacy.status_port, 28001);
         assert!(!legacy.capture_input);
@@ -759,5 +862,36 @@ mod tests {
         cat.pattern.kind = "invalid".into();
         cat.normalize();
         assert_eq!(cat.pattern.kind, "none");
+    }
+
+    #[test]
+    fn actions_carry_target_and_tail_seq() {
+        // 新窗口用 action_seq() 当轮询起点：拿到的必须是「队尾之后」，不能重放历史。
+        let tail = action_seq();
+        push_action_for("feed:churu", Some("cat-a"));
+        push_action("scene:keyboard");
+        assert_eq!(action_seq(), tail + 2);
+
+        let polled = poll_actions(tail);
+        let actions = polled["actions"].as_array().unwrap();
+        assert_eq!(actions.len(), 2);
+        assert_eq!(actions[0]["target"], "cat-a");
+        assert_eq!(actions[0]["action"], "feed:churu");
+        // 全局动作没有 target
+        assert!(actions[1]["target"].is_null());
+
+        // 空白 target 归一化成 None，避免前端拿到空串后误判
+        push_action_for("mood:happy", Some("   "));
+        let last = poll_actions(action_seq() - 1);
+        assert!(last["actions"][0]["target"].is_null());
+
+        // 从队尾开始轮询应当拿不到任何历史动作
+        assert_eq!(
+            poll_actions(action_seq())["actions"]
+                .as_array()
+                .unwrap()
+                .len(),
+            0
+        );
     }
 }
