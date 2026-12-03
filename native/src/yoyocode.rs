@@ -4,8 +4,8 @@
 //! app_metadata 表 `chat_event_webhooks` 里登记的所有 URL。它每 30 秒从
 //! 数据库刷新一次配置，所以插件直接改写这一行即可生效，无需用户重启。
 //!
-//! 本模块只做这一件事：找到桌面版/服务器版的 codeg.db，保留用户已有的
-//! webhook，插入/更新指向本机状态服务的那一条。不读取会话内容、不碰其它表。
+//! 本模块只做这一件事：找到桌面版/服务器版的 yoyocode.db（旧名 codeg.db 也认），
+//! 保留用户已有的 webhook，插入/更新指向本机状态服务的那一条。不读取会话内容、不碰其它表。
 
 use rusqlite::{params, Connection, OpenFlags};
 use serde_json::{json, Value};
@@ -50,12 +50,9 @@ fn candidates() -> Vec<(String, PathBuf)> {
             out.push(("CODEG_DATA_DIR".into(), PathBuf::from(dir)));
         }
     }
-    if let Ok(dir) = std::env::var("CODEG_HOME") {
-        if !dir.trim().is_empty() {
-            // 新版路径解析把 CODEG_HOME 放在第一位，数据目录就在其下。
-            out.push(("CODEG_HOME".into(), PathBuf::from(dir)));
-        }
-    }
+    // 注意：CODEG_HOME 只影响 pets/uploads 等根目录，不影响数据库位置。
+    // 新版 YoYoCode 的 DB 目录是 CODEG_DATA_DIR 或 <data-dir>/net.lingyun.yoyocode，
+    // 把 CODEG_HOME 当候选会误读到 ~/.codeg 下的旧库（配置成功但新版不读）。
     let root = platform_data_dir();
     // YoYoCode 是产品名，内部仍沿用 codeg 标识；当前桌面版的数据目录是
     // net.lingyun.yoyocode（app.codeg 是旧版遗留目录）。必须优先探测新目录，
@@ -345,5 +342,24 @@ mod tests {
         let yoyo = names.iter().position(|n| n == "net.lingyun.yoyocode").unwrap();
         let legacy = names.iter().position(|n| n == "app.codeg").unwrap();
         assert!(yoyo < legacy, "YoYoCode 新目录必须优先于旧目录");
+    }
+
+    #[test]
+    fn candidates_ignore_codeg_home() {
+        // CODEG_HOME 只管 pets/uploads；把 ~/.codeg 当 DB 候选会读到旧库。
+        static ENV_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+        let _guard = ENV_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let previous = std::env::var_os("CODEG_HOME");
+        let marker = "D:/__kurocat_codeg_home_should_not_be_a_db_dir__";
+        std::env::set_var("CODEG_HOME", marker);
+        let list = candidates();
+        match previous {
+            Some(value) => std::env::set_var("CODEG_HOME", value),
+            None => std::env::remove_var("CODEG_HOME"),
+        }
+        assert!(
+            list.iter().all(|(_, p)| !p.starts_with(marker)),
+            "CODEG_HOME 不应进入数据库候选目录"
+        );
     }
 }
