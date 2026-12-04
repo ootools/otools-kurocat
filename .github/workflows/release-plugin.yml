@@ -138,7 +138,8 @@ jobs:
 
   package:
     needs: [meta, build-web, build-native]
-    runs-on: macos-latest
+    # lipo / codesign 在 x86_64 上一样能跑；macos-latest(arm64) 排队太久，会把发布卡死。
+    runs-on: macos-15-intel
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
