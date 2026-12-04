@@ -33,7 +33,12 @@ function makeZ(): THREE.Line {
 export class SleepScene implements SceneExtension {
   private readonly group = new THREE.Group();
   private readonly nest = new THREE.Group();
-  private readonly pillow = new THREE.Mesh();
+  /** 两个枕头：粉色在左、蓝色在右，每轮随机挑一个趴。 */
+  private readonly pillows: THREE.Mesh[] = [];
+  /** 本轮趴在哪个枕头上（0=粉 1=蓝）。 */
+  private pillowIndex = 0;
+  /** 猫窝中心相对 origin 的横向偏移：跟着选中的枕头走。 */
+  private sleepX = -0.10;
   private readonly blanket = new THREE.Group();
   private readonly zzz: THREE.Line[] = [];
   private readonly zzzAge = [0, 0.45, 0.9];
@@ -86,12 +91,24 @@ export class SleepScene implements SceneExtension {
     lip.scale.z = 0.82;
     this.nest.add(lip);
 
-    const pillowMat = new THREE.MeshBasicMaterial({ color: '#e8d7bd' });
-    const pillow = new THREE.Mesh(new THREE.SphereGeometry(0.92, 20, 12), pillowMat);
-    pillow.scale.set(1, 0.13, 0.78);
-    pillow.position.y = 0.18;
-    this.pillow = pillow;
-    this.nest.add(pillow);
+    // 两个枕头并排：粉在左、蓝在右。猫本体比枕头大，趴上去时枕头只托住头和前半身。
+    const pillowSpecs = [
+      { color: '#f0a8c4', x: -0.52 },
+      { color: '#8fb8e8', x: 0.52 },
+    ];
+    for (const spec of pillowSpecs) {
+      const pillow = new THREE.Mesh(
+        new THREE.SphereGeometry(0.82, 22, 14),
+        new THREE.MeshBasicMaterial({ color: spec.color }),
+      );
+      pillow.scale.set(1, 0.16, 0.72);
+      // 往后靠、往上抬：窝的前半环会挡住低处，抬高才能从猫头两侧露出来。
+      pillow.position.set(spec.x, 0.40, -0.12);
+      pillow.rotation.z = spec.x < 0 ? 0.12 : -0.12;
+      pillow.rotation.y = spec.x < 0 ? 0.18 : -0.18;
+      this.pillows.push(pillow);
+      this.nest.add(pillow);
+    }
 
     // 小毯子：几条叠在窝前沿的浅色布片。
     const blanketMat = new THREE.MeshBasicMaterial({ color: '#8fb0c8', side: THREE.DoubleSide });
@@ -125,6 +142,7 @@ export class SleepScene implements SceneExtension {
       this.phaseTime = 0;
       for (const z of this.zzz) z.visible = false;
       this.home.y = 0;
+      for (const pillow of this.pillows) pillow.scale.y = 0.16;
       // 切走场景时把引擎 homePos 归位，猫才不会陷在地板下。
       this.homeRef?.copy(this.origin);
       return;
@@ -138,6 +156,21 @@ export class SleepScene implements SceneExtension {
 
   public isEnabled(): boolean {
     return this.enabled;
+  }
+
+  /**
+   * 切走场景时把睡眠姿态还给引擎。
+   *
+   * `setEnabled(false)` 只有道具可见性，没有 ctx 也就调不到 `setSleep`；而切走之后
+   * 引擎不再 step 这个场景，猫会一直闭着眼躺在原地——踢球、激光笔、爬树都中过招。
+   */
+  public deactivate(ctx: SceneExtensionContext): void {
+    if (this.sleepForced) {
+      ctx.setSleep?.(false);
+      this.sleepForced = false;
+    }
+    this.homeRef?.copy(this.origin);
+    this.home.y = 0;
   }
 
   public active(): boolean {
@@ -158,6 +191,10 @@ export class SleepScene implements SceneExtension {
     this.turnOffset = 0;
     this.turnFrom = 0;
     this.turnTo = 0;
+    // 每轮随机换一个枕头，看起来像自己挑地方趴
+    this.pillowIndex = Math.random() < 0.5 ? 0 : 1;
+    // 往选中的枕头那边偏一点，看起来是趴/枕在它上面
+    this.sleepX = this.pillowIndex === 0 ? -0.40 : 0.40;
     this.home.copy(this.origin);
     for (const z of this.zzz) z.visible = false;
     this.sleepForced = false;
@@ -226,8 +263,9 @@ export class SleepScene implements SceneExtension {
         const u = Math.min(1, this.phaseTime / 1.8);
         // 往窝中心缩并明显下沉：猫本体缩放 0.9，沉 0.38 后头还在窝沿之上，
         // 身体和爪子被前半环挡住，才是「钻进窝里」而不是「站在窝前」。
-        this.home.x = THREE.MathUtils.lerp(this.origin.x, this.origin.x - 0.10, u);
-        this.home.y = -0.38 * u;
+        this.home.x = THREE.MathUtils.lerp(this.origin.x, this.origin.x + this.sleepX, u);
+        // 枕头高 0.16，趴上去比直接躺窝底略高一点
+        this.home.y = -0.34 * u;
         this.home.z = THREE.MathUtils.lerp(this.origin.z, this.origin.z - 0.10, u);
         if (u >= 1) {
           // 借用上游原版闭眼/蜷缩姿态，不做自绘表情。
@@ -252,15 +290,17 @@ export class SleepScene implements SceneExtension {
         }
         const turning = Math.min(1, this.phaseTime / 1.6);
         this.turnOffset = THREE.MathUtils.lerp(this.turnFrom, this.turnTo, turning * turning * (3 - 2 * turning));
-        this.home.x = this.origin.x - 0.10 + this.turnOffset;
-        this.home.y = -0.38 + breath;
+        this.home.x = this.origin.x + this.sleepX + this.turnOffset;
+        this.home.y = -0.34 + breath;
         this.home.z = this.origin.z - 0.10;
-        this.pillow.scale.y = 0.13 + breath * 0.35;
+        // 被压住的那只枕头随呼吸微微起伏
+        const pillow = this.pillows[this.pillowIndex];
+        if (pillow) pillow.scale.y = 0.16 + breath * 0.35;
         break;
       }
       case 'startle': {
         const u = Math.min(1, this.phaseTime / WAKE_SEC);
-        this.home.y = -0.38 + 0.20 * Math.sin(Math.PI * u);
+        this.home.y = -0.34 + 0.20 * Math.sin(Math.PI * u);
         if (u >= 1) {
           this.phase = 'sleep';
           this.phaseTime = 0;

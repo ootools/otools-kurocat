@@ -124,7 +124,9 @@ async function refreshState() {
       const snapshots = Array.isArray(next.statuses)
         ? next.statuses
         : (next.statuses?.statuses || []);
-      bubbles.sync(snapshots);
+      // 多猫上屏时同一条 Agent 状态只归一只猫：native 侧随机派了 owner，
+      // 这里过滤掉不属于本窗口的，避免几只猫同时弹同一个气泡。
+      bubbles.sync(snapshots.filter((item) => !item?.owner || item.owner === PET.catId));
     }
     if (!hookEnsured) {
       hookEnsured = true;

@@ -212,14 +212,14 @@ export async function customWindowLabel(windowId) {
 
 /** 只收起一只猫。 */
 export async function closePetWindow(engine, catId) {
-  const api = hostWindow();
-  if (api) return api.close({ windowId: petWindowId(catId, engine) });
   const title = petTitle(catId, engine);
   if (usesNativeWindowOps()) {
     try {
       return await call('kuro_window_close', { title });
     } catch (_) { /* 落到宿主窗口命令 */ }
   }
+  const api = hostWindow();
+  if (api) return api.close({ windowId: petWindowId(catId, engine) });
   const label = await customWindowLabel(petWindowId(catId, engine));
   if (!label) throw new Error(`找不到宠物窗口：${title}`);
   return windowControl('close', { label });
@@ -227,25 +227,25 @@ export async function closePetWindow(engine, catId) {
 
 /** 收起当前宠物窗口（宠物页面内调用）。 */
 export async function closeSelfPet() {
-  const api = hostWindow();
-  if (api) return api.close();
   if (usesNativeWindowOps()) {
     try {
       return await call('kuro_window_close', { title: currentPet().title });
     } catch (_) { /* 落到宿主窗口命令 */ }
   }
+  const api = hostWindow();
+  if (api) return api.close();
   return windowControl('close');
 }
 
 /** 隐藏当前宠物窗口（不销毁，可从面板再唤回）。 */
 export async function hideSelfPet() {
-  const api = hostWindow();
-  if (api) return api.hide();
   if (usesNativeWindowOps()) {
     try {
       return await call('kuro_window_hide', { title: currentPet().title });
     } catch (_) { /* 落到宿主窗口命令 */ }
   }
+  const api = hostWindow();
+  if (api) return api.hide();
   return windowControl('hide');
 }
 
@@ -260,14 +260,14 @@ async function windowSize(label) {
  * 新宿主一行搞定；老宿主 Windows 交给 native，其余平台在宿主侧算同样的网格。
  */
 export async function arrangePetWindows() {
-  const api = hostWindow();
-  if (api) return api.arrange({ margin: 8, gap: 12 });
   if (usesNativeWindowOps()) {
     try {
       const result = await call('kuro_window_arrange');
       if (result?.arranged) return result;
     } catch (_) { /* 落到宿主侧排列 */ }
   }
+  const api = hostWindow();
+  if (api) return api.arrange({ margin: 8, gap: 12 });
   const list = (await listWindows().catch(() => []))
     .filter((item) => String(item?.label || '').startsWith('tools-tab-custom-'));
   if (!list.length) return { arranged: 0, windows: [], cols: 1, rows: 0 };
@@ -395,7 +395,9 @@ export async function resetPetPositions(title = PET_TITLE_PREFIX) {
  * - 老宿主：Windows 走 native 轮询光标，其余平台自己推 `set_position`。
  */
 export function createPetDrag({ title, threshold = 5, onTap, onDragStart, onDragEnd } = {}) {
-  const api = hostWindow();
+  // native 优先：宿主的 `plugin:window|set_position` 对自定义插件窗口在 macOS 上静默失败，
+  // 所以 Windows 走 Win32、macOS 走 AppKit，只有 Linux / 老宿主才落到 otools.window。
+  const api = usesNativeWindowOps() ? null : hostWindow();
   if (api) {
     const handle = api.drag({ threshold });
     let moved = false;

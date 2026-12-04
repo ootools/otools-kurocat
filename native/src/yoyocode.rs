@@ -54,11 +54,11 @@ fn candidates() -> Vec<(String, PathBuf)> {
     // 新版 YoYoCode 的 DB 目录是 CODEG_DATA_DIR 或 <data-dir>/net.lingyun.yoyocode，
     // 把 CODEG_HOME 当候选会误读到 ~/.codeg 下的旧库（配置成功但新版不读）。
     let root = platform_data_dir();
-    // YoYoCode 是产品名，内部仍沿用 codeg 标识；当前桌面版的数据目录是
-    // net.lingyun.yoyocode（app.codeg 是旧版遗留目录）。必须优先探测新目录，
-    // 否则 webhook 会写进一个 YoYoCode 根本不读的库，表现为「配置成功但没反应」。
+    // YoYoCode 是产品名，内部仍沿用 codeg 标识；桌面版的数据目录是
+    // net.lingyun.yoyocode。旧版的 app.codeg 已不再探测（见下方注释）。
     out.push(("YoYoCode".into(), root.join("net.lingyun.yoyocode")));
-    out.push(("桌面版(旧)".into(), root.join("app.codeg")));
+    // 旧桌面版的 app.codeg 目录不再探测：那边的库 YoYoCode 已经不读了，
+    // 探测它只会让用户看到「配置成功但没反应」。
     out.push(("服务器版".into(), root.join("codeg")));
     // Linux 上 dirs::data_dir() 已经带 ~/.local/share；macOS 带 ~/Library/Application Support。
     out
@@ -376,15 +376,21 @@ mod tests {
     }
 
     #[test]
-    fn candidates_prefer_yoyocode_data_dir() {
-        let list = candidates();
-        let names: Vec<String> = list
+    fn candidates_only_use_yoyocode_data_dir() {
+        let names: Vec<String> = candidates()
             .iter()
             .map(|(_, p)| p.file_name().unwrap_or_default().to_string_lossy().to_string())
             .collect();
-        let yoyo = names.iter().position(|n| n == "net.lingyun.yoyocode").unwrap();
-        let legacy = names.iter().position(|n| n == "app.codeg").unwrap();
-        assert!(yoyo < legacy, "YoYoCode 新目录必须优先于旧目录");
+        assert!(
+            names.iter().any(|n| n == "net.lingyun.yoyocode"),
+            "必须探测 YoYoCode 的数据目录"
+        );
+        // 旧桌面版的 app.codeg 不再探测：那边的库 YoYoCode 根本不读，
+        // 探测它只会让用户看到「配置成功但没反应」。
+        assert!(
+            !names.iter().any(|n| n == "app.codeg"),
+            "不应再探测旧桌面版目录"
+        );
     }
 
     #[test]

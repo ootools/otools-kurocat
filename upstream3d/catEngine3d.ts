@@ -71,6 +71,14 @@ export interface SceneExtensionContext {
 
 export interface SceneExtension {
   step(ctx: SceneExtensionContext): void;
+  /**
+   * 场景被切走（或贴边抑制）时调用，最后一次拿到 ctx。
+   *
+   * 场景在 step 里借用了引擎状态（例如猫窝场景把猫强制设为睡眠姿态），
+   * 光靠 setEnabled(false) 是还不回去的——切走之后引擎不再 step 这个场景，
+   * 猫就会一直闭着眼睡下去（踢球、激光笔等场景都中过这个招）。
+   */
+  deactivate?(ctx: SceneExtensionContext): void;
   pawTarget?(side: 'L' | 'R'): THREE.Vector3 | null;
   gazeTarget?(): THREE.Vector3 | null;
   active?(): boolean;

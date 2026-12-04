@@ -63,6 +63,8 @@ export class SceneManager implements SceneExtension {
   private manualHold = false;
   /** 贴边收缩时完全停掉场景：道具不该出现在只露眼睛和爪子的画面里。 */
   private suppressed = false;
+  /** 最近一帧的场景上下文：切走场景时用它把借用的引擎状态还回去。 */
+  private lastCtx: SceneExtensionContext | null = null;
 
   constructor() {
     const cupPush = new CupPushScene();
@@ -154,6 +156,16 @@ export class SceneManager implements SceneExtension {
     this.syncEnabled();
   }
 
+  /**
+   * 让当前场景把借用的引擎状态（睡眠姿态、homePos 等）还回去。
+   * 必须在改 `current` 之前调用，否则拿到的已经是新场景。
+   */
+  private deactivateCurrent(): void {
+    const ctx = this.lastCtx;
+    if (!ctx) return;
+    this.scenes.get(this.current)?.extension?.deactivate?.(ctx);
+  }
+
   /** 统一的场景道具可见性开关：只有当前场景、且没被贴边抑制时才启用。 */
   private syncEnabled(): void {
     for (const scene of this.scenes.values()) {
@@ -165,6 +177,7 @@ export class SceneManager implements SceneExtension {
   public setSuppressed(on: boolean): void {
     const next = Boolean(on);
     if (this.suppressed === next) return;
+    if (next) this.deactivateCurrent();
     this.suppressed = next;
     this.syncEnabled();
   }
@@ -196,6 +209,7 @@ export class SceneManager implements SceneExtension {
   public switchScene(value: unknown): SceneId {
     const id = normalize(value);
     if (!id || !this.scenes.has(id) || id === this.current) return this.current;
+    this.deactivateCurrent();
     this.current = id;
     this.syncEnabled();
     this.manualHold = true;
@@ -210,6 +224,7 @@ export class SceneManager implements SceneExtension {
   }
 
   public step(ctx: SceneExtensionContext): void {
+    this.lastCtx = ctx;
     if (this.suppressed) return;
     if (this.autoMode) this.stepAuto(ctx);
     this.scenes.get(this.current)?.extension?.step(ctx);
@@ -230,6 +245,7 @@ export class SceneManager implements SceneExtension {
     if (inputHappened) {
       // 主人回来了，立刻回键盘场景，让猫像是在陪你操作。
       if (this.current !== 'keyboard') {
+        this.deactivateCurrent();
         this.current = 'keyboard';
         this.syncEnabled();
       }
@@ -250,6 +266,7 @@ export class SceneManager implements SceneExtension {
       ? others.filter((scene) => scene.id !== this.lastAutoScene)
       : others;
     const picked = choices[Math.floor(Math.random() * choices.length)];
+    this.deactivateCurrent();
     this.current = picked.id;
     this.syncEnabled();
     this.lastAutoScene = picked.id;

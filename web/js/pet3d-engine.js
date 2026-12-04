@@ -52596,7 +52596,12 @@ function makeZ() {
 var SleepScene = class {
   group = new Group();
   nest = new Group();
-  pillow = new Mesh();
+  /** 两个枕头：粉色在左、蓝色在右，每轮随机挑一个趴。 */
+  pillows = [];
+  /** 本轮趴在哪个枕头上（0=粉 1=蓝）。 */
+  pillowIndex = 0;
+  /** 猫窝中心相对 origin 的横向偏移：跟着选中的枕头走。 */
+  sleepX = -0.1;
   blanket = new Group();
   zzz = [];
   zzzAge = [0, 0.45, 0.9];
@@ -52641,12 +52646,22 @@ var SleepScene = class {
     lip.position.y = 0.62;
     lip.scale.z = 0.82;
     this.nest.add(lip);
-    const pillowMat = new MeshBasicMaterial({ color: "#e8d7bd" });
-    const pillow = new Mesh(new SphereGeometry(0.92, 20, 12), pillowMat);
-    pillow.scale.set(1, 0.13, 0.78);
-    pillow.position.y = 0.18;
-    this.pillow = pillow;
-    this.nest.add(pillow);
+    const pillowSpecs = [
+      { color: "#f0a8c4", x: -0.52 },
+      { color: "#8fb8e8", x: 0.52 }
+    ];
+    for (const spec of pillowSpecs) {
+      const pillow = new Mesh(
+        new SphereGeometry(0.82, 22, 14),
+        new MeshBasicMaterial({ color: spec.color })
+      );
+      pillow.scale.set(1, 0.16, 0.72);
+      pillow.position.set(spec.x, 0.4, -0.12);
+      pillow.rotation.z = spec.x < 0 ? 0.12 : -0.12;
+      pillow.rotation.y = spec.x < 0 ? 0.18 : -0.18;
+      this.pillows.push(pillow);
+      this.nest.add(pillow);
+    }
     const blanketMat = new MeshBasicMaterial({ color: "#8fb0c8", side: DoubleSide });
     for (let i = 0; i < 3; i++) {
       const fold = new Mesh(new BoxGeometry(0.46, 0.022, 0.3), blanketMat);
@@ -52675,6 +52690,7 @@ var SleepScene = class {
       this.phaseTime = 0;
       for (const z of this.zzz) z.visible = false;
       this.home.y = 0;
+      for (const pillow of this.pillows) pillow.scale.y = 0.16;
       this.homeRef?.copy(this.origin);
       return;
     }
@@ -52686,6 +52702,20 @@ var SleepScene = class {
   }
   isEnabled() {
     return this.enabled;
+  }
+  /**
+   * 切走场景时把睡眠姿态还给引擎。
+   *
+   * `setEnabled(false)` 只有道具可见性，没有 ctx 也就调不到 `setSleep`；而切走之后
+   * 引擎不再 step 这个场景，猫会一直闭着眼躺在原地——踢球、激光笔、爬树都中过招。
+   */
+  deactivate(ctx) {
+    if (this.sleepForced) {
+      ctx.setSleep?.(false);
+      this.sleepForced = false;
+    }
+    this.homeRef?.copy(this.origin);
+    this.home.y = 0;
   }
   active() {
     return false;
@@ -52702,6 +52732,8 @@ var SleepScene = class {
     this.turnOffset = 0;
     this.turnFrom = 0;
     this.turnTo = 0;
+    this.pillowIndex = Math.random() < 0.5 ? 0 : 1;
+    this.sleepX = this.pillowIndex === 0 ? -0.4 : 0.4;
     this.home.copy(this.origin);
     for (const z of this.zzz) z.visible = false;
     this.sleepForced = false;
@@ -52764,8 +52796,8 @@ var SleepScene = class {
         break;
       case "nestle": {
         const u = Math.min(1, this.phaseTime / 1.8);
-        this.home.x = MathUtils.lerp(this.origin.x, this.origin.x - 0.1, u);
-        this.home.y = -0.38 * u;
+        this.home.x = MathUtils.lerp(this.origin.x, this.origin.x + this.sleepX, u);
+        this.home.y = -0.34 * u;
         this.home.z = MathUtils.lerp(this.origin.z, this.origin.z - 0.1, u);
         if (u >= 1) {
           ctx.setSleep?.(true);
@@ -52788,15 +52820,16 @@ var SleepScene = class {
         }
         const turning = Math.min(1, this.phaseTime / 1.6);
         this.turnOffset = MathUtils.lerp(this.turnFrom, this.turnTo, turning * turning * (3 - 2 * turning));
-        this.home.x = this.origin.x - 0.1 + this.turnOffset;
-        this.home.y = -0.38 + breath;
+        this.home.x = this.origin.x + this.sleepX + this.turnOffset;
+        this.home.y = -0.34 + breath;
         this.home.z = this.origin.z - 0.1;
-        this.pillow.scale.y = 0.13 + breath * 0.35;
+        const pillow = this.pillows[this.pillowIndex];
+        if (pillow) pillow.scale.y = 0.16 + breath * 0.35;
         break;
       }
       case "startle": {
         const u = Math.min(1, this.phaseTime / WAKE_SEC);
-        this.home.y = -0.38 + 0.2 * Math.sin(Math.PI * u);
+        this.home.y = -0.34 + 0.2 * Math.sin(Math.PI * u);
         if (u >= 1) {
           this.phase = "sleep";
           this.phaseTime = 0;
@@ -53345,6 +53378,8 @@ var SceneManager = class {
   manualHold = false;
   /** 贴边收缩时完全停掉场景：道具不该出现在只露眼睛和爪子的画面里。 */
   suppressed = false;
+  /** 最近一帧的场景上下文：切走场景时用它把借用的引擎状态还回去。 */
+  lastCtx = null;
   constructor() {
     const cupPush = new CupPushScene();
     const yarn = new YarnScene();
@@ -53433,6 +53468,15 @@ var SceneManager = class {
     this.scenes.set(scene.id, scene);
     this.syncEnabled();
   }
+  /**
+   * 让当前场景把借用的引擎状态（睡眠姿态、homePos 等）还回去。
+   * 必须在改 `current` 之前调用，否则拿到的已经是新场景。
+   */
+  deactivateCurrent() {
+    const ctx = this.lastCtx;
+    if (!ctx) return;
+    this.scenes.get(this.current)?.extension?.deactivate?.(ctx);
+  }
   /** 统一的场景道具可见性开关：只有当前场景、且没被贴边抑制时才启用。 */
   syncEnabled() {
     for (const scene of this.scenes.values()) {
@@ -53443,6 +53487,7 @@ var SceneManager = class {
   setSuppressed(on) {
     const next = Boolean(on);
     if (this.suppressed === next) return;
+    if (next) this.deactivateCurrent();
     this.suppressed = next;
     this.syncEnabled();
   }
@@ -53469,6 +53514,7 @@ var SceneManager = class {
   switchScene(value) {
     const id = normalize2(value);
     if (!id || !this.scenes.has(id) || id === this.current) return this.current;
+    this.deactivateCurrent();
     this.current = id;
     this.syncEnabled();
     this.manualHold = true;
@@ -53481,6 +53527,7 @@ var SceneManager = class {
     return this.switchScene(this.current === id ? "keyboard" : id);
   }
   step(ctx) {
+    this.lastCtx = ctx;
     if (this.suppressed) return;
     if (this.autoMode) this.stepAuto(ctx);
     this.scenes.get(this.current)?.extension?.step(ctx);
@@ -53497,6 +53544,7 @@ var SceneManager = class {
     this.lastAutoInputTick = ctx.inputTick;
     if (inputHappened) {
       if (this.current !== "keyboard") {
+        this.deactivateCurrent();
         this.current = "keyboard";
         this.syncEnabled();
       }
@@ -53509,6 +53557,7 @@ var SceneManager = class {
     if (!others.length) return;
     const choices = others.length > 1 && this.lastAutoScene ? others.filter((scene) => scene.id !== this.lastAutoScene) : others;
     const picked = choices[Math.floor(Math.random() * choices.length)];
+    this.deactivateCurrent();
     this.current = picked.id;
     this.syncEnabled();
     this.lastAutoScene = picked.id;

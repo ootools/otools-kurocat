@@ -24,6 +24,8 @@ pub struct AgentStatus {
     pub title: String,
     pub detail: String,
     pub ts: u64,
+    /// 这条状态归哪只猫显示。多猫上屏时只随机挑一只，避免每个窗口都弹同一个气泡。
+    pub owner: Option<String>,
 }
 
 static STATUSES: Mutex<Vec<AgentStatus>> = Mutex::new(Vec::new());
@@ -452,13 +454,38 @@ pub fn ingest(payload: &Value) -> bool {
         title: title.chars().take(60).collect(),
         detail: rich_detail.chars().take(160).collect(),
         ts: crate::store::now_ms(),
+        owner: None,
     };
     set_status(status);
     true
 }
 
-pub fn set_status(status: AgentStatus) {
+/// 多猫上屏时把状态派给一只猫：同一个 agent id 沿用上一次的归属，
+/// 新会话才重新随机，避免气泡在几只猫之间乱跳。
+fn pick_owner(status: &AgentStatus, previous: Option<&AgentStatus>) -> Option<String> {
+    if status.owner.is_some() {
+        return status.owner.clone();
+    }
+    if let Some(owner) = previous.and_then(|item| item.owner.clone()) {
+        return Some(owner);
+    }
+    let cats = crate::store::cat_ids();
+    if cats.len() < 2 {
+        return cats.first().cloned();
+    }
+    // 用 nanos 打散，省一个 rand 依赖
+    let nanos = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|value| value.subsec_nanos() as usize)
+        .unwrap_or(0);
+    let mixed = nanos.wrapping_add(status.id.bytes().map(|b| b as usize).sum::<usize>());
+    cats.get(mixed % cats.len()).cloned()
+}
+
+pub fn set_status(mut status: AgentStatus) {
     if let Ok(mut list) = STATUSES.lock() {
+        let previous = list.iter().find(|item| item.id == status.id).cloned();
+        status.owner = pick_owner(&status, previous.as_ref());
         list.retain(|item| item.id != status.id);
         list.push(status);
         let now = crate::store::now_ms();
@@ -488,6 +515,7 @@ pub fn inject(agent: &str, state: &str, text: &str) -> Value {
         title: text.chars().take(60).collect(),
         detail: String::new(),
         ts: crate::store::now_ms(),
+        owner: None,
     };
     set_status(status);
     snapshot()
@@ -525,6 +553,7 @@ pub fn snapshot() -> Value {
                         "title": item.title,
                         "detail": item.detail,
                         "ts": item.ts,
+                        "owner": item.owner,
                     })
                 })
                 .collect()

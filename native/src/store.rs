@@ -577,6 +577,17 @@ pub fn snapshot() -> Value {
     })
 }
 
+/// 当前猫 id 列表（状态气泡按它随机挑一只显示）。
+pub fn cat_ids() -> Vec<String> {
+    store()
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .cats
+        .iter()
+        .map(|cat| cat.id.clone())
+        .collect()
+}
+
 pub fn active_cat() -> Value {
     let guard = store().lock().unwrap_or_else(|e| e.into_inner());
     match guard.cats.iter().find(|c| c.id == guard.active) {
