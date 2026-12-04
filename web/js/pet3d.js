@@ -4,7 +4,7 @@
 import {
   applyTheme, arrangePeekWindows, call, closeSelfPet, createPetDrag, createSmartClick, currentPet,
   hideSelfPet, hostInvoke, loadPeekMode, onThemeChange, openPet, resetPetPositions, roamWindowStep,
-  savePeekMode, setAlwaysOnTop, setClickThrough, setPlatformOs, showPetMenuAt, toError,
+  savePeekMode, setAlwaysOnTop, setClickThrough, setPlatformOs, showPetMenuAt, showSelfPet, toError,
   windowBounds, resetPetMenu, goPetMenuPage,
 } from './bridge.js';
 import { installPet3D } from './pet3d-engine.js';
@@ -102,6 +102,7 @@ async function refreshState() {
     canvas.style.opacity = String(settings.opacity ?? 1);
     syncClickThrough();
     setAlwaysOnTop(settings.alwaysOnTop !== false);
+    applyMacosDisplayMode(settings.macosDisplayMode);
     // 大肥鱼在上游没有 3D 版本，由 Panel 直接开独立 2D 引擎窗；
     // 这里只做兜底：万一被误开进 3D 窗，转去上游完整 2D 引擎窗口。
     if (state.cat?.id === 'builtin-dafeiyu') {
@@ -311,6 +312,53 @@ function applyPeekMode(on, { moveWindow = false } = {}) {
   }
 }
 
+// ── macOS 显示策略 ────────────────────────────────────────────────────────
+// all：任何屏幕都显示；desktop：只在桌面 Space 显示（全屏程序盖住）；
+// peek：桌面原样，检测到全屏程序就临时贴边，退出全屏再恢复。
+let displayMode = 'all';
+let fullscreenTimer = null;
+let peekFromFullscreen = false;
+
+function stopFullscreenWatch() {
+  if (fullscreenTimer) {
+    clearInterval(fullscreenTimer);
+    fullscreenTimer = null;
+  }
+}
+
+function startFullscreenWatch() {
+  if (fullscreenTimer) return;
+  const tick = async () => {
+    const api = window.otools?.window;
+    if (!api?.fullscreenActive) return;
+    const active = await api.fullscreenActive().catch(() => false);
+    if (active === peekFromFullscreen) return;
+    peekFromFullscreen = active;
+    applyPeekMode(active, { moveWindow: true });
+  };
+  void tick();
+  fullscreenTimer = setInterval(tick, 2000);
+}
+
+function applyMacosDisplayMode(value) {
+  const next = ['all', 'desktop', 'peek'].includes(value) ? value : 'all';
+  if (displayMode === next) return;
+  const previous = displayMode;
+  displayMode = next;
+  // 跨 Space 行为交给宿主（改 NSWindowCollectionBehavior）
+  window.otools?.window?.spaceBehavior?.(next === 'desktop' ? 'desktop' : 'all')
+    .catch(() => {});
+  if (next !== 'peek') {
+    stopFullscreenWatch();
+    if (previous === 'peek' && peekFromFullscreen) {
+      peekFromFullscreen = false;
+      applyPeekMode(false, { moveWindow: true });
+    }
+    return;
+  }
+  startFullscreenWatch();
+}
+
 /** 拖到屏幕右边缘附近就自动贴边；用 Panel 同一份全局状态，其它猫会跟着排过去。 */
 async function autoPeekAtEdge() {
   if (peekMode) return;
@@ -348,6 +396,26 @@ async function pollActions() {
         feed(action.action.slice(5));
       } else if (action.action === 'peek:on' || action.action === 'peek:off') {
         applyPeekMode(action.action === 'peek:on');
+      } else if (action.action.startsWith('interaction:start|')) {
+        // 互动场景：主猫窗口跑场景并渲染幽灵猫，成员猫窗口收起自己
+        const [, scene, host, members] = action.action.split('|');
+        if (host === PET.catId) {
+          const list = String(members || '').split(',').filter(Boolean)
+            .map((id) => ({ id }));
+          driver.setGhostCats(list);
+          driver.switchScene(scene || 'soccer');
+          showTip(`一起玩：${list.length + 1} 只猫在场上`, 3200);
+        } else {
+          void hideSelfPet();
+        }
+      } else if (action.action.startsWith('interaction:end|')) {
+        const host = action.action.split('|')[1] || '';
+        if (host === PET.catId) {
+          driver.setGhostCats([]);
+          showTip('互动结束', 2200);
+        } else {
+          void showSelfPet();
+        }
       } else if (action.action.startsWith('scene:auto:')) {
         applyAutoScene(action.action.slice('scene:auto:'.length) === 'on');
       } else if (action.action.startsWith('scene:')) {

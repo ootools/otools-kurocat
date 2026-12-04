@@ -269,6 +269,11 @@ export class Pet3DDriver {
     return next;
   }
 
+  /** 互动场景：其它猫的窗口被收起后，由本窗口替它们渲染。 */
+  public setGhostCats(list: Array<{ id: string; color?: string }>): void {
+    this.scenes.setGhosts(list);
+  }
+
   public currentScene(): SceneId {
     return this.scenes.currentScene();
   }

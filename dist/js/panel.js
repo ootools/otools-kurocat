@@ -132,6 +132,7 @@ const SETTING_FIELDS = [
   ['set-switch-animation', 'switchAnimation', 'checkbox'],
   ['set-keyboard-layout', 'keyboardLayout', 'select'],
   ['set-keyboard-orientation', 'keyboardOrientation', 'select'],
+  ['set-macos-display', 'macosDisplayMode', 'select'],
   ['set-collar-color', 'collarColor', 'select'],
   ['set-headphone', 'headphone', 'select'],
   ['set-tail-mode', 'tailMode', 'select'],
@@ -498,6 +499,34 @@ $('btn-reset-pos').addEventListener('click', async () => {
   }
 });
 
+$('interact-buttons')?.addEventListener('click', async (event) => {
+  const scene = event.target?.dataset?.interact;
+  if (!scene) return;
+  const onScreen = loadOnScreen();
+  const host = state.cats?.active || onScreen[0]?.id || '';
+  if (scene === 'end') {
+    try {
+      await call('kuro_trigger_action', { action: `interaction:end|${host}` });
+      setText('footer', '互动已结束，猫咪回到各自窗口。');
+    } catch (_) { /* 窗口未打开时忽略 */ }
+    return;
+  }
+  if (onScreen.length < 2) {
+    setText('footer', '互动场景至少需要两只猫上屏：先「召唤全部」。');
+    return;
+  }
+  const members = onScreen.filter((item) => item.id !== host).map((item) => item.id);
+  if (!members.length) {
+    setText('footer', '互动场景至少需要两只猫：当前只有主猫上屏。');
+    return;
+  }
+  try {
+    await call('kuro_trigger_action', {
+      action: `interaction:start|${scene}|${host}|${members.join(',')}`,
+    });
+    setText('footer', `一起玩：${members.length + 1} 只猫进同一个球场，其它窗口已收起。`);
+  } catch (_) { /* 窗口未打开时忽略 */ }
+});
 $('scene-buttons').addEventListener('click', async (event) => {
   if (event.target?.dataset?.auto) {
     const next = !loadAutoScene();

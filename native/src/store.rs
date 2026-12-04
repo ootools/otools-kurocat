@@ -183,6 +183,9 @@ pub struct Settings {
     pub tail_mode: String,
     #[serde(alias = "eye_gaze")]
     pub eye_gaze: String,
+    /// macOS 窗口显示策略：all 任何屏幕都显示 / desktop 只在桌面显示 / peek 全屏时自动贴边。
+    #[serde(alias = "macos_display_mode")]
+    pub macos_display_mode: String,
     #[serde(alias = "collar_color")]
     pub collar_color: String,
     pub headphone: String,
@@ -228,6 +231,7 @@ impl Default for Settings {
             keyboard_orientation: "viewer".into(),
             tail_mode: "smart".into(),
             eye_gaze: "window".into(),
+            macos_display_mode: "all".into(),
             collar_color: "red".into(),
             headphone: "auto".into(),
             name_tag: true,
@@ -274,6 +278,11 @@ impl Settings {
             "smart",
         );
         one_of(&mut self.eye_gaze, &["screen", "window"], "window");
+        one_of(
+            &mut self.macos_display_mode,
+            &["all", "desktop", "peek"],
+            "all",
+        );
         one_of(
             &mut self.collar_color,
             &["none", "red", "blue", "pink", "green"],
@@ -703,6 +712,7 @@ pub fn update_settings(patch: Value) -> Result<Value, String> {
         "keyboardOrientation",
         "tailMode",
         "eyeGaze",
+        "macosDisplayMode",
         "collarColor",
         "headphone",
         "nameTag",

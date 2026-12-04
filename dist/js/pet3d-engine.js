@@ -52182,6 +52182,7 @@ var SkiScene = class {
 var CHANNEL = "kurocat-soccer-v1";
 var IDLE_TRIGGER_SEC6 = 6;
 var COLORS = ["#33353d", "#f1e7da", "#e29a5c", "#ded3c2", "#454854", "#c9a16c", "#f0c24b"];
+var GHOST_COLORS = ["#f1e7da", "#e29a5c", "#c9a16c", "#f0c24b", "#ded3c2"];
 function normalizeScreen(rect) {
   return {
     x: (rect.x + rect.w / 2) / Math.max(1, rect.screenW),
@@ -52225,6 +52226,8 @@ var SoccerScene = class {
   group = new Group();
   ballMesh = new Group();
   proxies = /* @__PURE__ */ new Map();
+  /** 本地幽灵猫：成员猫窗口被收起后，由主窗口替它们渲染。 */
+  ghosts = /* @__PURE__ */ new Map();
   home = new Vector3();
   ballLocal = new Vector3();
   pawOut = new Vector3();
@@ -52449,7 +52452,33 @@ var SoccerScene = class {
         this.proxies.delete(key);
       }
     }
+    let index = 0;
+    const total = Math.max(1, this.ghosts.size);
+    for (const ghost of this.ghosts.values()) {
+      const angle = ctx.elapsed * 0.9 + ghost.phase + index / total * Math.PI * 2;
+      const radius = 0.34 + Math.sin(ctx.elapsed * 0.7 + ghost.phase) * 0.05;
+      const x = this.ball.x + Math.cos(angle) * radius;
+      const y = this.ball.y + Math.sin(angle) * radius * 0.7;
+      const p = this.toLocal(x, y);
+      ghost.proxy.position.set(p.x, Math.abs(Math.sin(ctx.elapsed * 5 + ghost.phase)) * 0.03, p.z);
+      ghost.proxy.rotation.y = Math.atan2(this.ball.y - y, this.ball.x - x) - Math.PI / 2;
+      index += 1;
+    }
     if (this.goalFlash > 0) this.goalFlash = Math.max(0, this.goalFlash - ctx.dt);
+  }
+  /**
+   * 互动场景：成员猫的窗口会被收起，由主窗口用「幽灵猫」代替它们出现在球场上。
+   * 传空数组即清空。
+   */
+  setLocalGhosts(list) {
+    for (const item of this.ghosts.values()) this.group.remove(item.proxy);
+    this.ghosts.clear();
+    list.forEach((item, index) => {
+      const proxy = makeProxyCat(item.color || GHOST_COLORS[index % GHOST_COLORS.length]);
+      proxy.scale.setScalar(1.5);
+      this.group.add(proxy);
+      this.ghosts.set(item.id, { proxy, phase: Math.random() * Math.PI * 2 });
+    });
   }
   setEnabled(on) {
     const was = this.enabled;
@@ -53380,6 +53409,8 @@ var SceneManager = class {
   suppressed = false;
   /** 最近一帧的场景上下文：切走场景时用它把借用的引擎状态还回去。 */
   lastCtx = null;
+  /** 互动场景要往足球场景里塞「幽灵猫」，留个实例引用。 */
+  soccer = null;
   constructor() {
     const cupPush = new CupPushScene();
     const yarn = new YarnScene();
@@ -53388,6 +53419,7 @@ var SceneManager = class {
     const fishing = new FishingScene();
     const ski = new SkiScene();
     const soccer = new SoccerScene();
+    this.soccer = soccer;
     const sleep = new SleepScene();
     const laser = new LaserScene();
     const treeClimb = new TreeClimbScene();
@@ -53490,6 +53522,10 @@ var SceneManager = class {
     if (next) this.deactivateCurrent();
     this.suppressed = next;
     this.syncEnabled();
+  }
+  /** 互动场景：把被收起的成员猫交给足球场景渲染成幽灵猫。 */
+  setGhosts(list) {
+    this.soccer?.setLocalGhosts(list);
   }
   currentScene() {
     return this.current;
@@ -53768,6 +53804,10 @@ var Pet3DDriver = class {
     const next = this.scenes.toggleScene(name);
     this.engine.setSceneExtension(this.scenes);
     return next;
+  }
+  /** 互动场景：其它猫的窗口被收起后，由本窗口替它们渲染。 */
+  setGhostCats(list) {
+    this.scenes.setGhosts(list);
   }
   currentScene() {
     return this.scenes.currentScene();

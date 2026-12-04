@@ -65,6 +65,8 @@ export class SceneManager implements SceneExtension {
   private suppressed = false;
   /** 最近一帧的场景上下文：切走场景时用它把借用的引擎状态还回去。 */
   private lastCtx: SceneExtensionContext | null = null;
+  /** 互动场景要往足球场景里塞「幽灵猫」，留个实例引用。 */
+  private soccer: SoccerScene | null = null;
 
   constructor() {
     const cupPush = new CupPushScene();
@@ -74,6 +76,7 @@ export class SceneManager implements SceneExtension {
     const fishing = new FishingScene();
     const ski = new SkiScene();
     const soccer = new SoccerScene();
+    this.soccer = soccer;
     const sleep = new SleepScene();
     const laser = new LaserScene();
     const treeClimb = new TreeClimbScene();
@@ -180,6 +183,11 @@ export class SceneManager implements SceneExtension {
     if (next) this.deactivateCurrent();
     this.suppressed = next;
     this.syncEnabled();
+  }
+
+  /** 互动场景：把被收起的成员猫交给足球场景渲染成幽灵猫。 */
+  public setGhosts(list: Array<{ id: string; color?: string }>): void {
+    this.soccer?.setLocalGhosts(list);
   }
 
   public currentScene(): SceneId {

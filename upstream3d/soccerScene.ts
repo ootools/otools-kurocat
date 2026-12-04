@@ -15,6 +15,8 @@ import type { SceneExtension, SceneExtensionContext } from './catEngine3d';
 const CHANNEL = 'kurocat-soccer-v1';
 const IDLE_TRIGGER_SEC = 6;
 const COLORS = ['#33353d', '#f1e7da', '#e29a5c', '#ded3c2', '#454854', '#c9a16c', '#f0c24b'];
+/** 幽灵猫用亮色：主猫通常是深色，深色幽灵会糊成一团。 */
+const GHOST_COLORS = ['#f1e7da', '#e29a5c', '#c9a16c', '#f0c24b', '#ded3c2'];
 
 interface Peer {
   id: string;
@@ -88,6 +90,8 @@ export class SoccerScene implements SceneExtension {
   private readonly group = new THREE.Group();
   private readonly ballMesh = new THREE.Group();
   private readonly proxies = new Map<string, THREE.Group>();
+  /** 本地幽灵猫：成员猫窗口被收起后，由主窗口替它们渲染。 */
+  private readonly ghosts = new Map<string, { proxy: THREE.Group; phase: number }>();
   private readonly home = new THREE.Vector3();
   private readonly ballLocal = new THREE.Vector3();
   private readonly pawOut = new THREE.Vector3();
@@ -327,7 +331,37 @@ export class SoccerScene implements SceneExtension {
         this.proxies.delete(key);
       }
     }
+
+    // 幽灵猫：在球周围绕圈追球，看起来像另外几只猫在场上抢
+    let index = 0;
+    const total = Math.max(1, this.ghosts.size);
+    for (const ghost of this.ghosts.values()) {
+      const angle = ctx.elapsed * 0.9 + ghost.phase + (index / total) * Math.PI * 2;
+      const radius = 0.34 + Math.sin(ctx.elapsed * 0.7 + ghost.phase) * 0.05;
+      const x = this.ball.x + Math.cos(angle) * radius;
+      const y = this.ball.y + Math.sin(angle) * radius * 0.7;
+      const p = this.toLocal(x, y);
+      ghost.proxy.position.set(p.x, Math.abs(Math.sin(ctx.elapsed * 5 + ghost.phase)) * 0.03, p.z);
+      ghost.proxy.rotation.y = Math.atan2(this.ball.y - y, this.ball.x - x) - Math.PI / 2;
+      index += 1;
+    }
     if (this.goalFlash > 0) this.goalFlash = Math.max(0, this.goalFlash - ctx.dt);
+  }
+
+  /**
+   * 互动场景：成员猫的窗口会被收起，由主窗口用「幽灵猫」代替它们出现在球场上。
+   * 传空数组即清空。
+   */
+  public setLocalGhosts(list: Array<{ id: string; color?: string }>): void {
+    for (const item of this.ghosts.values()) this.group.remove(item.proxy);
+    this.ghosts.clear();
+    list.forEach((item, index) => {
+      const proxy = makeProxyCat(item.color || GHOST_COLORS[index % GHOST_COLORS.length]);
+      // 幽灵猫和主猫在同一个窗口里，尺寸要接近真猫才像「一起玩」
+      proxy.scale.setScalar(1.5);
+      this.group.add(proxy);
+      this.ghosts.set(item.id, { proxy, phase: Math.random() * Math.PI * 2 });
+    });
   }
 
   public setEnabled(on: boolean): void {
