@@ -221,8 +221,8 @@ pub fn configure(explicit: Option<&str>) -> Result<Value, String> {
         .as_str()
         .ok_or_else(|| "状态服务未启动".to_string())?
         .to_string();
-    // 端口取设置的真源；不要从 URL split(':') 猜（http://127.0.0.1:27432/... 只有 3 段）。
-    let port = crate::store::settings()["statusPort"].as_u64().unwrap_or(27422) as u16;
+    // 端口取状态服务的实际监听端口（配置端口被占时会自动回退到备用端口）。
+    let port = crate::status::active_port();
     let path = resolve_path(explicit)?;
     let conn = connect(&path)?;
     let mut webhooks = read_webhooks(&conn)?;
@@ -252,7 +252,7 @@ pub fn configure(explicit: Option<&str>) -> Result<Value, String> {
 
 /// 撤销一键配置，只删除本插件写入的那条 webhook。
 pub fn unconfigure(explicit: Option<&str>) -> Result<Value, String> {
-    let port = crate::store::settings()["statusPort"].as_u64().unwrap_or(27422) as u16;
+    let port = crate::status::active_port();
     let path = resolve_path(explicit)?;
     let conn = connect(&path)?;
     let mut webhooks = read_webhooks(&conn)?;

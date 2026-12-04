@@ -7,10 +7,10 @@
  * 扁平结构（plugin.json 在 ZIP 根）与「单一顶层目录」两种布局宿主都认，
  * 这里用扁平。
  *
- * 本插件是**纯前端**插件（没有 native cdylib），所以：
- *   - 不校验 lib/；
- *   - 用 `productionManifest` 去掉开发期配置（devUrl / quickDev），
- *     否则 OTools 的正式包校验会以「正式包不能启用开发模式」拒收。
+ * 本插件带 native cdylib（lib/），打包时会一并带上；平台缺口由 verify-plugin.mjs
+ * 提示（本机打包通常只有 Windows.dll，四平台包由 CI 矩阵产出）。
+ * 用 `productionManifest` 去掉开发期配置（devUrl / quickDev），
+ * 否则 OTools 的正式包校验会以「正式包不能启用开发模式」拒收。
  *
  * 用法：node scripts/pack-plugin.mjs [--out dist-pack] [--version 0.6.2]
  */

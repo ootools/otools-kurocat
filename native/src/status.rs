@@ -7,8 +7,10 @@
 
 use serde_json::{json, Value};
 use std::collections::HashMap;
+use std::io::{Read, Write};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Mutex, OnceLock};
+use std::time::Duration;
 
 #[derive(Clone, Debug)]
 pub struct AgentStatus {
@@ -43,8 +45,122 @@ fn endpoint_file() -> std::path::PathBuf {
 }
 
 fn endpoint_json() -> Value {
+    let port = ACTIVE_PORT.load(Ordering::SeqCst);
+    endpoint_json_on(if port == 0 { configured_port() } else { port })
+}
+
+/// 端口已被占用时，尝试识别占用者是不是「本插件先前启动、仍活着」的状态服务。
+/// 判定依据必须是 endpoint.json 里持久化的 token——只有拿得出同一 token 且
+/// /status 返回合法快照的才是我们自己的实例；裸 /health 200 不足以证明归属，
+/// 不能把别人的服务当成自己的（否则 webhook 会写到错误的 token 上）。
+fn probe_existing(configured: u16) -> Option<(u16, String)> {
+    let raw = std::fs::read(endpoint_file()).ok()?;
+    let saved: Value = serde_json::from_slice(&raw).ok()?;
+    let token = saved["token"].as_str()?.to_string();
+    if token.is_empty() {
+        return None;
+    }
+    let saved_port = saved["baseUrl"]
+        .as_str()
+        .map(parse_saved_port)
+        .unwrap_or(0);
+
+    // 端点文件记录的端口、以及当前配置端口都试一遍——多实例时端点文件可能被
+    // 后启动的实例覆盖，两个端口都可能是活着的自家服务。
+    let mut ports = vec![configured];
+    if saved_port != 0 && saved_port != configured {
+        ports.push(saved_port);
+    }
+    for port in ports {
+        let addr = std::net::SocketAddr::from(([127, 0, 0, 1], port));
+        let Ok(mut stream) = std::net::TcpStream::connect_timeout(&addr, Duration::from_millis(300))
+        else {
+            continue;
+        };
+        let _ = stream.set_read_timeout(Some(Duration::from_millis(600)));
+        let _ = stream.set_write_timeout(Some(Duration::from_millis(600)));
+        let request = format!(
+            "GET /status?token={token} HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: close\r\n\r\n"
+        );
+        if stream.write_all(request.as_bytes()).is_err() {
+            continue;
+        }
+        let mut response = String::new();
+        if stream.read_to_string(&mut response).is_ok() && probe_response_is_ours(&response) {
+            return Some((port, token));
+        }
+    }
+    None
+}
+
+/// baseUrl 形如 http://127.0.0.1:27422/status：先去掉 scheme 与路径，再取端口。
+fn parse_saved_port(base_url: &str) -> u16 {
+    base_url
+        .split("//")
+        .nth(1)
+        .and_then(|rest| rest.split('/').next())
+        .and_then(|authority| authority.rsplit(':').next())
+        .and_then(|p| p.parse::<u16>().ok())
+        .unwrap_or(0)
+}
+
+/// 只有拿到 200 + 带 statuses 字段的合法 JSON 快照，才认定为自家状态服务。
+fn probe_response_is_ours(response: &str) -> bool {
+    let mut sections = response.splitn(2, "\r\n\r\n");
+    let head = sections.next().unwrap_or("");
+    let body = sections.next().unwrap_or("");
+    if !head.starts_with("HTTP/1.1 200") && !head.starts_with("HTTP/1.0 200") {
+        return false;
+    }
+    serde_json::from_str::<Value>(body.trim())
+        .map(|v| v.get("statuses").is_some())
+        .unwrap_or(false)
+}
+
+fn reuse_existing(port: u16) -> Option<Value> {
+    // 并发启动时，bind 成功的线程可能还没来得及写 endpoint.json / 拉起响应线程；
+    // 失败方稍等再探，避免把「自己人」误判成占用。
+    let mut found = None;
+    for _ in 0..5 {
+        if let Some(hit) = probe_existing(port) {
+            found = Some(hit);
+            break;
+        }
+        std::thread::sleep(Duration::from_millis(80));
+    }
+    let (reuse_port, token) = found?;
+    let _ = TOKEN.set(token);
+    ACTIVE_PORT.store(reuse_port, Ordering::SeqCst);
+    SERVER.store(true, Ordering::SeqCst);
+    if let Ok(mut error) = ERROR.lock() {
+        *error = None;
+    }
+    let mut info = endpoint_json();
+    info["reused"] = json!(true);
+    Some(info)
+}
+
+/// 当前实际监听端口。可能与设置里的 statusPort 不同——端口被占时会自动改用备用端口。
+static ACTIVE_PORT: std::sync::atomic::AtomicU16 = std::sync::atomic::AtomicU16::new(0);
+
+fn configured_port() -> u16 {
+    crate::store::settings()["statusPort"]
+        .as_u64()
+        .unwrap_or(27422) as u16
+}
+
+/// 当前实际监听端口（配置端口被占时可能是备用端口）。供 webhook 幂等清理使用。
+pub fn active_port() -> u16 {
+    let port = ACTIVE_PORT.load(Ordering::SeqCst);
+    if port == 0 {
+        configured_port()
+    } else {
+        port
+    }
+}
+
+fn endpoint_json_on(port: u16) -> Value {
     let settings = crate::store::settings();
-    let port = settings["statusPort"].as_u64().unwrap_or(27422) as u16;
     let token = TOKEN.get().cloned().unwrap_or_default();
     let error = ERROR.lock().ok().and_then(|e| e.clone());
     json!({
@@ -57,26 +173,15 @@ fn endpoint_json() -> Value {
     })
 }
 
-/// 启动（或复用）状态服务。首次调用时同步 bind，失败立刻返回错误文案。
-pub fn ensure_server() -> Result<Value, String> {
-    let settings = crate::store::settings();
-    if !settings["statusEnabled"].as_bool().unwrap_or(true) {
-        return Ok(json!({ "enabled": false, "running": false }));
-    }
-    if SERVER.load(Ordering::SeqCst) {
-        return Ok(endpoint_json());
-    }
-    let port = settings["statusPort"].as_u64().unwrap_or(27422) as u16;
-    let token = random_token();
-    let server = tiny_http::Server::http(("127.0.0.1", port))
-        .map_err(|e| format!("状态服务端口 {port} 启动失败：{e}"))?;
+fn spawn_server(server: tiny_http::Server, port: u16, token: String) -> Result<Value, String> {
     let _ = TOKEN.set(token.clone());
+    ACTIVE_PORT.store(port, Ordering::SeqCst);
     SERVER.store(true, Ordering::SeqCst);
     if let Ok(mut error) = ERROR.lock() {
         *error = None;
     }
 
-    let info = endpoint_json();
+    let info = endpoint_json_on(port);
     let _ = std::fs::write(
         endpoint_file(),
         serde_json::to_string_pretty(&info).unwrap_or_default(),
@@ -91,6 +196,65 @@ pub fn ensure_server() -> Result<Value, String> {
         })
         .map_err(|e| e.to_string())?;
     Ok(info)
+}
+
+/// 启动（或复用）状态服务。
+///
+/// 端口被占用是常态：本插件热重载、OTools 开多个窗口、旧实例线程未退。直接报
+/// os error 10048 会让「一键配置」完全不可用。策略依次为：
+///   1. 已有服务在跑（SERVER=true）→ 直接返回；
+///   2. 端点文件记录的旧实例仍活着（token 校验通过）→ 复用；
+///   3. 配置端口 bind 失败 → 依次尝试 +1..+N 的备用端口，起全新服务并更新端点文件；
+///   4. 全部失败才返回可操作错误。
+pub fn ensure_server() -> Result<Value, String> {
+    let settings = crate::store::settings();
+    if !settings["statusEnabled"].as_bool().unwrap_or(true) {
+        return Ok(json!({ "enabled": false, "running": false }));
+    }
+    if SERVER.load(Ordering::SeqCst) {
+        return Ok(endpoint_json());
+    }
+
+    let configured = configured_port();
+    // 2) 先试端点文件记录的旧实例（同 token + 合法快照才算自己人）。
+    if let Some(reused) = reuse_existing(configured) {
+        return Ok(reused);
+    }
+
+    // 3) 从配置端口开始，最多再试 24 个备用端口。
+    let mut last_error = String::new();
+    for offset in 0..=24u16 {
+        let port = configured.wrapping_add(offset);
+        if port == 0 {
+            continue;
+        }
+        let token = random_token();
+        match tiny_http::Server::http(("127.0.0.1", port)) {
+            Ok(server) => {
+                let mut info = spawn_server(server, port, token)?;
+                if offset > 0 {
+                    info["fallbackPort"] = json!(true);
+                    info["notice"] = json!(format!(
+                        "端口 {configured} 被占用，已自动改用 {port}；webhook 端点已更新。"
+                    ));
+                }
+                return Ok(info);
+            }
+            Err(e) => {
+                last_error = e.to_string();
+                // 只有「地址已占用」才继续换端口；其它错误（权限/地址非法）直接报。
+                let occupied = e.to_string().contains("10048")
+                    || e.to_string().contains("Address already in use")
+                    || e.to_string().contains("address in use");
+                if !occupied {
+                    return Err(format!("状态服务端口 {port} 启动失败：{e}"));
+                }
+            }
+        }
+    }
+    Err(format!(
+        "状态服务端口 {configured} 及其后 24 个端口都被占用，请到插件设置里手动指定一个空闲端口后重试。原错误：{last_error}"
+    ))
 }
 
 pub fn endpoint() -> Value {
@@ -331,6 +495,24 @@ pub fn stats() -> HashMap<&'static str, usize> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn parse_saved_port_handles_path_and_query() {
+        assert_eq!(parse_saved_port("http://127.0.0.1:27422/status"), 27422);
+        assert_eq!(parse_saved_port("http://127.0.0.1:28000/status?token=abc"), 28000);
+        assert_eq!(parse_saved_port("http://127.0.0.1/status"), 0);
+    }
+
+    #[test]
+    fn probe_only_accepts_our_own_200_snapshot() {
+        let good = "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\n\r\n{\"statuses\":[],\"lastEvent\":0}";
+        assert!(probe_response_is_ours(good));
+        // 401 说明对面不是我们（token 不匹配）——绝不能复用。
+        assert!(!probe_response_is_ours("HTTP/1.1 401 Unauthorized\r\n\r\nunauthorized"));
+        // 200 但不是 JSON 快照（例如别的 HTTP 服务）也不能复用。
+        assert!(!probe_response_is_ours("HTTP/1.1 200 OK\r\n\r\nhello"));
+        assert!(!probe_response_is_ours("HTTP/1.1 200 OK\r\n\r\n{\"ok\":true}"));
+    }
 
     #[test]
     fn codeg_webhook_maps_to_status() {

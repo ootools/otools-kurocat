@@ -14,17 +14,22 @@ const RAW = window.__TAURI_INTERNALS__?.invoke?.bind(window.__TAURI_INTERNALS__)
  * 这里统一收敛成 Error，让调用方拿到可读文案。
  */
 export function toError(error) {
-  if (error instanceof Error) return error;
+  // 宿主 invoke 失败时可能 reject 一个裸 undefined/null，或 Error 的 message
+  // 本身是 undefined（跨 realm 的错误对象）。直接取 .message 会得到字面量
+  // "undefined"，UI 就显示「配置失败：undefined」吞掉真正原因。
+  if (error === undefined || error === null) {
+    return new Error('原生调用未返回错误详情（宿主拒绝且无 err 信息），请重试或重启 OTools');
+  }
+  if (error instanceof Error && typeof error.message === 'string' && error.message) return error;
   if (typeof error === 'string' && error) return new Error(error);
   const record = error && typeof error === 'object' ? error : null;
-  const text = record?.message || record?.error || record?.detail || record?.code;
-  if (text) return new Error(String(text));
+  const text = record && (record.message || record.error || record.detail || record.code);
+  if (text && typeof text === 'string' && text !== 'undefined') return new Error(text);
   try {
     const json = JSON.stringify(error);
-    return new Error(json && json !== '{}' ? json : String(error));
-  } catch (_) {
-    return new Error(String(error));
-  }
+    if (json && json !== '{}' && json !== '"undefined"') return new Error(json);
+  } catch (_) { /* 落到下面的兜底文案 */ }
+  return new Error('原生调用失败（未返回可读取的错误详情），请重试或重启 OTools');
 }
 
 function unwrap(result) {

@@ -70,7 +70,7 @@ Panel「外观」不再提供 2D/3D 切换——6 款猫统一上游 3D，大肥
 ## 数据与隐私
 
 - 皮肤/设置：`dirs::data_dir()/otools-kurocat/{cats.json,settings.json}`
-- 状态服务：`http://127.0.0.1:27422/status?token=<random>`，端点信息写在同目录 `endpoint.json`
+- 状态服务：默认 `http://127.0.0.1:27422/status?token=<random>`，端点信息写在同目录 `endpoint.json`。端口被占用时会自动顺延到空闲端口，`endpoint.json` 与 YoYoCode webhook 同步更新，无需手动处理
 - 输入钩子只记录虚拟键码与按下/抬起，**不记录字符、不落盘、不联网**；可一键暂停
 - YoYoCode 配置只改写 `app_metadata` 表的 `chat_event_webhooks` 一行，不读取会话内容
 
