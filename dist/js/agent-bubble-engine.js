@@ -2477,6 +2477,18 @@ var AgentCompanionController = class _AgentCompanionController {
 };
 
 // upstream3d/agent-bubble-driver.ts
+var ACTION_LABEL = {
+  thinking: "\u601D\u8003",
+  tool_call: "\u5DE5\u5177",
+  turn_complete: "\u5B8C\u6210",
+  turn_retrying: "\u91CD\u8BD5",
+  permission_request: "\u6388\u6743",
+  permission_resolved: "\u6388\u6743\u5B8C\u6210",
+  question_request: "\u63D0\u95EE",
+  session_started: "\u5F00\u5DE5",
+  error: "\u51FA\u9519",
+  user_prompt_sent: "\u63A5\u6536\u4EFB\u52A1"
+};
 function normalizeState(state) {
   switch (state) {
     case "thinking":
@@ -2533,11 +2545,16 @@ function installAgentBubble(opts) {
       }
       lastSnapshot = next;
       for (const [key, s] of next) {
-        const text = [s.title, s.detail].filter(Boolean).join(" \xB7 ").slice(0, 72);
+        const action = s.event ? ACTION_LABEL[s.event] || s.event : "";
+        const title = action && s.title && s.title.includes(action) ? "" : s.title;
+        const body = [action, title, s.detail].filter(Boolean).join(" \xB7 ").slice(0, 72);
+        const text = body;
+        const agent = String(s.agent || "AI");
+        const source = s.model ? `${agent} \xB7 ${s.model}` : agent;
         controller.handleEvent({
           kind: "status",
           status: normalizeState(String(s.state || "working")),
-          source: String(s.agent || "AI"),
+          source,
           session: sessionKey(key),
           text,
           ts: Number(s.ts) || Date.now()

@@ -17,11 +17,29 @@ import {
 export interface NativeStatus {
   id: string;
   agent: string;
+  /** 当前会话选中的模型（YoYoCode webhook model_id）。 */
+  model?: string;
+  /** 原始动作名（thinking / tool_call / turn_complete …）。 */
+  event?: string;
   state: string;
   title: string;
   detail: string;
   ts: number;
 }
+
+/** 动作事件名 → 简短中文，气泡上直接显示「现在在做什么」。 */
+const ACTION_LABEL: Record<string, string> = {
+  thinking: '思考',
+  tool_call: '工具',
+  turn_complete: '完成',
+  turn_retrying: '重试',
+  permission_request: '授权',
+  permission_resolved: '授权完成',
+  question_request: '提问',
+  session_started: '开工',
+  error: '出错',
+  user_prompt_sent: '接收任务',
+};
 
 export interface BubbleDriverOptions {
   bubbleEl: HTMLDivElement | null;
@@ -112,11 +130,21 @@ export function installAgentBubble(opts: BubbleDriverOptions): BubbleDriver {
       lastSnapshot = next;
 
       for (const [key, s] of next) {
-        const text = [s.title, s.detail].filter(Boolean).join(' · ').slice(0, 72);
+        // 气泡正文：动作 · 状态标题 · 细节；模型单独作为 source 的一部分显示在标签后，
+        // 让「Claude Code · claude-sonnet-4」这类信息一眼可见（上游原版 label 规则）。
+        const action = s.event ? ACTION_LABEL[s.event] || s.event : '';
+        // 动作标签和 title 同义时（如 tool_call +「调用工具」）只留一个，避免气泡过长。
+        const title = action && s.title && s.title.includes(action) ? '' : s.title;
+        const body = [action, title, s.detail].filter(Boolean).join(' · ').slice(0, 72);
+        const text = body;
+        const agent = String(s.agent || 'AI');
+        // dsh: 前缀的 session 被上游判为不透明 id → displayLabel 回退到 source；
+        // 把模型拼进 source，气泡标签就显示「Claude Code · claude-sonnet-4」。
+        const source = s.model ? `${agent} · ${s.model}` : agent;
         controller.handleEvent({
           kind: 'status',
           status: normalizeState(String(s.state || 'working')),
-          source: String(s.agent || 'AI'),
+          source,
           session: sessionKey(key),
           text,
           ts: Number(s.ts) || Date.now(),

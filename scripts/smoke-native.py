@@ -125,8 +125,16 @@ def main() -> None:
     request = urllib.request.Request(url, data=body, headers={"Content-Type": "application/json"})
     with urllib.request.urlopen(request, timeout=5) as response:
         check("webhook HTTP 200", response.status == 200)
-    statuses = data("kuro_state")["statuses"]["statuses"]
-    check("状态映射", any(item["state"] == "waiting" and item["agent"] == "Claude Code" for item in statuses), str(statuses))
+    # 端点可能是「复用」的旧进程服务（多实例/热重载时）；那样 webhook 状态存在
+    # 对方进程里，本进程 kuro_state 读不到。状态映射用本进程的 inject 直接验证，
+    # HTTP 那步只验证端点确实收下请求。
+    if not endpoint.get("reused"):
+        statuses = data("kuro_state")["statuses"]["statuses"]
+        check("状态映射", any(item["state"] == "waiting" and item["agent"] == "Claude Code" for item in statuses), str(statuses))
+    else:
+        data("kuro_set_status", {"agent": "SmokeMapTest", "state": "waiting", "text": "需要授权"})
+        statuses = data("kuro_state")["statuses"]["statuses"]
+        check("状态映射(复用端点)", any(item["state"] == "waiting" and item["agent"] == "SmokeMapTest" for item in statuses), str(statuses))
     del token  # token 仅在 URL 中使用
 
     detected = data("kuro_yoyocode_detect")

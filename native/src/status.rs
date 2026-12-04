@@ -16,6 +16,10 @@ use std::time::Duration;
 pub struct AgentStatus {
     pub id: String,
     pub agent: String,
+    /// 当前会话选中的模型（YoYoCode webhook 的 model_id）。简化协议可为空。
+    pub model: String,
+    /// 原始动作名（thinking / tool_call / turn_complete …），供气泡显示「动作」。
+    pub event: String,
     pub state: String,
     pub title: String,
     pub detail: String,
@@ -360,6 +364,32 @@ pub fn ingest(payload: &Value) -> bool {
         .and_then(Value::as_str)
         .unwrap_or("AI")
         .to_string();
+    // YoYoCode webhook 的 model_id（当前会话选中的模型）；简化协议可缺省。
+    let model = pick(payload, &["model_id", "model", "modelId"])
+        .and_then(Value::as_str)
+        .unwrap_or("")
+        .to_string();
+    // webhook 的 fields 是 [{label,value}]：把 kind/status/attempt 等动作细节拼进
+    // detail，气泡就能显示「调用工具 · read_file · running」而不是光秃秃的标题。
+    let field_detail = payload["fields"]
+        .as_array()
+        .map(|items| {
+            items
+                .iter()
+                .filter_map(|item| {
+                    let label = item["label"].as_str().unwrap_or("");
+                    let value = item["value"].as_str()?;
+                    if value.is_empty() {
+                        return None;
+                    }
+                    Some(format!("{label}={value}"))
+                })
+                .collect::<Vec<_>>()
+                .join(" · ")
+        })
+        .unwrap_or_default();
+    // 委派子会话在气泡上标出来，避免和主会话的状态混在一起看不懂。
+    let sub_session = payload["session_kind"].as_str() == Some("sub_session");
 
     // 简化协议：{"agent":"Codex","state":"thinking","text":"..."}
     let (state, title, detail) = if source == "codeg" || raw_event.starts_with("turn_") || raw_event == "permission_request" || raw_event == "question_request" || raw_event == "error" {
@@ -387,6 +417,25 @@ pub fn ingest(payload: &Value) -> bool {
         (state, title, detail)
     };
 
+    // 会话标题优先于正文（更短更可读），fields 细节再追加。
+    let conversation_title = payload["conversation_title"].as_str().unwrap_or("");
+    let base_detail = if conversation_title.is_empty() {
+        detail
+    } else {
+        conversation_title
+    };
+    let mut rich_detail = String::new();
+    if sub_session {
+        rich_detail.push_str("[子会话] ");
+    }
+    rich_detail.push_str(base_detail);
+    if !field_detail.is_empty() {
+        if !rich_detail.is_empty() {
+            rich_detail.push_str(" · ");
+        }
+        rich_detail.push_str(&field_detail);
+    }
+
     let id = if conversation.is_empty() {
         agent.clone()
     } else {
@@ -395,9 +444,11 @@ pub fn ingest(payload: &Value) -> bool {
     let status = AgentStatus {
         id,
         agent,
+        model,
+        event: raw_event.to_string(),
         state: state.into(),
         title: title.chars().take(60).collect(),
-        detail: detail.chars().take(160).collect(),
+        detail: rich_detail.chars().take(160).collect(),
         ts: crate::store::now_ms(),
     };
     set_status(status);
@@ -429,6 +480,8 @@ pub fn inject(agent: &str, state: &str, text: &str) -> Value {
     let status = AgentStatus {
         id: agent.to_string(),
         agent: agent.to_string(),
+        model: String::new(),
+        event: String::new(),
         state: clean_state(state).into(),
         title: text.chars().take(60).collect(),
         detail: String::new(),
@@ -464,6 +517,8 @@ pub fn snapshot() -> Value {
                     json!({
                         "id": item.id,
                         "agent": item.agent,
+                        "model": item.model,
+                        "event": item.event,
                         "state": item.state,
                         "title": item.title,
                         "detail": item.detail,
@@ -564,8 +619,43 @@ mod tests {
                 .unwrap_or_else(|| panic!("status missing for {event}"));
             assert_eq!(item["state"], expected_state, "event {event}");
             assert_eq!(item["title"], expected_title, "event {event}");
+            assert_eq!(item["event"], event, "event name should be preserved");
             clear(agent);
         }
+    }
+
+    #[test]
+    fn webhook_carries_model_action_details_and_session_kind() {
+        let agent = "ModelDetailTest";
+        assert!(ingest(&json!({
+            "source": "codeg",
+            "event": "tool_call",
+            "agent_name": agent,
+            "model_id": "claude-sonnet-4-5",
+            "conversation_id": 42,
+            "conversation_title": "修复登录 Bug",
+            "session_kind": "sub_session",
+            "body": "Read file",
+            "fields": [
+                {"label": "kind", "value": "read_file"},
+                {"label": "status", "value": "running"}
+            ]
+        })));
+        let snap = snapshot();
+        let item = snap["statuses"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|item| item["agent"] == agent)
+            .expect("status should be present");
+        assert_eq!(item["model"], "claude-sonnet-4-5");
+        assert_eq!(item["event"], "tool_call");
+        let detail = item["detail"].as_str().unwrap();
+        assert!(detail.starts_with("[子会话]"), "detail: {detail}");
+        assert!(detail.contains("修复登录 Bug"), "detail: {detail}");
+        assert!(detail.contains("kind=read_file"), "detail: {detail}");
+        assert!(detail.contains("status=running"), "detail: {detail}");
+        clear(agent);
     }
 
     #[test]

@@ -60,7 +60,7 @@
 | 上游功能 | 本插件 | 说明 |
 | --- | --- | --- |
 | 宿主统一 AI 定制皮肤 | ✅ 改造 | 走 `window.otools.ai`，不填密钥 |
-| AI Agent 进度气泡（多会话并行，最多 4 路） | ✅ | 直接用上游原版 `agentCompanion.ts`（DOM/分组/TTL/动作/虚拟打字全保留），native 状态服务快照翻译成上游事件；3D 与大肥鱼窗都显示 |
+| AI Agent 进度气泡（多会话并行，最多 4 路） | ✅ | 直接用上游原版 `agentCompanion.ts`（DOM/分组/TTL/动作/虚拟打字全保留），native 状态服务快照翻译成上游事件；3D 与大肥鱼窗都显示。气泡含智能体名、当前模型、动作名、会话标题与工具细节（依赖 YoYoCode webhook 的 `model_id` 字段） |
 | 发给 AI 自动配置（Claude Code/Cursor/Codex/WorkBuddy 等 9 客户端） | ⚠️ | 只做 YoYoCode 一键 + 通用 curl 命令 |
 | 编程伴侣 webhook 事件（每渠道独立订阅、5 个状态事件不吵其它渠道） | ✅ | 依赖 YoYoCode 的 `WebhookConfig.events`；一键写入 9 事件白名单，全局事件列表零改动 |
 | 内置 MCP Server（10 工具） | ✅ 改造 | 改为宿主 MCP native backend，10 工具齐 |
