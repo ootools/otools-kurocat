@@ -9,13 +9,16 @@ import {
   onThemeChange, resetPetPositions, setPlatformOs, toError,
 } from './bridge.js';
 import { installDafeiyu } from './dafeiyu-engine.js';
+import { installAgentBubble } from './agent-bubble-engine.js';
 
 const PET = currentPet();
 const canvas = document.getElementById('cat');
 const menu = document.getElementById('pet-menu');
 const tip = document.getElementById('tip');
+const bubbleEl = document.getElementById('agent-bubble');
 
 let driver = null;
+let bubbles = null;
 let state = { cat: null, settings: {} };
 let inputSeq = 0;
 let actionSeq = 0;
@@ -77,6 +80,10 @@ async function refreshState() {
       driver.applySettings(settings);
       driver.setPrivacy(!!next.hook?.privacy);
     }
+    // AI 编程伴侣气泡：上游原版 AgentCompanionController。
+    if (bubbles && settings.showStatusBubble !== false) {
+      bubbles.sync(next.statuses || []);
+    }
     if (!hookEnsured) {
       hookEnsured = true;
       void setupInput(next.hook, settings);
@@ -117,6 +124,7 @@ async function setupInput(hook, settings) {
 }
 
 function applyInput(event) {
+  bubbles?.notifyRealUserInput();
   if (event.kind === 'key') {
     if (event.down) driver?.onKey(event.code);
     else driver?.onKeyUp(event.code);
@@ -244,6 +252,17 @@ menu.addEventListener('click', async (event) => {
 // ── 启动 ──────────────────────────────────────────────────────────────────
 try {
   driver = installDafeiyu(canvas);
+  // 上游原版状态气泡（大肥鱼 2D 引擎同样支持）。
+  bubbles = installAgentBubble({
+    bubbleEl,
+    getTarget: () => driver,
+    is3D: () => false,
+    allowSound: () => state.settings?.sound !== false && !state.settings?.muted,
+    stageHeight: () => 440,
+    keyboardLayout: () => String(state.settings?.keyboardLayout || '65'),
+    headphonesOn: () => Boolean(state.settings?.headphone),
+    catBreed: () => 'dafeiyu',
+  });
   resize();
   await refreshState();
 } catch (error) {

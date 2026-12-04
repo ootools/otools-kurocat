@@ -6,6 +6,7 @@ import {
   onThemeChange, openPet, resetPetPositions, setAlwaysOnTop, setClickThrough, setPlatformOs, toError,
 } from './bridge.js';
 import { installPet3D } from './pet3d-engine.js';
+import { installAgentBubble } from './agent-bubble-engine.js';
 
 // 多猫模式：URL ?cat=<id> 决定本窗口渲染谁；不带 cat 的历史窗口跟随全局 activeCat。
 const PET = currentPet();
@@ -13,8 +14,10 @@ const PET = currentPet();
 const canvas = document.getElementById('cat3d');
 const menu = document.getElementById('pet-menu');
 const tip = document.getElementById('tip');
+const bubbleEl = document.getElementById('agent-bubble');
 
 let driver = null;
+let bubbles = null;
 let state = { cat: null, settings: {}, privacy: false };
 let inputSeq = 0;
 let actionSeq = 0;
@@ -82,6 +85,10 @@ async function refreshState() {
       driver.setCat(state.cat, false);
       driver.privacy(state.privacy);
     }
+    // AI 编程伴侣气泡：上游原版 AgentCompanionController，状态来自 native 状态服务。
+    if (bubbles && settings.showStatusBubble !== false) {
+      bubbles.sync(next.statuses || []);
+    }
     if (!hookEnsured) {
       hookEnsured = true;
       void setupInput(next.hook, settings);
@@ -124,6 +131,8 @@ async function setupInput(hook, settings) {
 
 function applyInput(event) {
   if (!driver) return;
+  // 上游气泡：真实输入时打断虚拟打字，避免和用户的按键撞在一起。
+  bubbles?.notifyRealUserInput();
   if (event.kind === 'key') {
     if (event.down) {
       pressed.add(event.code);
@@ -329,6 +338,18 @@ menu.addEventListener('click', async (event) => {
 // ── 启动 ──────────────────────────────────────────────────────────────────
 try {
   driver = installPet3D(canvas);
+  // 上游原版状态气泡：target 复用 driver 的动作与虚拟打字。
+  bubbles = installAgentBubble({
+    bubbleEl,
+    getTarget: () => driver,
+    is3D: () => true,
+    allowSound: () => state.settings?.sound !== false && !state.settings?.muted,
+    isTypingBlocked: () => Boolean(driver?.treatActive?.()),
+    stageHeight: () => 460,
+    keyboardLayout: () => String(state.settings?.keyboardLayout || '65'),
+    headphonesOn: () => Boolean(state.settings?.headphone),
+    catBreed: () => String(state.cat?.id || ''),
+  });
   resize();
   await refreshState();
   // 场景选择跟随 Panel（同 origin 的 localStorage 直接读，跨窗通过 storage 事件同步）。

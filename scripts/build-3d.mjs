@@ -13,14 +13,23 @@ import { fileURLToPath } from 'node:url';
 import { audioAssetsPlugin } from './audio-assets-plugin.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
-await build({
-  entryPoints: [path.join(root, 'upstream3d', 'driver.ts')],
+const common = {
   bundle: true,
   format: 'esm',
   target: 'es2022',
-  outfile: path.join(root, 'web', 'js', 'pet3d-engine.js'),
   loader: { '.json': 'json' },
   plugins: [audioAssetsPlugin()],
   logLevel: 'warning',
+};
+await build({
+  ...common,
+  entryPoints: [path.join(root, 'upstream3d', 'driver.ts')],
+  outfile: path.join(root, 'web', 'js', 'pet3d-engine.js'),
 });
-console.log('built web/js/pet3d-engine.js (upstream KuroCat 3D engine + three.js)');
+// 上游原版 AgentCompanionController（状态气泡）：DOM/分组/TTL/动作全是上游代码。
+await build({
+  ...common,
+  entryPoints: [path.join(root, 'upstream3d', 'agent-bubble-driver.ts')],
+  outfile: path.join(root, 'web', 'js', 'agent-bubble-engine.js'),
+});
+console.log('built web/js/pet3d-engine.js + agent-bubble-engine.js (upstream KuroCat)');
