@@ -242,6 +242,8 @@ pub fn ensure_server() -> Result<Value, String> {
                         "端口 {configured} 被占用，已自动改用 {port}；webhook 端点已更新。"
                     ));
                 }
+                // 新端口/新 token 会让已写入的 YoYoCode webhook 全部 401，必须跟着改。
+                crate::yoyocode::resync_if_configured(configured);
                 return Ok(info);
             }
             Err(e) => {

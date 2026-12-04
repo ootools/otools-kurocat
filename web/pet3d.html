@@ -12,35 +12,57 @@
   <div id="agent-bubble" class="agent-bubble-stack hidden" role="status" aria-live="polite"></div>
   <div id="tip" class="tip">正在加载 3D 引擎…</div>
   <div id="pet-menu" class="pet-menu" hidden>
-    <button data-action="next">换一只猫</button>
-    <button data-action="close">关闭当前猫</button>
-    <button data-action="hide">隐藏窗口</button>
-    <button data-action="peek:toggle">贴边收缩 / 恢复</button>
-    <hr>
-    <button data-action="mood:pat">摸摸头</button>
-    <button data-action="mood:happy">开心</button>
-    <button data-action="mood:angry">生气</button>
-    <button data-action="mood:boop">戳鼻</button>
-    <button data-action="mood:chin">爱心</button>
-    <button data-action="mood:dizzy">晃晕</button>
-    <button data-action="mood:sleep">瞌睡</button>
-    <button data-action="scene:keyboard">⌨️ 键盘场景</button>
-    <button data-action="scene:cupPush">🥛 偷推杯子（空闲触发）</button>
-    <button data-action="scene:yarn">🧶 玩毛线球（空闲触发）</button>
-    <button data-action="scene:mouse">🐭 捉老鼠（空闲触发）</button>
-    <button data-action="scene:auto:toggle">🔄 空闲自动轮换：开/关</button>
-    <hr>
-    <button data-action="feed:tuna">🐟 喂金枪鱼猫条</button>
-    <button data-action="feed:chicken">🐟 喂鲜鸡肉猫条</button>
-    <button data-action="feed:salmon">🐟 喂三文鱼猫条</button>
-    <button data-action="feed:bonito">🐟 喂海盐鲣鱼猫条</button>
-    <button data-action="feed:lobster">🦞 喂鲜龙虾猫条</button>
-    <button data-action="feed:driedfish">🐠 喂小鱼干</button>
-    <button data-action="feed:kibble">🥣 喂猫粮</button>
-    <hr>
-    <button data-action="pause">暂停 / 恢复监听</button>
-    <button data-action="reset-pos">重置位置到右下角</button>
-    <button data-action="panel">打开设置面板</button>
+    <div class="pet-menu-page" data-page="root">
+      <button data-action="next">换一只猫</button>
+      <button data-action="close">关闭当前猫</button>
+      <button data-action="hide">隐藏窗口</button>
+      <button data-action="peek:toggle">贴边收缩 / 恢复</button>
+      <hr>
+      <button data-action="mood:pat">摸摸头</button>
+      <button data-action="mood:happy">开心</button>
+      <button data-action="mood:angry">生气</button>
+      <button data-action="mood:boop">戳鼻</button>
+      <button data-action="mood:chin">爱心</button>
+      <button data-action="mood:dizzy">晃晕</button>
+      <button data-action="mood:sleep">瞌睡</button>
+      <hr>
+      <button class="pet-menu-nav" data-nav="scenes">🎬 场景 ▸</button>
+      <button class="pet-menu-nav" data-nav="feeds">🍽️ 喂食 ▸</button>
+      <hr>
+      <button data-action="pause">暂停 / 恢复监听</button>
+      <button data-action="reset-pos">重置位置到右下角</button>
+      <button data-action="panel">打开设置面板</button>
+    </div>
+    <div class="pet-menu-page" data-page="scenes" hidden>
+      <button class="pet-menu-back" data-nav="back">‹ 返回</button>
+      <div class="pet-menu-title">🎬 场景（点一次开启，再点关闭）</div>
+      <hr>
+      <button data-action="scene:keyboard">⌨️ 键盘场景</button>
+      <button data-action="scene:cupPush">🥛 偷推杯子（空闲触发）</button>
+      <button data-action="scene:yarn">🧶 玩毛线球（空闲触发）</button>
+      <button data-action="scene:mouse">🐭 捉老鼠（空闲触发）</button>
+      <button data-action="scene:sleep">🛏️ 猫窝睡觉（空闲触发）</button>
+      <button data-action="scene:laser">🔴 追激光笔（空闲触发）</button>
+      <button data-action="scene:treeClimb">🌳 爬树（手动长场景）</button>
+      <button data-action="scene:free">🐾 自由跑动（自己逛）</button>
+      <button data-action="scene:fishing">🎣 钓鱼（慢工出细活）</button>
+      <button data-action="scene:ski">⛷️ 滑雪（自动躲障碍）</button>
+      <button data-action="scene:soccer">⚽ 一起踢球（多猫互动）</button>
+      <hr>
+      <button data-action="scene:auto:toggle">🔄 空闲自动轮换：开/关</button>
+    </div>
+    <div class="pet-menu-page" data-page="feeds" hidden>
+      <button class="pet-menu-back" data-nav="back">‹ 返回</button>
+      <div class="pet-menu-title">🍽️ 喂食</div>
+      <hr>
+      <button data-action="feed:tuna">🐟 喂金枪鱼猫条</button>
+      <button data-action="feed:chicken">🐟 喂鲜鸡肉猫条</button>
+      <button data-action="feed:salmon">🐟 喂三文鱼猫条</button>
+      <button data-action="feed:bonito">🐟 喂海盐鲣鱼猫条</button>
+      <button data-action="feed:lobster">🦞 喂鲜龙虾猫条</button>
+      <button data-action="feed:driedfish">🐠 喂小鱼干</button>
+      <button data-action="feed:kibble">🥣 喂猫粮</button>
+    </div>
   </div>
   <script type="module" src="js/pet3d.js"></script>
 </body>

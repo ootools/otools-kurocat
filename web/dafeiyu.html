@@ -12,19 +12,28 @@
   <div id="agent-bubble" class="agent-bubble-stack hidden" role="status" aria-live="polite"></div>
   <div id="tip" class="tip">上游完整 2D 引擎 · 正在加载…</div>
   <div id="pet-menu" class="pet-menu" hidden>
-    <button data-action="close">关闭当前猫</button>
-    <button data-action="hide">隐藏窗口</button>
-    <button data-action="peek:toggle">贴边收缩 / 恢复</button>
-    <hr>
-    <button data-action="mood:pat">摸摸头</button>
-    <button data-action="mood:happy">开心</button>
-    <button data-action="mood:angry">害羞</button>
-    <button data-action="feed:driedfish">🐠 喂小鱼干</button>
-    <button data-action="feed:kibble">🥣 喂猫粮</button>
-    <hr>
-    <button data-action="pause">暂停 / 恢复监听</button>
-    <button data-action="reset-pos">重置位置到右下角</button>
-    <button data-action="panel">打开设置面板</button>
+    <div class="pet-menu-page" data-page="root">
+      <button data-action="close">关闭当前猫</button>
+      <button data-action="hide">隐藏窗口</button>
+      <button data-action="peek:toggle">贴边收缩 / 恢复</button>
+      <hr>
+      <button data-action="mood:pat">摸摸头</button>
+      <button data-action="mood:happy">开心</button>
+      <button data-action="mood:angry">害羞</button>
+      <hr>
+      <button class="pet-menu-nav" data-nav="feeds">🍽️ 喂食 ▸</button>
+      <hr>
+      <button data-action="pause">暂停 / 恢复监听</button>
+      <button data-action="reset-pos">重置位置到右下角</button>
+      <button data-action="panel">打开设置面板</button>
+    </div>
+    <div class="pet-menu-page" data-page="feeds" hidden>
+      <button class="pet-menu-back" data-nav="back">‹ 返回</button>
+      <div class="pet-menu-title">🍽️ 喂食</div>
+      <hr>
+      <button data-action="feed:driedfish">🐠 喂小鱼干</button>
+      <button data-action="feed:kibble">🥣 喂猫粮</button>
+    </div>
   </div>
   <script type="module" src="js/dafeiyu-pet.js"></script>
 </body>

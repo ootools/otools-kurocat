@@ -17753,6 +17753,215 @@ var FrustumArray = class _FrustumArray {
     return new _FrustumArray().copy(this);
   }
 };
+var LineBasicMaterial = class extends Material {
+  /**
+   * Constructs a new line basic material.
+   *
+   * @param {Object} [parameters] - An object with one or more properties
+   * defining the material's appearance. Any property of the material
+   * (including any property from inherited materials) can be passed
+   * in here. Color values can be passed any type of value accepted
+   * by {@link Color#set}.
+   */
+  constructor(parameters) {
+    super();
+    this.isLineBasicMaterial = true;
+    this.type = "LineBasicMaterial";
+    this.color = new Color(16777215);
+    this.map = null;
+    this.linewidth = 1;
+    this.linecap = "round";
+    this.linejoin = "round";
+    this.fog = true;
+    this.setValues(parameters);
+  }
+  copy(source) {
+    super.copy(source);
+    this.color.copy(source.color);
+    this.map = source.map;
+    this.linewidth = source.linewidth;
+    this.linecap = source.linecap;
+    this.linejoin = source.linejoin;
+    this.fog = source.fog;
+    return this;
+  }
+};
+var _vStart = /* @__PURE__ */ new Vector3();
+var _vEnd = /* @__PURE__ */ new Vector3();
+var _inverseMatrix$1 = /* @__PURE__ */ new Matrix4();
+var _ray$1 = /* @__PURE__ */ new Ray();
+var _sphere$1 = /* @__PURE__ */ new Sphere();
+var _intersectPointOnRay = /* @__PURE__ */ new Vector3();
+var _intersectPointOnSegment = /* @__PURE__ */ new Vector3();
+var Line = class extends Object3D {
+  /**
+   * Constructs a new line.
+   *
+   * @param {BufferGeometry} [geometry] - The line geometry.
+   * @param {Material|Array<Material>} [material] - The line material.
+   */
+  constructor(geometry = new BufferGeometry(), material = new LineBasicMaterial()) {
+    super();
+    this.isLine = true;
+    this.type = "Line";
+    this.geometry = geometry;
+    this.material = material;
+    this.morphTargetDictionary = void 0;
+    this.morphTargetInfluences = void 0;
+    this.updateMorphTargets();
+  }
+  copy(source, recursive) {
+    super.copy(source, recursive);
+    if (source.morphTargetInfluences !== void 0) {
+      this.morphTargetInfluences = source.morphTargetInfluences.slice();
+    } else {
+      this.morphTargetInfluences = void 0;
+    }
+    if (source.morphTargetDictionary !== void 0) {
+      this.morphTargetDictionary = Object.assign({}, source.morphTargetDictionary);
+    } else {
+      this.morphTargetDictionary = void 0;
+    }
+    this.material = Array.isArray(source.material) ? source.material.slice() : source.material;
+    this.geometry = source.geometry;
+    return this;
+  }
+  /**
+   * Computes an array of distance values which are necessary for rendering dashed lines.
+   * For each vertex in the geometry, the method calculates the cumulative length from the
+   * current point to the very beginning of the line.
+   *
+   * @return {Line} A reference to this line.
+   */
+  computeLineDistances() {
+    const geometry = this.geometry;
+    if (geometry.index === null) {
+      const positionAttribute = geometry.attributes.position;
+      const lineDistances = [0];
+      for (let i = 1, l = positionAttribute.count; i < l; i++) {
+        _vStart.fromBufferAttribute(positionAttribute, i - 1);
+        _vEnd.fromBufferAttribute(positionAttribute, i);
+        lineDistances[i] = lineDistances[i - 1];
+        lineDistances[i] += _vStart.distanceTo(_vEnd);
+      }
+      geometry.setAttribute("lineDistance", new Float32BufferAttribute(lineDistances, 1));
+    } else {
+      warn("Line.computeLineDistances(): Computation only possible with non-indexed BufferGeometry.");
+    }
+    return this;
+  }
+  /**
+   * Returns `true` if this line intersects the given frustum.
+   *
+   * @param {Frustum|FrustumArray} frustum - The frustum to test.
+   * @return {boolean} Whether this line intersects the given frustum or not.
+   */
+  intersectsFrustum(frustum) {
+    return frustum.intersectsObject(this);
+  }
+  /**
+   * Computes intersection points between a casted ray and this line.
+   *
+   * @param {Raycaster} raycaster - The raycaster.
+   * @param {Array<Object>} intersects - The target array that holds the intersection points.
+   */
+  raycast(raycaster, intersects2) {
+    const geometry = this.geometry;
+    const matrixWorld = this.matrixWorld;
+    const threshold = raycaster.params.Line.threshold;
+    const drawRange = geometry.drawRange;
+    if (geometry.boundingSphere === null) geometry.computeBoundingSphere();
+    _sphere$1.copy(geometry.boundingSphere);
+    _sphere$1.applyMatrix4(matrixWorld);
+    _sphere$1.radius += threshold;
+    if (raycaster.ray.intersectsSphere(_sphere$1) === false) return;
+    _inverseMatrix$1.copy(matrixWorld).invert();
+    _ray$1.copy(raycaster.ray).applyMatrix4(_inverseMatrix$1);
+    const localThreshold = threshold / ((this.scale.x + this.scale.y + this.scale.z) / 3);
+    const localThresholdSq = localThreshold * localThreshold;
+    const step = this.isLineSegments ? 2 : 1;
+    const index = geometry.index;
+    const attributes = geometry.attributes;
+    const positionAttribute = attributes.position;
+    if (index !== null) {
+      const start = Math.max(0, drawRange.start);
+      const end = Math.min(index.count, drawRange.start + drawRange.count);
+      for (let i = start, l = end - 1; i < l; i += step) {
+        const a = index.getX(i);
+        const b = index.getX(i + 1);
+        const intersect2 = checkIntersection(this, raycaster, _ray$1, localThresholdSq, a, b, i);
+        if (intersect2) {
+          intersects2.push(intersect2);
+        }
+      }
+      if (this.isLineLoop) {
+        const a = index.getX(end - 1);
+        const b = index.getX(start);
+        const intersect2 = checkIntersection(this, raycaster, _ray$1, localThresholdSq, a, b, end - 1);
+        if (intersect2) {
+          intersects2.push(intersect2);
+        }
+      }
+    } else {
+      const start = Math.max(0, drawRange.start);
+      const end = Math.min(positionAttribute.count, drawRange.start + drawRange.count);
+      for (let i = start, l = end - 1; i < l; i += step) {
+        const intersect2 = checkIntersection(this, raycaster, _ray$1, localThresholdSq, i, i + 1, i);
+        if (intersect2) {
+          intersects2.push(intersect2);
+        }
+      }
+      if (this.isLineLoop) {
+        const intersect2 = checkIntersection(this, raycaster, _ray$1, localThresholdSq, end - 1, start, end - 1);
+        if (intersect2) {
+          intersects2.push(intersect2);
+        }
+      }
+    }
+  }
+  /**
+   * Sets the values of {@link Line#morphTargetDictionary} and {@link Line#morphTargetInfluences}
+   * to make sure existing morph targets can influence this 3D object.
+   */
+  updateMorphTargets() {
+    const geometry = this.geometry;
+    const morphAttributes = geometry.morphAttributes;
+    const keys = Object.keys(morphAttributes);
+    if (keys.length > 0) {
+      const morphAttribute = morphAttributes[keys[0]];
+      if (morphAttribute !== void 0) {
+        this.morphTargetInfluences = [];
+        this.morphTargetDictionary = {};
+        for (let m = 0, ml = morphAttribute.length; m < ml; m++) {
+          const name = morphAttribute[m].name || String(m);
+          this.morphTargetInfluences.push(0);
+          this.morphTargetDictionary[name] = m;
+        }
+      }
+    }
+  }
+};
+function checkIntersection(object, raycaster, ray, thresholdSq, a, b, i) {
+  const positionAttribute = object.geometry.attributes.position;
+  _vStart.fromBufferAttribute(positionAttribute, a);
+  _vEnd.fromBufferAttribute(positionAttribute, b);
+  const distSq = ray.distanceSqToSegment(_vStart, _vEnd, _intersectPointOnRay, _intersectPointOnSegment);
+  if (distSq > thresholdSq) return;
+  _intersectPointOnRay.applyMatrix4(object.matrixWorld);
+  const distance = raycaster.ray.origin.distanceTo(_intersectPointOnRay);
+  if (distance < raycaster.near || distance > raycaster.far) return;
+  return {
+    distance,
+    // What do we want? intersection point on the ray or on the segment??
+    // point: raycaster.ray.at( distance ),
+    point: _intersectPointOnSegment.clone().applyMatrix4(object.matrixWorld),
+    index: i,
+    face: null,
+    faceIndex: null,
+    barycoord: null,
+    object
+  };
+}
 var CubeTexture = class extends Texture {
   /**
    * Constructs a new cube texture.
@@ -18944,7 +19153,7 @@ var Curve = class {
     const normals = [];
     const binormals = [];
     const vec = new Vector3();
-    const mat = new Matrix4();
+    const mat3 = new Matrix4();
     for (let i = 0; i <= segments; i++) {
       const u = i / segments;
       tangents[i] = this.getTangentAt(u, new Vector3());
@@ -18976,7 +19185,7 @@ var Curve = class {
       if (vec.length() > Number.EPSILON) {
         vec.normalize();
         const theta = Math.acos(clamp(tangents[i - 1].dot(tangents[i]), -1, 1));
-        normals[i].applyMatrix4(mat.makeRotationAxis(vec, theta));
+        normals[i].applyMatrix4(mat3.makeRotationAxis(vec, theta));
       }
       binormals[i].crossVectors(tangents[i], normals[i]);
     }
@@ -18987,7 +19196,7 @@ var Curve = class {
         theta = -theta;
       }
       for (let i = 1; i <= segments; i++) {
-        normals[i].applyMatrix4(mat.makeRotationAxis(tangents[i], theta * i));
+        normals[i].applyMatrix4(mat3.makeRotationAxis(tangents[i], theta * i));
         binormals[i].crossVectors(tangents[i], normals[i]);
       }
     }
@@ -21135,6 +21344,133 @@ function toJSON$1(shapes, options, data) {
   if (options.extrudePath !== void 0) data.options.extrudePath = options.extrudePath.toJSON();
   return data;
 }
+var IcosahedronGeometry = class _IcosahedronGeometry extends PolyhedronGeometry {
+  /**
+   * Constructs a new icosahedron geometry.
+   *
+   * @param {number} [radius=1] - Radius of the icosahedron.
+   * @param {number} [detail=0] - Setting this to a value greater than `0` adds vertices making it no longer a icosahedron.
+   */
+  constructor(radius = 1, detail = 0) {
+    const t2 = (1 + Math.sqrt(5)) / 2;
+    const vertices = [
+      -1,
+      t2,
+      0,
+      1,
+      t2,
+      0,
+      -1,
+      -t2,
+      0,
+      1,
+      -t2,
+      0,
+      0,
+      -1,
+      t2,
+      0,
+      1,
+      t2,
+      0,
+      -1,
+      -t2,
+      0,
+      1,
+      -t2,
+      t2,
+      0,
+      -1,
+      t2,
+      0,
+      1,
+      -t2,
+      0,
+      -1,
+      -t2,
+      0,
+      1
+    ];
+    const indices = [
+      0,
+      11,
+      5,
+      0,
+      5,
+      1,
+      0,
+      1,
+      7,
+      0,
+      7,
+      10,
+      0,
+      10,
+      11,
+      1,
+      5,
+      9,
+      5,
+      11,
+      4,
+      11,
+      10,
+      2,
+      10,
+      7,
+      6,
+      7,
+      1,
+      8,
+      3,
+      9,
+      4,
+      3,
+      4,
+      2,
+      3,
+      2,
+      6,
+      3,
+      6,
+      8,
+      3,
+      8,
+      9,
+      4,
+      9,
+      5,
+      2,
+      4,
+      11,
+      6,
+      2,
+      10,
+      8,
+      6,
+      7,
+      9,
+      8,
+      1
+    ];
+    super(vertices, indices, radius, detail);
+    this.type = "IcosahedronGeometry";
+    this.parameters = {
+      radius,
+      detail
+    };
+  }
+  /**
+   * Factory method for creating an instance of this class from the given
+   * JSON object.
+   *
+   * @param {Object} data - A JSON object representing the serialized geometry.
+   * @return {IcosahedronGeometry} A new instance.
+   */
+  static fromJSON(data) {
+    return new _IcosahedronGeometry(data.radius, data.detail);
+  }
+};
 var LatheGeometry = class _LatheGeometry extends BufferGeometry {
   /**
    * Constructs a new lathe geometry.
@@ -21320,6 +21656,84 @@ var PlaneGeometry = class _PlaneGeometry extends BufferGeometry {
    */
   static fromJSON(data) {
     return new _PlaneGeometry(data.width, data.height, data.widthSegments, data.heightSegments);
+  }
+};
+var RingGeometry = class _RingGeometry extends BufferGeometry {
+  /**
+   * Constructs a new ring geometry.
+   *
+   * @param {number} [innerRadius=0.5] - The inner radius of the ring.
+   * @param {number} [outerRadius=1] - The outer radius of the ring.
+   * @param {number} [thetaSegments=32] - Number of segments. A higher number means the ring will be more round. Minimum is `3`.
+   * @param {number} [phiSegments=1] - Number of segments per ring segment. Minimum is `1`.
+   * @param {number} [thetaStart=0] - Starting angle in radians.
+   * @param {number} [thetaLength=Math.PI*2] - Central angle in radians.
+   */
+  constructor(innerRadius = 0.5, outerRadius = 1, thetaSegments = 32, phiSegments = 1, thetaStart = 0, thetaLength = Math.PI * 2) {
+    super();
+    this.type = "RingGeometry";
+    this.parameters = {
+      innerRadius,
+      outerRadius,
+      thetaSegments,
+      phiSegments,
+      thetaStart,
+      thetaLength
+    };
+    thetaSegments = Math.max(3, thetaSegments);
+    phiSegments = Math.max(1, phiSegments);
+    const indices = [];
+    const vertices = [];
+    const normals = [];
+    const uvs = [];
+    let radius = innerRadius;
+    const radiusStep = (outerRadius - innerRadius) / phiSegments;
+    const vertex2 = new Vector3();
+    const uv = new Vector2();
+    for (let j = 0; j <= phiSegments; j++) {
+      for (let i = 0; i <= thetaSegments; i++) {
+        const segment = thetaStart + i / thetaSegments * thetaLength;
+        vertex2.x = radius * Math.cos(segment);
+        vertex2.y = radius * Math.sin(segment);
+        vertices.push(vertex2.x, vertex2.y, vertex2.z);
+        normals.push(0, 0, 1);
+        uv.x = (vertex2.x / outerRadius + 1) / 2;
+        uv.y = (vertex2.y / outerRadius + 1) / 2;
+        uvs.push(uv.x, uv.y);
+      }
+      radius += radiusStep;
+    }
+    for (let j = 0; j < phiSegments; j++) {
+      const thetaSegmentLevel = j * (thetaSegments + 1);
+      for (let i = 0; i < thetaSegments; i++) {
+        const segment = i + thetaSegmentLevel;
+        const a = segment;
+        const b = segment + thetaSegments + 1;
+        const c = segment + thetaSegments + 2;
+        const d = segment + 1;
+        indices.push(a, b, d);
+        indices.push(b, c, d);
+      }
+    }
+    this.setIndex(indices);
+    this.setAttribute("position", new Float32BufferAttribute(vertices, 3));
+    this.setAttribute("normal", new Float32BufferAttribute(normals, 3));
+    this.setAttribute("uv", new Float32BufferAttribute(uvs, 2));
+  }
+  copy(source) {
+    super.copy(source);
+    this.parameters = Object.assign({}, source.parameters);
+    return this;
+  }
+  /**
+   * Factory method for creating an instance of this class from the given
+   * JSON object.
+   *
+   * @param {Object} data - A JSON object representing the serialized geometry.
+   * @return {RingGeometry} A new instance.
+   */
+  static fromJSON(data) {
+    return new _RingGeometry(data.innerRadius, data.outerRadius, data.thetaSegments, data.phiSegments, data.thetaStart, data.thetaLength);
   }
 };
 var ShapeGeometry = class _ShapeGeometry extends BufferGeometry {
@@ -29976,7 +30390,7 @@ function WebGLShadowMap(renderer, objects, capabilities) {
       scene.traverse(function(object) {
         if (object.material) {
           if (Array.isArray(object.material)) {
-            object.material.forEach((mat) => mat.needsUpdate = true);
+            object.material.forEach((mat3) => mat3.needsUpdate = true);
           } else {
             object.material.needsUpdate = true;
           }
@@ -41249,13 +41663,13 @@ var KeyboardAndMouse3D = class {
     homeLed.position.set(0, GP_TOP + 9e-3, -0.095);
     this.gamepadRig.add(homeLed);
     const makeMiniPill = (x) => {
-      const mat = new MeshBasicMaterial({ color: "#282d3a" });
+      const mat3 = new MeshBasicMaterial({ color: "#282d3a" });
       const geo = makeRoundedSlabGeo(0.056, 0.024, 0.016, 0.01, 0);
-      const mesh = new Mesh(geo, mat);
+      const mesh = new Mesh(geo, mat3);
       const baseY = GP_TOP + 2e-3;
       mesh.position.set(x, baseY, -0.088);
       this.gamepadRig.add(mesh);
-      return { mesh, mat, baseY };
+      return { mesh, mat: mat3, baseY };
     };
     this.gpBackBtn = makeMiniPill(-0.112);
     this.gpStartBtn = makeMiniPill(0.112);
@@ -41386,13 +41800,13 @@ var KeyboardAndMouse3D = class {
     populateStick(this.gpLeftStick, this.gpLeftStickCapMat, -0.335, -0.045);
     populateStick(this.gpRightStick, this.gpRightStickCapMat, 0.165, 0.105);
     const makeDpadArm = (dx, dz, w, d) => {
-      const mat = new MeshBasicMaterial({ color: "#282d3a" });
+      const mat3 = new MeshBasicMaterial({ color: "#282d3a" });
       const geo = makeRoundedSlabGeo(w, d, 0.028, 0.01, 0);
-      const mesh = new Mesh(geo, mat);
+      const mesh = new Mesh(geo, mat3);
       const baseY = GP_TOP + 2e-3;
       mesh.position.set(-0.165 + dx, baseY, 0.105 + dz);
       this.gamepadRig.add(mesh);
-      return { mesh, mat, baseY };
+      return { mesh, mat: mat3, baseY };
     };
     this.gpDpadMeshes = {
       up: makeDpadArm(0, -0.055, 0.056, 0.064),
@@ -42262,11 +42676,11 @@ var KeyboardAndMouse3D = class {
     this.deskGroup.traverse((obj) => {
       const mesh = obj;
       if (mesh.geometry) mesh.geometry.dispose();
-      const mat = mesh.material;
-      if (Array.isArray(mat)) {
-        for (const m of mat) m.dispose();
-      } else if (mat) {
-        mat.dispose();
+      const mat3 = mesh.material;
+      if (Array.isArray(mat3)) {
+        for (const m of mat3) m.dispose();
+      } else if (mat3) {
+        mat3.dispose();
       }
     });
     for (const d of this.boardDisposables) {
@@ -43188,8 +43602,8 @@ function createCleanLimb(parent, opts) {
     }
   };
 }
-function withTowardEye(mat, lift) {
-  mat.onBeforeCompile = (s) => {
+function withTowardEye(mat3, lift) {
+  mat3.onBeforeCompile = (s) => {
     s.vertexShader = s.vertexShader.replace(
       "#include <project_vertex>",
       `vec4 mvPosition = vec4(transformed, 1.0);
@@ -43201,7 +43615,7 @@ function withTowardEye(mat, lift) {
       gl_Position = projectionMatrix * mvPosition;`
     );
   };
-  return mat;
+  return mat3;
 }
 var spriteTexCache = /* @__PURE__ */ new Map();
 var MAX_POPUP_TEX_CACHE = 20;
@@ -45926,17 +46340,17 @@ var KuroCatEngine3D = class {
     this.scene.traverse((obj) => {
       const mesh = obj;
       if (mesh.geometry) mesh.geometry.dispose();
-      const mat = mesh.material;
-      if (Array.isArray(mat)) {
-        for (const m of mat) {
+      const mat3 = mesh.material;
+      if (Array.isArray(mat3)) {
+        for (const m of mat3) {
           const anyMat = m;
           anyMat.map?.dispose();
           m.dispose();
         }
-      } else if (mat) {
-        const anyMat = mat;
+      } else if (mat3) {
+        const anyMat = mat3;
         anyMat.map?.dispose();
-        mat.dispose();
+        mat3.dispose();
       }
     });
     for (const tex of this.treatPouchTexCache.values()) disposeCanvasTexture(tex);
@@ -46587,8 +47001,8 @@ var KuroCatEngine3D = class {
       if (!(obj.geometry instanceof PlaneGeometry)) return;
       if (obj.renderOrder !== 0) return;
       if (Math.abs(obj.rotation.x + Math.PI / 2) > 0.01 || obj.position.y > 0.01) return;
-      const mat = obj.material;
-      if (mat instanceof MeshBasicMaterial && mat.transparent && !mat.depthWrite && Boolean(mat.map)) {
+      const mat3 = obj.material;
+      if (mat3 instanceof MeshBasicMaterial && mat3.transparent && !mat3.depthWrite && Boolean(mat3.map)) {
         obj.visible = showFloorShadows;
       }
     });
@@ -47801,12 +48215,12 @@ var KuroCatEngine3D = class {
     this.treatFishDorsal.position.set(0.36, 0.105, 0);
     this.treatFishDorsal.rotation.z = -0.35;
     this.treatFishDorsal.renderOrder = 30;
-    for (const [dy, rz, mat] of [
+    for (const [dy, rz, mat3] of [
       [0.056, -1.16, lobShellMat],
       [0, -Math.PI / 2, lobAccentMat],
       [-0.056, -1.98, lobShellMat]
     ]) {
-      const blade = new Mesh(new SphereGeometry(0.056, 12, 10), mat);
+      const blade = new Mesh(new SphereGeometry(0.056, 12, 10), mat3);
       blade.scale.set(1.55, 0.72, 0.28);
       blade.position.set(0.068, dy, 0);
       blade.rotation.z = rz + Math.PI / 2;
@@ -47872,9 +48286,9 @@ var KuroCatEngine3D = class {
     const bowlInnerMat = createHeadsetMaterial("#e2ecf3", 0.2, 0.18, "#ffffff");
     const kibbleMat = createHeadsetMaterial("#a9703d", 0.28, 0.22, "#e4bd85");
     const snackMats = [fishMat, fishDarkMat, eyeMat, bowlMat, bowlInnerMat, kibbleMat];
-    for (const mat of snackMats) {
-      mat.uniforms.uIs3D.value = is3dVal;
-      this.headsetShaderMats.push(mat);
+    for (const mat3 of snackMats) {
+      mat3.uniforms.uIs3D.value = is3dVal;
+      this.headsetShaderMats.push(mat3);
     }
     const fish = new Group();
     const bodyGeo = new SphereGeometry(0.082, 16, 12);
@@ -48277,8 +48691,8 @@ var KuroCatEngine3D = class {
     if (this.peekAmt > 0.35 || this.desk.isGamepadActive()) return;
     const clean = label.length > 6 ? label.slice(0, 6) : label;
     const { tex, aspect: aspect2 } = getPopupTexture(clean);
-    const mat = new SpriteMaterial({ map: tex, transparent: true, depthTest: false });
-    const sprite = new Sprite(mat);
+    const mat3 = new SpriteMaterial({ map: tex, transparent: true, depthTest: false });
+    const sprite = new Sprite(mat3);
     const baseH = 0.25;
     const baseW = baseH * aspect2;
     sprite.scale.set(baseW, baseH, 1);
@@ -48302,12 +48716,12 @@ var KuroCatEngine3D = class {
     }
   }
   spawnFx(kind, pos, vel, size, dur) {
-    const mat = new SpriteMaterial({
+    const mat3 = new SpriteMaterial({
       map: getFxTexture(kind),
       transparent: true,
       depthTest: false
     });
-    const sprite = new Sprite(mat);
+    const sprite = new Sprite(mat3);
     sprite.position.copy(pos);
     sprite.scale.set(size, size, 1);
     sprite.renderOrder = 44;
@@ -49888,7 +50302,7 @@ var DeskProp = class {
       const mesh = obj;
       mesh.geometry?.dispose();
     });
-    for (const mat of this.materials) mat.dispose();
+    for (const mat3 of this.materials) mat3.dispose();
     this.group.clear();
   }
 };
@@ -50120,9 +50534,9 @@ var CupPushScene = class {
     this.cupPos.set(this.start.x + this.pushed, this.start.y + this.cupY, this.start.z);
     this.cup.position.copy(this.cupPos);
     this.cup.rotation.set(0, -0.18, this.cupTilt);
-    for (const mat of this.cupMaterials) {
-      mat.transparent = this.opacity < 1;
-      mat.opacity = this.opacity;
+    for (const mat3 of this.cupMaterials) {
+      mat3.transparent = this.opacity < 1;
+      mat3.opacity = this.opacity;
     }
     this.shadowMat.opacity = 0.28 * this.opacity * (1 - Math.max(0, this.pushed) * 0.9);
   }
@@ -50157,7 +50571,7 @@ var CupPushScene = class {
       const mesh = obj;
       mesh.geometry?.dispose();
     });
-    for (const mat of this.cupMaterials) mat.dispose();
+    for (const mat3 of this.cupMaterials) mat3.dispose();
     this.shadowMat.dispose();
     this.desk.dispose();
     this.group.clear();
@@ -50374,9 +50788,9 @@ var YarnScene = class {
     this.ball.position.copy(this.ballPos);
     this.ball.rotation.z = -this.rollX / BALL_R;
     this.ball.rotation.y += 0;
-    for (const mat of this.ballMaterials) {
-      mat.transparent = this.opacity < 1;
-      mat.opacity = this.opacity;
+    for (const mat3 of this.ballMaterials) {
+      mat3.transparent = this.opacity < 1;
+      mat3.opacity = this.opacity;
     }
     this.shadow.position.set(this.ballPos.x, 4e-3, this.ballPos.z);
     this.shadowMat.opacity = 0.26 * this.opacity * (1 - Math.min(1, Math.abs(this.rollX) / (ROLL_DISTANCE * 2)));
@@ -50408,7 +50822,7 @@ var YarnScene = class {
       const mesh = obj;
       mesh.geometry?.dispose();
     });
-    for (const mat of this.ballMaterials) mat.dispose();
+    for (const mat3 of this.ballMaterials) mat3.dispose();
     this.shadowMat.dispose();
     this.desk.dispose();
     this.group.clear();
@@ -50423,9 +50837,9 @@ var FloorProp = class {
     const plankColors = ["#b98d60", "#c29668", "#ad8256", "#c49a6d", "#b58a5d"];
     const planks = [];
     for (let i = 0; i < 9; i += 1) {
-      const mat = new MeshBasicMaterial({ color: plankColors[i % plankColors.length] });
-      this.materials.push(mat);
-      const plank = new Mesh(new BoxGeometry(0.52, 0.06, 3), mat);
+      const mat3 = new MeshBasicMaterial({ color: plankColors[i % plankColors.length] });
+      this.materials.push(mat3);
+      const plank = new Mesh(new BoxGeometry(0.52, 0.06, 3), mat3);
       plank.position.set((i - 4) * 0.52, -0.03, 1);
       planks.push(plank);
       if (i < 8) {
@@ -50479,7 +50893,7 @@ var FloorProp = class {
       const mesh = obj;
       mesh.geometry?.dispose();
     });
-    for (const mat of this.materials) mat.dispose();
+    for (const mat3 of this.materials) mat3.dispose();
     this.group.clear();
   }
 };
@@ -50760,9 +51174,9 @@ var MouseChaseScene = class {
     this.mouse.position.copy(this.mousePos);
     this.mouse.rotation.set(0, 0, this.mouseRoll);
     this.tail.rotation.y = Math.sin(this.tailPhase) * 0.35;
-    for (const mat of this.mouseMaterials) {
-      mat.transparent = this.opacity < 1;
-      mat.opacity = this.opacity;
+    for (const mat3 of this.mouseMaterials) {
+      mat3.transparent = this.opacity < 1;
+      mat3.opacity = this.opacity;
     }
     this.shadow.position.set(this.mousePos.x, 4e-3, this.mousePos.z);
     this.shadowMat.opacity = 0.26 * this.opacity;
@@ -50796,10 +51210,2031 @@ var MouseChaseScene = class {
       const mesh = obj;
       mesh.geometry?.dispose();
     });
-    for (const mat of this.mouseMaterials) mat.dispose();
+    for (const mat3 of this.mouseMaterials) mat3.dispose();
     this.shadowMat.dispose();
     this.floor.dispose();
     this.group.clear();
+  }
+};
+
+// upstream3d/freeRoamScene.ts
+var RANGE_LEFT = 0.95;
+var RANGE_RIGHT = 0.18;
+var RANGE_BACK = 0.2;
+var RANGE_FRONT = 0.55;
+var WALK_SPEED = 0.55;
+var BOB = 0.035;
+var FreeRoamScene = class {
+  origin = new Vector3(0, 0, 0);
+  target = new Vector3(0, 0, 0);
+  homeRef = null;
+  enabled = false;
+  phase = "pause";
+  timer = 1.2;
+  setEnabled(on) {
+    const was = this.enabled;
+    this.enabled = Boolean(on);
+    if (!this.enabled) {
+      if (this.homeRef) this.homeRef.y = 0;
+      return;
+    }
+    if (!was) {
+      this.phase = "pause";
+      this.timer = 0.6;
+    }
+  }
+  isEnabled() {
+    return this.enabled;
+  }
+  active() {
+    return this.enabled && this.phase === "walk";
+  }
+  hideDesk() {
+    return false;
+  }
+  pickTarget() {
+    this.target.set(
+      this.origin.x - RANGE_LEFT + Math.random() * (RANGE_LEFT + RANGE_RIGHT),
+      0,
+      this.origin.z - RANGE_BACK + Math.random() * (RANGE_BACK + RANGE_FRONT)
+    );
+  }
+  step(ctx) {
+    if (!this.homeRef) {
+      this.homeRef = ctx.home;
+      this.origin.copy(ctx.home);
+      this.target.copy(ctx.home);
+      return;
+    }
+    if (!this.enabled) return;
+    const home = this.homeRef;
+    this.timer -= ctx.dt;
+    if (this.phase === "pause") {
+      home.y *= 0.85;
+      if (this.timer > 0) return;
+      this.pickTarget();
+      this.phase = "walk";
+      return;
+    }
+    const dx = this.target.x - home.x;
+    const dz = this.target.z - home.z;
+    const dist = Math.hypot(dx, dz);
+    const stepLen = WALK_SPEED * ctx.dt;
+    if (dist <= stepLen || dist < 0.02) {
+      home.x = this.target.x;
+      home.z = this.target.z;
+      home.y = 0;
+      this.phase = "pause";
+      this.timer = 0.9 + Math.random() * 2.2;
+      return;
+    }
+    home.x += dx / dist * stepLen;
+    home.z += dz / dist * stepLen;
+    home.y = BOB * Math.sin(ctx.elapsed * 12);
+  }
+};
+
+// upstream3d/fishingScene.ts
+var IDLE_TRIGGER_SEC4 = 5.5;
+var CAST_SEC = 0.9;
+var BITE_SEC = 1.1;
+var PULL_SEC = 1.35;
+var CARRY_SEC = 0.95;
+var REST_SEC = 2.2;
+var WAIT_MIN_SEC = 14;
+var WAIT_VAR_SEC = 6;
+var BASKET_CAPACITY = 5;
+var FISH_KINDS = [
+  { name: "\u91D1\u9C7C", color: "#ff9a3c", belly: "#ffd9a0", fin: "#ff6a2a", scale: 0.95 },
+  { name: "\u9526\u9CA4", color: "#fff1e0", belly: "#ffc0b0", fin: "#ff7a6a", scale: 1.12 },
+  { name: "\u84DD\u9C7C", color: "#38a8dc", belly: "#a8e8ff", fin: "#2478bd", scale: 0.98 },
+  { name: "\u7C89\u9C7C", color: "#ff8fc2", belly: "#ffdcec", fin: "#f2579c", scale: 0.9 },
+  { name: "\u6CB3\u8C5A", color: "#f0cf58", belly: "#fff1b4", fin: "#dca235", scale: 1.08, spikes: true }
+];
+function smooth4(u) {
+  const x = Math.max(0, Math.min(1, u));
+  return x * x * (3 - 2 * x);
+}
+function makeFish(spec) {
+  const group = new Group();
+  const bodyMat = new MeshBasicMaterial({ color: spec.color });
+  const bellyMat = new MeshBasicMaterial({ color: spec.belly });
+  const finMat = new MeshBasicMaterial({ color: spec.fin });
+  const eyeMat = new MeshBasicMaterial({ color: "#20242c" });
+  const body = new Mesh(new SphereGeometry(0.15, 18, 12), bodyMat);
+  body.scale.set(1.25, 0.8, 0.62);
+  group.add(body);
+  const belly = new Mesh(new SphereGeometry(0.116, 16, 10), bellyMat);
+  belly.scale.set(1.32, 0.52, 0.62);
+  belly.position.y = -0.045;
+  group.add(belly);
+  const tail = new Mesh(new ConeGeometry(0.115, 0.19, 12), finMat);
+  tail.rotation.z = Math.PI / 2;
+  tail.position.x = -0.23;
+  group.add(tail);
+  const dorsal = new Mesh(new ConeGeometry(0.075, 0.13, 10), finMat);
+  dorsal.position.set(0.02, 0.13, 0);
+  group.add(dorsal);
+  const eye = new Mesh(new SphereGeometry(0.022, 8, 8), eyeMat);
+  eye.position.set(0.13, 0.035, 0.075);
+  group.add(eye);
+  const eye2 = eye.clone();
+  eye2.position.z = -0.075;
+  group.add(eye2);
+  if (spec.spikes) {
+    for (let i = 0; i < 8; i++) {
+      const angle = i / 8 * Math.PI * 2;
+      const spike = new Mesh(new ConeGeometry(0.022, 0.085, 6), finMat);
+      spike.position.set(Math.cos(angle) * 0.13, Math.sin(angle) * 0.11 + 0.02, 0);
+      spike.rotation.z = angle - Math.PI / 2;
+      group.add(spike);
+    }
+  }
+  group.scale.setScalar(spec.scale);
+  return group;
+}
+var FishingScene = class {
+  group = new Group();
+  water;
+  rod = new Group();
+  rodMat = new MeshBasicMaterial({ color: "#8a5a34" });
+  lineMat = new LineBasicMaterial({ color: "#e8f2f8", transparent: true, opacity: 0.85 });
+  lineGeo = new BufferGeometry();
+  fishingLine = new Line(this.lineGeo, this.lineMat);
+  bobber = new Group();
+  rippleMats = [];
+  ripples = [];
+  basket = new Group();
+  basketFish = [];
+  caughtFish = [];
+  home = new Vector3();
+  rodHandle = new Vector3();
+  rodTip = new Vector3();
+  bobberPos = new Vector3();
+  waterCenter = new Vector3();
+  basketPos = new Vector3();
+  pawOut = new Vector3();
+  gazeOut = new Vector3();
+  yAxis = new Vector3(0, 1, 0);
+  tmp = new Vector3();
+  attached = false;
+  pendingEnable = false;
+  enabled = false;
+  phase = "wait";
+  phaseTime = 0;
+  waitNeed = WAIT_MIN_SEC;
+  nextAt = IDLE_TRIGGER_SEC4;
+  lastInputTick = -1;
+  fishIndex = 0;
+  caught = 0;
+  constructor() {
+    this.buildPond();
+    this.buildRod();
+    this.buildBasket();
+    for (const spec of FISH_KINDS) {
+      const inBasket = makeFish(spec);
+      inBasket.visible = false;
+      this.basketFish.push(inBasket);
+      this.group.add(inBasket);
+      const caughtOne = makeFish(spec);
+      caughtOne.visible = false;
+      this.caughtFish.push(caughtOne);
+      this.group.add(caughtOne);
+    }
+    this.group.visible = false;
+    this.group.renderOrder = 26;
+  }
+  buildPond() {
+    const waterMat = new MeshBasicMaterial({
+      color: "#3d92b8",
+      transparent: true,
+      opacity: 0.86,
+      depthWrite: false,
+      side: DoubleSide
+    });
+    const water = new Mesh(new PlaneGeometry(4.2, 2.3), waterMat);
+    water.rotation.x = -Math.PI / 2;
+    this.water = water;
+    this.group.add(water);
+    const stoneMat = new MeshBasicMaterial({ color: "#9aa3a8" });
+    const grassMat = new MeshBasicMaterial({ color: "#5d9e68" });
+    for (let i = 0; i < 6; i++) {
+      const stone = new Mesh(new DodecahedronGeometry(0.08 + i % 3 * 0.025, 0), stoneMat);
+      stone.position.set(-1.9 + i * 0.62, -0.02, 0.62 + i % 2 * 0.12);
+      stone.scale.y = 0.55;
+      this.group.add(stone);
+    }
+    for (let i = 0; i < 7; i++) {
+      const grass = new Mesh(new ConeGeometry(0.028, 0.22 + i % 3 * 0.05, 5), grassMat);
+      grass.position.set(-1.7 + i * 0.52, 0.09, 0.72);
+      grass.rotation.z = (i % 2 ? 1 : -1) * 0.16;
+      this.group.add(grass);
+    }
+    for (let i = 0; i < 3; i++) {
+      const mat3 = new MeshBasicMaterial({
+        color: "#d8f4ff",
+        transparent: true,
+        opacity: 0.5,
+        depthWrite: false,
+        side: DoubleSide
+      });
+      const ring = new Mesh(new RingGeometry(0.09, 0.105, 24), mat3);
+      ring.rotation.x = -Math.PI / 2;
+      ring.position.y = 0.012 + i * 2e-3;
+      this.ripples.push(ring);
+      this.rippleMats.push(mat3);
+      this.group.add(ring);
+    }
+    const red = new MeshBasicMaterial({ color: "#ef5350" });
+    const white = new MeshBasicMaterial({ color: "#f7f9fb" });
+    const tip = new Mesh(new SphereGeometry(0.045, 12, 10), red);
+    tip.position.y = 0.07;
+    const stem = new Mesh(new CylinderGeometry(0.018, 0.018, 0.09, 10), white);
+    stem.position.y = 0.01;
+    this.bobber.add(tip, stem);
+    this.group.add(this.bobber);
+  }
+  buildRod() {
+    const shaft = new Mesh(new CylinderGeometry(8e-3, 0.017, 1.15, 8), this.rodMat);
+    shaft.position.y = 0.575;
+    const grip = new Mesh(
+      new CylinderGeometry(0.026, 0.024, 0.24, 10),
+      new MeshBasicMaterial({ color: "#4c3524" })
+    );
+    grip.position.y = 0.1;
+    this.rod.add(shaft, grip);
+    this.group.add(this.rod);
+    this.lineGeo.setAttribute("position", new BufferAttribute(new Float32Array(6), 3));
+    this.group.add(this.fishingLine);
+  }
+  buildBasket() {
+    const wicker = new MeshBasicMaterial({ color: "#b5854f" });
+    const rim = new MeshBasicMaterial({ color: "#8a6238" });
+    const shell = new Mesh(new CylinderGeometry(0.31, 0.25, 0.4, 18, 1, true), wicker);
+    shell.position.y = 0.2;
+    const bottom = new Mesh(new CircleGeometry(0.25, 18), rim);
+    bottom.rotation.x = -Math.PI / 2;
+    bottom.position.y = 6e-3;
+    this.basket.add(shell, bottom);
+    for (let i = 0; i < 4; i++) {
+      const band = new Mesh(new TorusGeometry(0.26 + i * 0.014, 0.012, 6, 20), rim);
+      band.rotation.x = Math.PI / 2;
+      band.position.y = 0.07 + i * 0.09;
+      this.basket.add(band);
+    }
+    const lip = new Mesh(new TorusGeometry(0.31, 0.022, 8, 22), rim);
+    lip.rotation.x = Math.PI / 2;
+    lip.position.y = 0.4;
+    this.basket.add(lip);
+    this.group.add(this.basket);
+  }
+  setEnabled(on) {
+    const was = this.enabled;
+    this.enabled = Boolean(on);
+    if (!this.enabled) {
+      this.group.visible = false;
+      this.phase = "wait";
+      this.phaseTime = 0;
+      for (const fish of this.caughtFish) fish.visible = false;
+      return;
+    }
+    if (!was) {
+      this.group.visible = true;
+      if (this.attached) this.resetRound();
+      else this.pendingEnable = true;
+    }
+  }
+  isEnabled() {
+    return this.enabled;
+  }
+  active() {
+    return this.enabled && this.phase !== "wait" && this.phase !== "freeze";
+  }
+  hideDesk() {
+    return true;
+  }
+  resetRound() {
+    this.phase = "wait";
+    this.phaseTime = 0;
+    this.nextAt = IDLE_TRIGGER_SEC4;
+    this.caught = 0;
+    this.fishIndex = 0;
+    for (const fish of this.basketFish) fish.visible = false;
+    for (const fish of this.caughtFish) fish.visible = false;
+  }
+  placeProps() {
+    this.waterCenter.set(this.home.x - 0.35, 0, this.home.z + 1.75);
+    this.basketPos.set(this.home.x - 1, 0, this.home.z + 0.6);
+    this.rodHandle.set(this.home.x - 0.46, 0.52, this.home.z + 0.4);
+    this.bobberPos.set(this.home.x - 0.62, 0.03, this.home.z + 1.7);
+    this.water.position.copy(this.waterCenter);
+    this.basket.position.copy(this.basketPos);
+    for (const fish of this.basketFish) fish.position.copy(this.basketPos);
+    this.updateRod(0);
+    this.updateLine();
+    this.updateBobber(0);
+  }
+  updateRod(pull) {
+    const tipX = this.bobberPos.x - 0.18;
+    const tipZ = this.bobberPos.z - 0.24;
+    const tipY = 0.95 - pull * 0.42;
+    this.rod.position.copy(this.rodHandle);
+    this.tmp.set(tipX - this.rodHandle.x, tipY - this.rodHandle.y, tipZ - this.rodHandle.z);
+    const length = this.tmp.length();
+    this.tmp.normalize();
+    this.rod.quaternion.setFromUnitVectors(this.yAxis, this.tmp);
+    this.rod.scale.y = length / 1.15;
+    this.rodTip.set(tipX, tipY, tipZ);
+  }
+  updateLine() {
+    const attr = this.lineGeo.getAttribute("position");
+    attr.setXYZ(0, this.rodTip.x, this.rodTip.y, this.rodTip.z);
+    attr.setXYZ(1, this.bobberPos.x, this.bobberPos.y, this.bobberPos.z);
+    attr.needsUpdate = true;
+    this.lineGeo.computeBoundingSphere();
+  }
+  updateBobber(t2) {
+    this.bobber.position.copy(this.bobberPos);
+    for (let i = 0; i < this.ripples.length; i++) {
+      const phase = (t2 * 0.55 + i / this.ripples.length) % 1;
+      const ripple = this.ripples[i];
+      ripple.position.x = this.bobberPos.x;
+      ripple.position.z = this.bobberPos.z;
+      ripple.scale.setScalar(0.5 + phase * 3.2);
+      this.rippleMats[i].opacity = 0.42 * (1 - phase);
+    }
+  }
+  applyFishInBasket() {
+    for (let i = 0; i < this.basketFish.length; i++) {
+      const fish = this.basketFish[i];
+      fish.visible = i < this.caught;
+      if (!fish.visible) continue;
+      fish.position.set(
+        this.basketPos.x + Math.sin(i * 2.1) * 0.09,
+        0.16 + i % 3 * 0.075,
+        this.basketPos.z + Math.cos(i * 1.7) * 0.07
+      );
+      fish.rotation.set(0.2 + i * 0.3, i * 0.9, (i % 2 ? 1 : -1) * 0.25);
+    }
+  }
+  step(ctx) {
+    if (!this.attached) {
+      this.attached = true;
+      this.home.copy(ctx.home);
+      this.placeProps();
+      ctx.scene.add(this.group);
+      this.applyFishInBasket();
+      if (this.pendingEnable) {
+        this.pendingEnable = false;
+        this.setEnabled(true);
+      }
+      return;
+    }
+    if (!this.enabled) return;
+    const inputHappened = this.lastInputTick >= 0 && ctx.inputTick !== this.lastInputTick;
+    this.lastInputTick = ctx.inputTick;
+    if (inputHappened && this.phase !== "wait" && this.phase !== "freeze") {
+      this.phase = "freeze";
+      this.phaseTime = 0;
+      this.nextAt = ctx.idleSec + IDLE_TRIGGER_SEC4;
+      for (const fish of this.caughtFish) fish.visible = false;
+    }
+    this.phaseTime += ctx.dt;
+    let pull = 0;
+    switch (this.phase) {
+      case "wait":
+        if (ctx.idleSec >= this.nextAt) {
+          this.phase = "cast";
+          this.phaseTime = 0;
+          this.waitNeed = WAIT_MIN_SEC + Math.random() * WAIT_VAR_SEC;
+        }
+        break;
+      case "cast": {
+        const u = smooth4(this.phaseTime / CAST_SEC);
+        this.bobberPos.set(
+          MathUtils.lerp(this.rodTip.x, this.home.x - 0.62, u),
+          MathUtils.lerp(this.rodTip.y, 0.03, u),
+          MathUtils.lerp(this.rodTip.z, this.home.z + 1.7, u)
+        );
+        if (u >= 1) {
+          this.phase = "waitBite";
+          this.phaseTime = 0;
+        }
+        break;
+      }
+      case "waitBite":
+        this.bobberPos.y = 0.03 + Math.sin(ctx.elapsed * 2.2) * 0.012;
+        if (this.phaseTime >= this.waitNeed) {
+          this.phase = "bite";
+          this.phaseTime = 0;
+        }
+        break;
+      case "bite": {
+        const u = smooth4(this.phaseTime / BITE_SEC);
+        this.bobberPos.y = 0.03 - 0.1 * u;
+        pull = 0.55 * u;
+        if (u >= 1) {
+          this.phase = "pull";
+          this.phaseTime = 0;
+          this.caughtFish[this.fishIndex].visible = true;
+        }
+        break;
+      }
+      case "pull": {
+        const u = smooth4(this.phaseTime / PULL_SEC);
+        pull = 0.55 + 0.45 * u;
+        const fish = this.caughtFish[this.fishIndex];
+        fish.position.set(
+          MathUtils.lerp(this.bobberPos.x, this.bobberPos.x + 0.1, u),
+          MathUtils.lerp(-0.02, 0.62, u),
+          MathUtils.lerp(this.bobberPos.z, this.bobberPos.z - 0.18, u)
+        );
+        fish.rotation.set(0, -0.5 + u * 0.8, -0.4 + u * 0.9);
+        this.bobberPos.y = -0.02 + 0.05 * u;
+        if (u >= 1) {
+          this.phase = "carry";
+          this.phaseTime = 0;
+        }
+        break;
+      }
+      case "carry": {
+        const u = smooth4(this.phaseTime / CARRY_SEC);
+        const fish = this.caughtFish[this.fishIndex];
+        const from = this.tmp.set(this.bobberPos.x, 0.62, this.bobberPos.z - 0.18);
+        fish.position.set(
+          MathUtils.lerp(from.x, this.basketPos.x, u),
+          MathUtils.lerp(from.y, 0.25, u) + Math.sin(Math.PI * u) * 0.42,
+          MathUtils.lerp(from.z, this.basketPos.z, u)
+        );
+        fish.rotation.set(u * 2.4, u * 4.2, 0.5 + u * 1.2);
+        pull = 1 - u;
+        if (u >= 1) {
+          fish.visible = false;
+          this.caught = Math.min(BASKET_CAPACITY, this.caught + 1);
+          this.applyFishInBasket();
+          this.fishIndex = (this.fishIndex + 1) % FISH_KINDS.length;
+          this.phase = "rest";
+          this.phaseTime = 0;
+        }
+        break;
+      }
+      case "rest":
+        pull = 0;
+        if (this.phaseTime >= REST_SEC) {
+          if (this.caught >= BASKET_CAPACITY) {
+            this.resetRound();
+            this.nextAt = ctx.idleSec + 4;
+          } else {
+            this.phase = "cast";
+            this.phaseTime = 0;
+          }
+        }
+        break;
+      case "freeze":
+        pull = 0;
+        if (this.phaseTime >= 1.2) {
+          this.phase = "wait";
+          this.phaseTime = 0;
+          this.nextAt = Math.max(this.nextAt, ctx.idleSec + IDLE_TRIGGER_SEC4);
+        }
+        break;
+    }
+    this.updateRod(pull);
+    this.updateLine();
+    this.updateBobber(ctx.elapsed);
+  }
+  /** 左爪握竿：抛竿与抬竿时伸出去，等待时轻握竿柄。 */
+  pawTarget(side) {
+    if (side !== "L" || !this.enabled || this.phase === "wait" || this.phase === "freeze") return null;
+    this.pawOut.copy(this.rodHandle);
+    this.pawOut.y += 0.02;
+    return this.pawOut;
+  }
+  /** 猫盯着浮漂看；鱼上钩后跟着鱼走。 */
+  gazeTarget() {
+    if (!this.enabled || this.phase === "wait" || this.phase === "freeze") return null;
+    const fish = this.caughtFish[this.fishIndex];
+    if ((this.phase === "pull" || this.phase === "carry") && fish.visible) {
+      this.gazeOut.copy(fish.position);
+    } else {
+      this.gazeOut.copy(this.bobberPos);
+    }
+    return this.gazeOut;
+  }
+};
+
+// upstream3d/skiScene.ts
+var IDLE_TRIGGER_SEC5 = 5;
+var RUN_SEC = 26;
+var FINISH_SEC = 2.5;
+var SPAWN_Z = 3.4;
+var DESPAWN_Z = -0.5;
+var BASE_SPEED = 1.55;
+var DODGE_RANGE = 0.82;
+var THREAT_X = 0.46;
+var THREAT_Z_NEAR = 2.6;
+var HIT_PAD = 0.17;
+var KINDS = ["pine", "rock", "snowman", "gate", "ice", "crate"];
+function mat(color, opaque = true) {
+  return new MeshBasicMaterial({
+    color,
+    transparent: !opaque,
+    opacity: opaque ? 1 : 0.78,
+    depthWrite: opaque
+  });
+}
+function makeObstacle(kind) {
+  const group = new Group();
+  let radius = 0.24;
+  if (kind === "pine") {
+    const trunk = new Mesh(new CylinderGeometry(0.045, 0.055, 0.2, 8), mat("#7a5334"));
+    trunk.position.y = 0.1;
+    const lower = new Mesh(new ConeGeometry(0.24, 0.42, 10), mat("#2f7d54"));
+    lower.position.y = 0.38;
+    const upper = new Mesh(new ConeGeometry(0.18, 0.34, 10), mat("#3a9462"));
+    upper.position.y = 0.63;
+    const snow = new Mesh(new ConeGeometry(0.13, 0.12, 10), mat("#f2f8fc"));
+    snow.position.y = 0.83;
+    group.add(trunk, lower, upper, snow);
+    radius = 0.27;
+  } else if (kind === "rock") {
+    const rock = new Mesh(new DodecahedronGeometry(0.22, 0), mat("#87949e"));
+    rock.position.y = 0.17;
+    rock.scale.set(1.15, 0.8, 0.9);
+    rock.rotation.set(0.3, 0.6, 0.2);
+    const cap = new Mesh(new SphereGeometry(0.17, 10, 6, 0, Math.PI * 2, 0, Math.PI / 2), mat("#eef6fa"));
+    cap.position.y = 0.25;
+    cap.scale.y = 0.35;
+    group.add(rock, cap);
+    radius = 0.25;
+  } else if (kind === "snowman") {
+    const body = new Mesh(new SphereGeometry(0.17, 14, 10), mat("#f6fbfd"));
+    body.position.y = 0.17;
+    const head = new Mesh(new SphereGeometry(0.12, 14, 10), mat("#f6fbfd"));
+    head.position.y = 0.41;
+    const nose = new Mesh(new ConeGeometry(0.025, 0.11, 8), mat("#ee8a3c"));
+    nose.rotation.x = Math.PI / 2;
+    nose.position.set(0, 0.41, 0.14);
+    const hat = new Mesh(new CylinderGeometry(0.095, 0.095, 0.12, 12), mat("#34404d"));
+    hat.position.y = 0.55;
+    const brim = new Mesh(new CylinderGeometry(0.15, 0.15, 0.018, 14), mat("#34404d"));
+    brim.position.y = 0.49;
+    group.add(body, head, nose, hat, brim);
+    radius = 0.26;
+  } else if (kind === "gate") {
+    const poleMat = mat("#42556b");
+    for (const side of [-1, 1]) {
+      const pole = new Mesh(new CylinderGeometry(0.018, 0.018, 0.48, 8), poleMat);
+      pole.position.set(side * 0.26, 0.24, 0);
+      const flag = new Mesh(new PlaneGeometry(0.2, 0.12), mat(side < 0 ? "#ef5350" : "#3f8fe0"));
+      flag.position.set(side * 0.15, 0.4, 0);
+      group.add(pole, flag);
+    }
+    radius = 0.3;
+  } else if (kind === "ice") {
+    const spike = new Mesh(new ConeGeometry(0.16, 0.6, 6), mat("#8ed6ec", false));
+    spike.position.y = 0.3;
+    const shard = new Mesh(new ConeGeometry(0.085, 0.4, 5), mat("#b9ecf7", false));
+    shard.position.set(0.13, 0.2, 0.04);
+    shard.rotation.z = -0.22;
+    group.add(spike, shard);
+    radius = 0.23;
+  } else {
+    const box = new Mesh(new BoxGeometry(0.36, 0.3, 0.3), mat("#a87643"));
+    box.position.y = 0.15;
+    const strap = new Mesh(new BoxGeometry(0.38, 0.045, 0.32), mat("#6f4a2b"));
+    strap.position.y = 0.16;
+    strap.rotation.z = 0.5;
+    group.add(box, strap);
+    radius = 0.25;
+  }
+  return { group, radius };
+}
+var SkiScene = class {
+  group = new Group();
+  snow = new Mesh();
+  stripes = [];
+  stripeMats = [];
+  skis = new Group();
+  spray = [];
+  sprayVel = [];
+  obstacles = [];
+  home = new Vector3();
+  origin = new Vector3();
+  targetX = new Vector3();
+  pawOut = new Vector3();
+  gazeOut = new Vector3();
+  attached = false;
+  pendingEnable = false;
+  enabled = false;
+  phase = "wait";
+  phaseTime = 0;
+  runTime = 0;
+  nextAt = IDLE_TRIGGER_SEC5;
+  spawnIn = 0.8;
+  lastInputTick = -1;
+  speed = BASE_SPEED;
+  crashAnim = 0;
+  sprayLife = 0;
+  constructor() {
+    const snowMat = new MeshBasicMaterial({ color: "#eaf4fb", side: DoubleSide });
+    const snow = new Mesh(new PlaneGeometry(4.8, 4.4), snowMat);
+    snow.rotation.x = -Math.PI / 2;
+    this.snow = snow;
+    this.group.add(snow);
+    for (let i = 0; i < 7; i++) {
+      const stripeMat = new MeshBasicMaterial({
+        color: "#bcdcec",
+        transparent: true,
+        opacity: 0.55,
+        depthWrite: false
+      });
+      const stripe = new Mesh(new PlaneGeometry(0.045, 0.42), stripeMat);
+      stripe.rotation.x = -Math.PI / 2;
+      this.stripes.push(stripe);
+      this.stripeMats.push(stripeMat);
+      this.group.add(stripe);
+    }
+    const skiMat = mat("#d8574f");
+    for (const side of [-1, 1]) {
+      const board = new Mesh(new BoxGeometry(0.13, 0.024, 0.78), skiMat);
+      board.position.set(side * 0.18, 0.015, 0.3);
+      const tip = new Mesh(new ConeGeometry(0.065, 0.14, 8), skiMat);
+      tip.rotation.x = -Math.PI / 2;
+      tip.position.set(side * 0.18, 0.02, -0.08);
+      this.skis.add(board, tip);
+    }
+    this.group.add(this.skis);
+    const sprayMat = new MeshBasicMaterial({
+      color: "#ffffff",
+      transparent: true,
+      opacity: 0.8,
+      depthWrite: false
+    });
+    for (let i = 0; i < 14; i++) {
+      const puff = new Mesh(new SphereGeometry(0.05, 8, 6), sprayMat.clone());
+      puff.visible = false;
+      this.spray.push(puff);
+      this.sprayVel.push(new Vector3());
+      this.group.add(puff);
+    }
+    this.group.visible = false;
+    this.group.renderOrder = 26;
+  }
+  setEnabled(on) {
+    const was = this.enabled;
+    this.enabled = Boolean(on);
+    if (!this.enabled) {
+      this.group.visible = false;
+      this.clearObstacles();
+      this.phase = "wait";
+      this.phaseTime = 0;
+      this.hideSpray();
+      return;
+    }
+    if (!was) {
+      this.group.visible = true;
+      if (this.attached) this.resetRound();
+      else this.pendingEnable = true;
+    }
+  }
+  isEnabled() {
+    return this.enabled;
+  }
+  active() {
+    return this.enabled && this.phase !== "wait" && this.phase !== "freeze";
+  }
+  hideDesk() {
+    return true;
+  }
+  clearObstacles() {
+    for (const obstacle of this.obstacles) this.group.remove(obstacle.group);
+    this.obstacles.length = 0;
+  }
+  hideSpray() {
+    for (const puff of this.spray) puff.visible = false;
+    this.sprayLife = 0;
+  }
+  resetRound() {
+    this.phase = "wait";
+    this.phaseTime = 0;
+    this.runTime = 0;
+    this.nextAt = IDLE_TRIGGER_SEC5;
+    this.speed = BASE_SPEED;
+    this.clearObstacles();
+    this.hideSpray();
+    this.home.copy(this.origin);
+    this.targetX.copy(this.origin);
+  }
+  placeProps() {
+    this.snow.position.set(this.origin.x, 0, this.origin.z + 1.1);
+    this.skis.position.set(this.origin.x, 5e-3, this.origin.z + 0.05);
+    this.targetX.copy(this.origin);
+    for (let i = 0; i < this.stripes.length; i++) {
+      const x = this.origin.x + (i % 2 === 0 ? -0.55 : 0.55);
+      const z = this.origin.z - 0.3 + i * 0.6;
+      this.stripes[i].position.set(x, 8e-3, z);
+    }
+  }
+  spawnObstacle(pair = false) {
+    const kind = KINDS[Math.floor(Math.random() * KINDS.length)];
+    const { group, radius } = makeObstacle(kind);
+    let x = this.origin.x + (Math.random() * 2 - 1) * 0.95;
+    const last = this.obstacles[this.obstacles.length - 1];
+    if (pair && last) {
+      x = this.origin.x + (last.group.position.x >= this.origin.x ? -0.92 : 0.92);
+    } else if (last && Math.abs(last.group.position.x - x) < 0.42) {
+      x = this.origin.x + (x < this.origin.x ? -0.85 : 0.85);
+    }
+    group.position.set(x, 0, this.origin.z + (pair && last ? last.group.position.z : SPAWN_Z));
+    group.rotation.y = (Math.random() - 0.5) * 0.6;
+    this.group.add(group);
+    const obstacle = { kind, group, radius, passed: false };
+    this.obstacles.push(obstacle);
+    return obstacle;
+  }
+  burstSpray() {
+    for (let i = 0; i < this.spray.length; i++) {
+      const puff = this.spray[i];
+      const angle = i / this.spray.length * Math.PI * 2;
+      puff.visible = true;
+      puff.position.set(
+        this.home.x + Math.cos(angle) * 0.12,
+        0.08 + Math.random() * 0.08,
+        this.home.z + Math.sin(angle) * 0.1
+      );
+      puff.scale.setScalar(0.6 + Math.random() * 0.9);
+      this.sprayVel[i].set(Math.cos(angle) * (0.9 + Math.random()), 0.5 + Math.random() * 0.7, Math.sin(angle) * 0.7);
+    }
+    this.sprayLife = 1.1;
+  }
+  updateSpray(dt) {
+    if (this.sprayLife <= 0) return;
+    this.sprayLife -= dt;
+    for (let i = 0; i < this.spray.length; i++) {
+      const puff = this.spray[i];
+      if (!puff.visible) continue;
+      puff.position.addScaledVector(this.sprayVel[i], dt);
+      this.sprayVel[i].y -= 2.2 * dt;
+      const m = puff.material;
+      m.opacity = Math.max(0, this.sprayLife / 1.1) * 0.8;
+      if (this.sprayLife <= 0) puff.visible = false;
+    }
+  }
+  updateObstacles(dt) {
+    this.spawnIn -= dt;
+    if (this.spawnIn <= 0 && this.phase === "ski") {
+      this.spawnObstacle();
+      if (Math.random() < 0.3) this.spawnObstacle(true);
+      this.spawnIn = Math.max(0.38, 0.85 - this.runTime * 0.012) * (0.8 + Math.random() * 0.45);
+    }
+    for (let i = this.obstacles.length - 1; i >= 0; i--) {
+      const obstacle = this.obstacles[i];
+      obstacle.group.position.z -= this.speed * dt;
+      obstacle.group.rotation.z = Math.sin(this.runTime * 3 + i) * 0.035;
+      if (!obstacle.passed && obstacle.group.position.z <= this.origin.z + 0.12) {
+        obstacle.passed = true;
+        if (Math.abs(obstacle.group.position.x - this.home.x) < obstacle.radius + HIT_PAD) {
+          this.phase = "crash";
+          this.phaseTime = 0;
+          this.crashAnim = 1;
+          this.burstSpray();
+        }
+      }
+      if (obstacle.group.position.z < this.origin.z + DESPAWN_Z) {
+        this.group.remove(obstacle.group);
+        this.obstacles.splice(i, 1);
+      }
+    }
+  }
+  /** 自动闪避：盯住最近还没越过的障碍，横向让开；没有威胁就慢慢回中线。 */
+  updateDodge() {
+    let threat = null;
+    let best = Infinity;
+    for (const obstacle of this.obstacles) {
+      if (obstacle.passed) continue;
+      const dz = obstacle.group.position.z - this.origin.z;
+      if (dz < 0.1 || dz > THREAT_Z_NEAR) continue;
+      if (dz < best) {
+        best = dz;
+        threat = obstacle;
+      }
+    }
+    if (threat && Math.abs(threat.group.position.x - this.home.x) < THREAT_X) {
+      const away = threat.group.position.x >= this.home.x ? -1 : 1;
+      const want = this.origin.x + away * DODGE_RANGE;
+      this.targetX.x = MathUtils.clamp(want, this.origin.x - DODGE_RANGE, this.origin.x + DODGE_RANGE);
+    } else {
+      this.targetX.x = MathUtils.lerp(this.targetX.x, this.origin.x, 0.035);
+    }
+  }
+  updateHome(dt, ctx) {
+    const follow = this.phase === "crash" ? 0.06 : 0.13;
+    this.home.x += (this.targetX.x - this.home.x) * Math.min(1, follow * dt * 60);
+    const bob = this.phase === "crash" ? -0.1 * Math.sin(Math.PI * Math.min(1, this.crashAnim)) : 0.018 * Math.sin(ctx.elapsed * 9);
+    this.home.y = bob;
+    this.skis.position.x = this.home.x;
+    for (let i = 0; i < this.stripes.length; i++) {
+      const stripe = this.stripes[i];
+      stripe.position.z -= this.speed * dt;
+      if (stripe.position.z < this.origin.z - 0.5) {
+        stripe.position.z = this.origin.z + 3.4;
+      }
+      this.stripeMats[i].opacity = 0.4 + 0.18 * Math.sin(ctx.elapsed * 2 + i);
+    }
+  }
+  step(ctx) {
+    if (!this.attached) {
+      this.attached = true;
+      this.home.copy(ctx.home);
+      this.origin.copy(ctx.home);
+      this.placeProps();
+      ctx.scene.add(this.group);
+      if (this.pendingEnable) {
+        this.pendingEnable = false;
+        this.setEnabled(true);
+      }
+      return;
+    }
+    if (!this.enabled) return;
+    const inputHappened = this.lastInputTick >= 0 && ctx.inputTick !== this.lastInputTick;
+    this.lastInputTick = ctx.inputTick;
+    if (inputHappened && this.phase !== "wait" && this.phase !== "freeze") {
+      this.phase = "freeze";
+      this.phaseTime = 0;
+      this.nextAt = ctx.idleSec + IDLE_TRIGGER_SEC5;
+      this.clearObstacles();
+      this.hideSpray();
+    }
+    this.phaseTime += ctx.dt;
+    switch (this.phase) {
+      case "wait":
+        if (ctx.idleSec >= this.nextAt) {
+          this.phase = "ski";
+          this.phaseTime = 0;
+          this.runTime = 0;
+          this.speed = BASE_SPEED;
+          this.spawnIn = 0.4;
+        }
+        break;
+      case "ski":
+        this.runTime += ctx.dt;
+        this.speed = BASE_SPEED + Math.min(1.7, this.runTime * 0.075);
+        this.updateDodge();
+        this.updateObstacles(ctx.dt);
+        if (this.runTime >= RUN_SEC) {
+          this.phase = "finish";
+          this.phaseTime = 0;
+          this.clearObstacles();
+        }
+        break;
+      case "crash":
+        this.updateObstacles(ctx.dt);
+        if (this.crashAnim > 0) this.crashAnim = Math.max(0, this.crashAnim - ctx.dt * 1.6);
+        if (this.phaseTime >= 1) {
+          this.phase = "ski";
+          this.phaseTime = 0;
+        }
+        break;
+      case "finish":
+        if (this.phaseTime >= FINISH_SEC) {
+          this.resetRound();
+          this.nextAt = ctx.idleSec + 4;
+        }
+        break;
+      case "freeze":
+        if (this.phaseTime >= 1.2) {
+          this.phase = "wait";
+          this.phaseTime = 0;
+          this.nextAt = Math.max(this.nextAt, ctx.idleSec + IDLE_TRIGGER_SEC5);
+        }
+        break;
+    }
+    this.updateHome(ctx.dt, ctx);
+    this.updateSpray(ctx.dt);
+  }
+  /** 双爪左右张开保持平衡；撞倒时爪子向外摊开。 */
+  pawTarget(side) {
+    if (!this.enabled || this.phase === "wait" || this.phase === "freeze") return null;
+    const dir = side === "L" ? -1 : 1;
+    const lean = (this.targetX.x - this.home.x) * 0.4;
+    this.pawOut.set(
+      this.home.x + dir * (0.44 + (this.phase === "crash" ? 0.12 : 0)) + lean,
+      0.42 + (this.phase === "crash" ? -0.16 : 0),
+      this.home.z + 0.22
+    );
+    return this.pawOut;
+  }
+  /** 视线看向前方最近的障碍，没有就看雪道。 */
+  gazeTarget() {
+    if (!this.enabled || this.phase === "wait" || this.phase === "freeze") return null;
+    let threat = null;
+    let best = Infinity;
+    for (const obstacle of this.obstacles) {
+      if (obstacle.passed) continue;
+      const dz = obstacle.group.position.z - this.origin.z;
+      if (dz < 0.1 || dz >= best) continue;
+      best = dz;
+      threat = obstacle;
+    }
+    this.gazeOut.copy(threat ? threat.group.position : this.targetX);
+    this.gazeOut.z = this.origin.z + 1.6;
+    return this.gazeOut;
+  }
+};
+
+// upstream3d/soccerScene.ts
+var CHANNEL = "kurocat-soccer-v1";
+var IDLE_TRIGGER_SEC6 = 6;
+var COLORS = ["#33353d", "#f1e7da", "#e29a5c", "#ded3c2", "#454854", "#c9a16c", "#f0c24b"];
+function normalizeScreen(rect) {
+  return {
+    x: (rect.x + rect.w / 2) / Math.max(1, rect.screenW),
+    y: (rect.y + rect.h / 2) / Math.max(1, rect.screenH)
+  };
+}
+function colorFor(id) {
+  let hash = 0;
+  for (const ch of id) hash = hash * 31 + ch.charCodeAt(0) | 0;
+  return COLORS[Math.abs(hash) % COLORS.length];
+}
+function makeProxyCat(color) {
+  const group = new Group();
+  const bodyMat = new MeshBasicMaterial({ color });
+  const eyeMat = new MeshBasicMaterial({ color: "#d8f248" });
+  const body = new Mesh(new SphereGeometry(0.2, 14, 10), bodyMat);
+  body.scale.set(0.9, 1, 0.75);
+  body.position.y = 0.22;
+  const head = new Mesh(new SphereGeometry(0.16, 14, 10), bodyMat);
+  head.position.y = 0.48;
+  for (const side of [-1, 1]) {
+    const ear = new Mesh(new ConeGeometry(0.07, 0.13, 8), bodyMat);
+    ear.position.set(side * 0.1, 0.62, 0);
+    group.add(ear);
+    const eye = new Mesh(new SphereGeometry(0.032, 8, 8), eyeMat);
+    eye.position.set(side * 0.065, 0.5, 0.14);
+    group.add(eye);
+  }
+  const tail = new Mesh(new CylinderGeometry(0.022, 0.035, 0.34, 8), bodyMat);
+  tail.position.set(0.17, 0.3, -0.12);
+  tail.rotation.z = -0.7;
+  group.add(body, head, tail);
+  return group;
+}
+var SoccerScene = class {
+  id = `kuro-${Math.random().toString(36).slice(2, 10)}`;
+  color = colorFor(this.id);
+  channel = null;
+  peers = /* @__PURE__ */ new Map();
+  ball = { x: 0.5, y: 0.5, vx: 0, vy: 0 };
+  group = new Group();
+  ballMesh = new Group();
+  proxies = /* @__PURE__ */ new Map();
+  home = new Vector3();
+  ballLocal = new Vector3();
+  pawOut = new Vector3();
+  gazeOut = new Vector3();
+  myScreen = { x: 0.5, y: 0.5 };
+  bounds = { minX: 0.3, maxX: 0.7, minY: 0.3, maxY: 0.7 };
+  attached = false;
+  pendingEnable = false;
+  enabled = false;
+  isHost = true;
+  phase = "wait";
+  phaseTime = 0;
+  nextAt = IDLE_TRIGGER_SEC6;
+  lastInputTick = -1;
+  broadcastIn = 0;
+  heartbeatIn = 0.5;
+  screenRefreshIn = 0;
+  kickCooldown = 0;
+  kickAnim = 0;
+  goalFlash = 0;
+  constructor() {
+    const grass = new Mesh(
+      new PlaneGeometry(4.6, 3.2),
+      new MeshBasicMaterial({ color: "#4f9f63", side: DoubleSide })
+    );
+    grass.rotation.x = -Math.PI / 2;
+    this.group.add(grass);
+    const lineMat = new MeshBasicMaterial({ color: "#eef7f2" });
+    const lines = [
+      [0, 0, 4.6, 0.025],
+      [0, 3.2, 4.6, 0.025],
+      [-2.3, 1.6, 0.025, 3.2],
+      [2.3, 1.6, 0.025, 3.2],
+      [0, 1.6, 0.02, 3.2]
+    ];
+    for (const [x, z, w, d] of lines) {
+      const line = new Mesh(new PlaneGeometry(w, d), lineMat);
+      line.rotation.x = -Math.PI / 2;
+      line.position.set(x, 6e-3, z);
+      this.group.add(line);
+    }
+    const circle = new Mesh(new RingGeometry(0.42, 0.44, 32), lineMat);
+    circle.rotation.x = -Math.PI / 2;
+    circle.position.y = 6e-3;
+    this.group.add(circle);
+    for (const side of [-1, 1]) {
+      for (const z of [0.3, 2.9]) {
+        const post = new Mesh(new CylinderGeometry(0.025, 0.025, 0.42, 8), lineMat);
+        post.position.set(side * 2.28, 0.21, z);
+        this.group.add(post);
+      }
+    }
+    const white = new MeshBasicMaterial({ color: "#f7fafb" });
+    const dark = new MeshBasicMaterial({ color: "#30343b" });
+    const sphere = new Mesh(new SphereGeometry(0.14, 18, 12), white);
+    this.ballMesh.add(sphere);
+    for (let i = 0; i < 5; i++) {
+      const angle = i / 5 * Math.PI * 2;
+      const patch = new Mesh(new CircleGeometry(0.042, 6), dark);
+      patch.position.set(Math.cos(angle) * 0.095, Math.sin(angle) * 0.095, 0.103);
+      this.ballMesh.add(patch);
+    }
+    this.ballMesh.position.y = 0.15;
+    this.group.add(this.ballMesh);
+    this.group.visible = false;
+    this.group.renderOrder = 26;
+  }
+  connect() {
+    this.channel?.close();
+    try {
+      this.channel = new BroadcastChannel(CHANNEL);
+      this.channel.onmessage = (event) => this.onMessage(event.data);
+      this.say("hello");
+    } catch (_) {
+      this.channel = null;
+      this.isHost = true;
+    }
+    this.refreshScreen();
+  }
+  say(msg) {
+    this.channel?.postMessage(msg);
+  }
+  async refreshScreen() {
+    const provider = window.__kurocatScreen;
+    if (typeof provider !== "function") return;
+    try {
+      const rect = await provider();
+      if (!rect) return;
+      const center = normalizeScreen(rect);
+      this.myScreen.x = center.x;
+      this.myScreen.y = center.y;
+      this.say({ t: "beat", id: this.id, x: center.x, y: center.y, color: this.color });
+    } catch (_) {
+    }
+  }
+  onMessage(msg) {
+    if (!msg || msg.id === this.id) return;
+    const now = Date.now();
+    if (msg.t === "hello" || msg.t === "beat") {
+      this.peers.set(msg.id, { id: msg.id, x: msg.x, y: msg.y, color: msg.color, last: now });
+      if (msg.t === "hello") {
+        this.say({ t: "beat", id: this.id, x: this.myScreen.x, y: this.myScreen.y, color: this.color });
+        if (this.isHost) {
+          this.say({ t: "ball", x: this.ball.x, y: this.ball.y, vx: this.ball.vx, vy: this.ball.vy });
+        }
+      }
+    } else if (msg.t === "bye") {
+      this.peers.delete(msg.id);
+    } else if (msg.t === "ball") {
+      if (!this.isHost) {
+        this.ball.x = msg.x;
+        this.ball.y = msg.y;
+        this.ball.vx = msg.vx;
+        this.ball.vy = msg.vy;
+      }
+    } else if (msg.t === "kick") {
+      if (this.isHost) this.applyKick(msg.id, msg.power);
+    }
+  }
+  electHost() {
+    let host = this.id;
+    for (const peer of this.peers.values()) {
+      if (peer.id < host) host = peer.id;
+    }
+    const was = this.isHost;
+    this.isHost = host === this.id;
+    if (!was && this.isHost) {
+      this.ball.vx = (Math.random() - 0.5) * 0.2;
+      this.ball.vy = (Math.random() - 0.5) * 0.12;
+    }
+  }
+  computeBounds() {
+    const b = this.bounds;
+    b.minX = this.myScreen.x - 0.18;
+    b.maxX = this.myScreen.x + 0.18;
+    b.minY = this.myScreen.y - 0.14;
+    b.maxY = this.myScreen.y + 0.14;
+    for (const peer of this.peers.values()) {
+      b.minX = Math.min(b.minX, peer.x - 0.1);
+      b.maxX = Math.max(b.maxX, peer.x + 0.1);
+      b.minY = Math.min(b.minY, peer.y - 0.08);
+      b.maxY = Math.max(b.maxY, peer.y + 0.08);
+    }
+    b.minX = Math.max(0.02, b.minX);
+    b.maxX = Math.min(0.98, b.maxX);
+    b.minY = Math.max(0.03, b.minY);
+    b.maxY = Math.min(0.97, b.maxY);
+  }
+  applyKick(fromId, power) {
+    const peer = this.peers.get(fromId) || (fromId === this.id ? { id: this.id, x: this.myScreen.x, y: this.myScreen.y, color: this.color, last: Date.now() } : null);
+    if (!peer) return;
+    const dx = this.ball.x - peer.x;
+    const dy = this.ball.y - peer.y;
+    const dist = Math.hypot(dx, dy);
+    if (dist > 0.16) return;
+    const nx = dist > 1e-3 ? dx / dist : 1;
+    const ny = dist > 1e-3 ? dy / dist : 0;
+    this.ball.vx = nx * power + (Math.random() - 0.5) * 0.08;
+    this.ball.vy = ny * power + (Math.random() - 0.5) * 0.06;
+  }
+  stepBall(dt) {
+    this.computeBounds();
+    const b = this.bounds;
+    const ball = this.ball;
+    ball.vx *= 0.994;
+    ball.vy *= 0.994;
+    ball.x += ball.vx * dt;
+    ball.y += ball.vy * dt;
+    if (ball.y < b.minY) {
+      ball.y = b.minY;
+      ball.vy = Math.abs(ball.vy) * 0.86;
+    }
+    if (ball.y > b.maxY) {
+      ball.y = b.maxY;
+      ball.vy = -Math.abs(ball.vy) * 0.86;
+    }
+    if (ball.x < b.minX || ball.x > b.maxX) {
+      ball.x = (b.minX + b.maxX) / 2;
+      ball.y = (b.minY + b.maxY) / 2;
+      ball.vx = (Math.random() < 0.5 ? 1 : -1) * 0.18;
+      ball.vy = (Math.random() - 0.5) * 0.12;
+      this.goalFlash = 0.6;
+    }
+    if (Math.hypot(ball.vx, ball.vy) < 0.035) {
+      ball.vx += (Math.random() - 0.5) * 0.06;
+      ball.vy += (Math.random() - 0.5) * 0.04;
+    }
+  }
+  /** 屏幕归一化坐标 → 本窗口球场的世界坐标。 */
+  toLocal(x, y) {
+    const b = this.bounds;
+    const scale = Math.min(3.6 / Math.max(0.08, b.maxX - b.minX), 2.4 / Math.max(0.08, b.maxY - b.minY));
+    return this.ballLocal.set(
+      this.home.x + (x - (b.minX + b.maxX) / 2) * scale,
+      0,
+      this.home.z + 1.6 + (y - (b.minY + b.maxY) / 2) * scale
+    );
+  }
+  updateVisuals(ctx) {
+    const pos = this.toLocal(this.ball.x, this.ball.y);
+    this.ballMesh.position.set(pos.x, 0.15 + Math.abs(Math.sin(ctx.elapsed * 7)) * 0.015, pos.z);
+    this.ballMesh.rotation.z -= this.ball.vx * ctx.dt * 9;
+    this.ballMesh.rotation.x += this.ball.vy * ctx.dt * 7;
+    const alive = /* @__PURE__ */ new Set();
+    for (const peer of this.peers.values()) {
+      if (Date.now() - peer.last > 6e3) continue;
+      alive.add(peer.id);
+      let proxy = this.proxies.get(peer.id);
+      if (!proxy) {
+        proxy = makeProxyCat(peer.color);
+        this.proxies.set(peer.id, proxy);
+        this.group.add(proxy);
+      }
+      const p = this.toLocal(peer.x, peer.y);
+      proxy.position.set(p.x, 0, p.z);
+      proxy.rotation.y = Math.atan2(this.ball.y - peer.y, this.ball.x - peer.x) - Math.PI / 2;
+      proxy.position.y = Math.abs(Math.sin(ctx.elapsed * 6 + peer.x * 20)) * 0.025;
+    }
+    for (const [key, proxy] of this.proxies) {
+      if (!alive.has(key)) {
+        this.group.remove(proxy);
+        this.proxies.delete(key);
+      }
+    }
+    if (this.goalFlash > 0) this.goalFlash = Math.max(0, this.goalFlash - ctx.dt);
+  }
+  setEnabled(on) {
+    const was = this.enabled;
+    this.enabled = Boolean(on);
+    if (!this.enabled) {
+      this.group.visible = false;
+      this.phase = "wait";
+      this.phaseTime = 0;
+      for (const proxy of this.proxies.values()) this.group.remove(proxy);
+      this.proxies.clear();
+      this.say({ t: "bye", id: this.id });
+      this.channel?.close();
+      this.channel = null;
+      return;
+    }
+    if (!was) {
+      this.group.visible = true;
+      this.connect();
+      if (this.attached) this.startRound();
+      else this.pendingEnable = true;
+    }
+  }
+  isEnabled() {
+    return this.enabled;
+  }
+  active() {
+    return this.enabled && this.phase === "play";
+  }
+  hideDesk() {
+    return true;
+  }
+  startRound() {
+    this.phase = "play";
+    this.phaseTime = 0;
+    this.ball.x = (this.bounds.minX + this.bounds.maxX) / 2;
+    this.ball.y = (this.bounds.minY + this.bounds.maxY) / 2;
+    this.ball.vx = (Math.random() < 0.5 ? 1 : -1) * 0.22;
+    this.ball.vy = (Math.random() - 0.5) * 0.12;
+    this.kickCooldown = 0;
+  }
+  step(ctx) {
+    if (!this.attached) {
+      this.attached = true;
+      this.home.copy(ctx.home);
+      this.group.position.set(0, 0, 0);
+      ctx.scene.add(this.group);
+      this.connect();
+      if (this.pendingEnable) {
+        this.pendingEnable = false;
+        this.setEnabled(true);
+      }
+      return;
+    }
+    if (!this.enabled) return;
+    const inputHappened = this.lastInputTick >= 0 && ctx.inputTick !== this.lastInputTick;
+    this.lastInputTick = ctx.inputTick;
+    if (inputHappened && this.phase === "play") {
+      this.phase = "freeze";
+      this.phaseTime = 0;
+      this.nextAt = ctx.idleSec + IDLE_TRIGGER_SEC6;
+      this.say({ t: "bye", id: this.id });
+    }
+    this.phaseTime += ctx.dt;
+    if (this.phase === "wait" && ctx.idleSec >= this.nextAt) {
+      this.startRound();
+    } else if (this.phase === "freeze" && this.phaseTime >= 1.2) {
+      this.phase = "wait";
+      this.phaseTime = 0;
+      this.nextAt = Math.max(this.nextAt, ctx.idleSec + IDLE_TRIGGER_SEC6);
+    }
+    if (this.phase === "play") {
+      this.screenRefreshIn -= ctx.dt;
+      if (this.screenRefreshIn <= 0) {
+        this.screenRefreshIn = 3;
+        void this.refreshScreen();
+      }
+      this.electHost();
+      this.heartbeatIn -= ctx.dt;
+      if (this.heartbeatIn <= 0) {
+        this.heartbeatIn = 1.5;
+        this.say({ t: "beat", id: this.id, x: this.myScreen.x, y: this.myScreen.y, color: this.color });
+      }
+      for (const [key, peer] of this.peers) {
+        if (Date.now() - peer.last > 8e3) this.peers.delete(key);
+      }
+      if (this.isHost) {
+        this.stepBall(ctx.dt);
+        this.broadcastIn -= ctx.dt;
+        if (this.broadcastIn <= 0) {
+          this.broadcastIn = 1 / 30;
+          this.say({ t: "ball", x: this.ball.x, y: this.ball.y, vx: this.ball.vx, vy: this.ball.vy });
+        }
+      } else {
+        this.computeBounds();
+      }
+      this.kickCooldown = Math.max(0, this.kickCooldown - ctx.dt);
+      this.kickAnim = Math.max(0, this.kickAnim - ctx.dt);
+      const dist = Math.hypot(this.ball.x - this.myScreen.x, this.ball.y - this.myScreen.y);
+      if (dist < 0.11 && this.kickCooldown <= 0) {
+        const power = 0.34 + Math.random() * 0.2;
+        this.say({ t: "kick", id: this.id, power });
+        if (this.isHost) this.applyKick(this.id, power);
+        this.kickCooldown = 0.75;
+        this.kickAnim = 0.38;
+      }
+      this.updateVisuals(ctx);
+    }
+  }
+  /** 球靠近本猫时伸爪踢；平时轻微张开保持平衡。 */
+  pawTarget(side) {
+    if (!this.enabled || this.phase !== "play") return null;
+    const dir = side === "L" ? -1 : 1;
+    const reach = this.kickAnim > 0 ? 0.34 * (this.kickAnim / 0.38) : 0;
+    this.pawOut.set(
+      this.home.x + dir * (0.36 + reach),
+      0.44 + reach * 0.35,
+      this.home.z + 0.42 + reach * 0.5
+    );
+    return this.pawOut;
+  }
+  /** 盯着球看。 */
+  gazeTarget() {
+    if (!this.enabled || this.phase !== "play") return null;
+    this.gazeOut.copy(this.ballMesh.position);
+    return this.gazeOut;
+  }
+};
+
+// upstream3d/sleepScene.ts
+var IDLE_TRIGGER_SEC7 = 6;
+var TURN_MIN_SEC = 11;
+var TURN_VAR_SEC = 8;
+var WAKE_SEC = 1.6;
+function makeZ() {
+  const geo = new BufferGeometry().setFromPoints([
+    new Vector3(-0.05, 0.07, 0),
+    new Vector3(0.05, 0.07, 0),
+    new Vector3(-0.05, -0.07, 0),
+    new Vector3(0.05, -0.07, 0)
+  ]);
+  const mat3 = new LineBasicMaterial({ color: "#e8f3ff", transparent: true, opacity: 0.9 });
+  return new Line(geo, mat3);
+}
+var SleepScene = class {
+  group = new Group();
+  nest = new Group();
+  pillow = new Mesh();
+  blanket = new Group();
+  zzz = [];
+  zzzAge = [0, 0.45, 0.9];
+  home = new Vector3();
+  origin = new Vector3();
+  gazeOut = new Vector3();
+  attached = false;
+  pendingEnable = false;
+  enabled = false;
+  phase = "wait";
+  phaseTime = 0;
+  nextAt = IDLE_TRIGGER_SEC7;
+  lastInputTick = -1;
+  nextTurn = TURN_MIN_SEC;
+  turnOffset = 0;
+  turnFrom = 0;
+  turnTo = 0;
+  sleepTime = 0;
+  constructor() {
+    const shellMat = new MeshBasicMaterial({ color: "#b58a5e" });
+    const rimMat = new MeshBasicMaterial({ color: "#8e6842" });
+    const shell = new Mesh(new TorusGeometry(0.72, 0.19, 12, 32), shellMat);
+    shell.rotation.x = -Math.PI / 2;
+    shell.position.y = 0.17;
+    shell.scale.set(1, 0.75, 0.82);
+    this.nest.add(shell);
+    const front = new Mesh(
+      new CylinderGeometry(0.7, 0.7, 0.24, 24, 1, true, 0, Math.PI),
+      shellMat
+    );
+    front.position.set(0, 0.12, 0.05);
+    front.scale.z = 0.82;
+    this.nest.add(front);
+    const lip = new Mesh(new TorusGeometry(0.69, 0.028, 8, 28), rimMat);
+    lip.rotation.x = -Math.PI / 2;
+    lip.position.y = 0.25;
+    lip.scale.z = 0.82;
+    this.nest.add(lip);
+    const pillowMat = new MeshBasicMaterial({ color: "#e8d7bd" });
+    const pillow = new Mesh(new SphereGeometry(0.58, 20, 12), pillowMat);
+    pillow.scale.set(1, 0.17, 0.76);
+    pillow.position.y = 0.1;
+    this.pillow = pillow;
+    this.nest.add(pillow);
+    const blanketMat = new MeshBasicMaterial({ color: "#8fb0c8", side: DoubleSide });
+    for (let i = 0; i < 3; i++) {
+      const fold = new Mesh(new BoxGeometry(0.34, 0.018, 0.22), blanketMat);
+      fold.position.set(-0.36 + i * 0.06, 0.14 + i * 0.012, 0.28);
+      fold.rotation.y = 0.2 + i * 0.15;
+      this.blanket.add(fold);
+    }
+    this.nest.add(this.blanket);
+    for (let i = 0; i < 3; i++) {
+      const z = makeZ();
+      z.visible = false;
+      z.scale.setScalar(0.7 + i * 0.22);
+      this.zzz.push(z);
+      this.group.add(z);
+    }
+    this.group.add(this.nest);
+    this.group.visible = false;
+    this.group.renderOrder = 26;
+  }
+  setEnabled(on) {
+    const was = this.enabled;
+    this.enabled = Boolean(on);
+    if (!this.enabled) {
+      this.group.visible = false;
+      this.phase = "wait";
+      this.phaseTime = 0;
+      for (const z of this.zzz) z.visible = false;
+      this.home.y = 0;
+      return;
+    }
+    if (!was) {
+      this.group.visible = true;
+      if (this.attached) this.resetRound();
+      else this.pendingEnable = true;
+    }
+  }
+  isEnabled() {
+    return this.enabled;
+  }
+  active() {
+    return false;
+  }
+  hideDesk() {
+    return true;
+  }
+  resetRound() {
+    this.phase = "wait";
+    this.phaseTime = 0;
+    this.nextAt = IDLE_TRIGGER_SEC7;
+    this.sleepTime = 0;
+    this.nextTurn = TURN_MIN_SEC;
+    this.turnOffset = 0;
+    this.turnFrom = 0;
+    this.turnTo = 0;
+    this.home.copy(this.origin);
+    for (const z of this.zzz) z.visible = false;
+  }
+  updateZzz(ctx) {
+    const visible = this.phase === "sleep";
+    for (let i = 0; i < this.zzz.length; i++) {
+      const z = this.zzz[i];
+      z.visible = visible;
+      if (!visible) continue;
+      this.zzzAge[i] += ctx.dt;
+      if (this.zzzAge[i] > 3.2) this.zzzAge[i] -= 3.2;
+      const u = this.zzzAge[i] / 3.2;
+      z.position.set(
+        this.home.x + 0.3 + u * 0.16 + Math.sin(u * 5 + i) * 0.03,
+        0.8 + u * 0.62,
+        this.home.z + 0.1
+      );
+      z.material.opacity = 0.75 * Math.sin(Math.PI * u);
+    }
+  }
+  step(ctx) {
+    if (!this.attached) {
+      this.attached = true;
+      this.home.copy(ctx.home);
+      this.origin.copy(ctx.home);
+      this.nest.position.set(this.origin.x, 0, this.origin.z + 0.06);
+      ctx.scene.add(this.group);
+      if (this.pendingEnable) {
+        this.pendingEnable = false;
+        this.setEnabled(true);
+      }
+      return;
+    }
+    if (!this.enabled) return;
+    const inputHappened = this.lastInputTick >= 0 && ctx.inputTick !== this.lastInputTick;
+    this.lastInputTick = ctx.inputTick;
+    if (inputHappened && this.phase === "sleep") {
+      this.phase = "startle";
+      this.phaseTime = 0;
+      this.nextAt = ctx.idleSec + IDLE_TRIGGER_SEC7;
+      this.nextTurn = ctx.idleSec + TURN_MIN_SEC;
+    }
+    this.phaseTime += ctx.dt;
+    switch (this.phase) {
+      case "wait":
+        if (ctx.idleSec >= this.nextAt) {
+          this.phase = "nestle";
+          this.phaseTime = 0;
+        }
+        break;
+      case "nestle": {
+        const u = Math.min(1, this.phaseTime / 1.4);
+        this.home.x = MathUtils.lerp(this.origin.x, this.origin.x - 0.06, u);
+        this.home.y = -0.035 * u;
+        if (u >= 1) {
+          this.phase = "sleep";
+          this.phaseTime = 0;
+          this.sleepTime = 0;
+          this.nextTurn = TURN_MIN_SEC + Math.random() * TURN_VAR_SEC;
+        }
+        break;
+      }
+      case "sleep": {
+        this.sleepTime += ctx.dt;
+        const breath = Math.sin(ctx.elapsed * 1.7) * 0.014;
+        if (this.sleepTime >= this.nextTurn) {
+          this.turnFrom = this.turnOffset;
+          this.turnTo = (Math.random() * 2 - 1) * 0.09;
+          this.nextTurn = this.sleepTime + TURN_MIN_SEC + Math.random() * TURN_VAR_SEC;
+          this.phaseTime = 0;
+        }
+        const turning = Math.min(1, this.phaseTime / 1.6);
+        this.turnOffset = MathUtils.lerp(this.turnFrom, this.turnTo, turning * turning * (3 - 2 * turning));
+        this.home.x = this.origin.x - 0.06 + this.turnOffset;
+        this.home.y = -0.035 + breath;
+        this.pillow.scale.y = 0.17 + breath * 0.35;
+        break;
+      }
+      case "startle": {
+        const u = Math.min(1, this.phaseTime / WAKE_SEC);
+        this.home.y = -0.035 + 0.13 * Math.sin(Math.PI * u);
+        if (u >= 1) {
+          this.phase = "sleep";
+          this.phaseTime = 0;
+          this.nextTurn = this.sleepTime + TURN_MIN_SEC;
+        }
+        break;
+      }
+    }
+    this.updateZzz(ctx);
+  }
+  /** 睡着时不给爪子目标，让上游用原版收爪/蜷缩姿态。 */
+  pawTarget() {
+    return null;
+  }
+  /** 睡着了不看鼠标，视线交给上游的默认闭眼行为。 */
+  gazeTarget() {
+    if (!this.enabled || this.phase !== "sleep") return null;
+    this.gazeOut.set(this.home.x, 0.24, this.home.z + 0.35);
+    return this.gazeOut;
+  }
+};
+
+// upstream3d/laserScene.ts
+var IDLE_TRIGGER_SEC8 = 4.5;
+var DOT_MIN_SPEED = 0.55;
+var DOT_MAX_SPEED = 1.35;
+var RETARGET_MIN = 1.1;
+var RETARGET_VAR = 1.6;
+var POUNCE_DIST = 0.3;
+var POUNCE_SEC2 = 0.38;
+var RANGE_X = 1.05;
+var RANGE_NEAR = 0.2;
+var RANGE_FAR = 1.55;
+function smooth5(u) {
+  const x = Math.max(0, Math.min(1, u));
+  return x * x * (3 - 2 * x);
+}
+var LaserScene = class {
+  group = new Group();
+  dot = new Group();
+  haloMat;
+  target = new Vector3();
+  from = new Vector3();
+  home = new Vector3();
+  origin = new Vector3();
+  pawOut = new Vector3();
+  gazeOut = new Vector3();
+  attached = false;
+  pendingEnable = false;
+  enabled = false;
+  phase = "wait";
+  phaseTime = 0;
+  nextAt = IDLE_TRIGGER_SEC8;
+  lastInputTick = -1;
+  retargetIn = 0;
+  pauseIn = 0;
+  dotSpeed = DOT_MIN_SPEED;
+  pounceSide = "R";
+  misses = 0;
+  constructor() {
+    const carpetMat = new MeshBasicMaterial({ color: "#d9c6a8", side: DoubleSide });
+    const carpet = new Mesh(new CircleGeometry(1.85, 36), carpetMat);
+    carpet.rotation.x = -Math.PI / 2;
+    carpet.scale.y = 0.72;
+    this.group.add(carpet);
+    const rugEdgeMat = new MeshBasicMaterial({ color: "#aa8f6a" });
+    const edge = new Mesh(new RingGeometry(1.78, 1.85, 36), rugEdgeMat);
+    edge.rotation.x = -Math.PI / 2;
+    edge.scale.y = 0.72;
+    edge.position.y = 2e-3;
+    this.group.add(edge);
+    const dotMat = new MeshBasicMaterial({ color: "#ff3b30" });
+    this.haloMat = new MeshBasicMaterial({
+      color: "#ff5a4a",
+      transparent: true,
+      opacity: 0.42,
+      depthWrite: false
+    });
+    const core = new Mesh(new SphereGeometry(0.045, 14, 10), dotMat);
+    const halo = new Mesh(new CircleGeometry(0.14, 20), this.haloMat);
+    halo.rotation.x = -Math.PI / 2;
+    halo.position.y = -0.012;
+    this.dot.add(core, halo);
+    this.group.add(this.dot);
+    this.group.visible = false;
+    this.group.renderOrder = 26;
+  }
+  setEnabled(on) {
+    const was = this.enabled;
+    this.enabled = Boolean(on);
+    if (!this.enabled) {
+      this.group.visible = false;
+      this.phase = "wait";
+      this.phaseTime = 0;
+      this.home.y = 0;
+      return;
+    }
+    if (!was) {
+      this.group.visible = true;
+      if (this.attached) this.resetRound();
+      else this.pendingEnable = true;
+    }
+  }
+  isEnabled() {
+    return this.enabled;
+  }
+  active() {
+    return this.enabled && this.phase !== "wait" && this.phase !== "freeze";
+  }
+  hideDesk() {
+    return true;
+  }
+  resetRound() {
+    this.phase = "wait";
+    this.phaseTime = 0;
+    this.nextAt = IDLE_TRIGGER_SEC8;
+    this.home.copy(this.origin);
+    this.misses = 0;
+  }
+  pickTarget() {
+    const awayX = this.dot.position.x >= this.origin.x ? -1 : 1;
+    this.target.set(
+      MathUtils.clamp(
+        this.origin.x + (Math.random() < 0.6 ? awayX : Math.random() * 2 - 1) * RANGE_X,
+        this.origin.x - RANGE_X,
+        this.origin.x + RANGE_X
+      ),
+      0.03,
+      this.origin.z + RANGE_NEAR + Math.random() * (RANGE_FAR - RANGE_NEAR)
+    );
+    this.from.copy(this.dot.position);
+    this.dotSpeed = DOT_MIN_SPEED + Math.random() * (DOT_MAX_SPEED - DOT_MIN_SPEED);
+    this.retargetIn = RETARGET_MIN + Math.random() * RETARGET_VAR;
+    this.pauseIn = Math.random() < 0.25 ? 0.35 + Math.random() * 0.45 : 0;
+  }
+  step(ctx) {
+    if (!this.attached) {
+      this.attached = true;
+      this.home.copy(ctx.home);
+      this.origin.copy(ctx.home);
+      this.group.position.set(this.origin.x, 0, this.origin.z + 0.75);
+      this.dot.position.set(this.origin.x, 0.03, this.origin.z + 1);
+      ctx.scene.add(this.group);
+      if (this.pendingEnable) {
+        this.pendingEnable = false;
+        this.setEnabled(true);
+      }
+      return;
+    }
+    if (!this.enabled) return;
+    const inputHappened = this.lastInputTick >= 0 && ctx.inputTick !== this.lastInputTick;
+    this.lastInputTick = ctx.inputTick;
+    if (inputHappened && this.phase !== "wait" && this.phase !== "freeze") {
+      this.phase = "freeze";
+      this.phaseTime = 0;
+      this.nextAt = ctx.idleSec + IDLE_TRIGGER_SEC8;
+      this.dot.visible = false;
+    }
+    this.phaseTime += ctx.dt;
+    if (this.phase === "wait" && ctx.idleSec >= this.nextAt) {
+      this.phase = "chase";
+      this.phaseTime = 0;
+      this.dot.visible = true;
+      this.pickTarget();
+    } else if (this.phase === "freeze" && this.phaseTime >= 1.1) {
+      this.phase = "wait";
+      this.phaseTime = 0;
+      this.nextAt = Math.max(this.nextAt, ctx.idleSec + IDLE_TRIGGER_SEC8);
+    }
+    if (this.phase === "chase" || this.phase === "pounce") {
+      if (this.pauseIn > 0) {
+        this.pauseIn -= ctx.dt;
+      } else {
+        this.retargetIn -= ctx.dt;
+        const dx = this.target.x - this.dot.position.x;
+        const dz = this.target.z - this.dot.position.z;
+        const dist = Math.hypot(dx, dz);
+        const stepLen = this.dotSpeed * ctx.dt;
+        if (dist <= stepLen || this.retargetIn <= 0) {
+          this.pickTarget();
+        } else {
+          this.dot.position.x += dx / dist * stepLen;
+          this.dot.position.z += dz / dist * stepLen;
+        }
+      }
+      this.haloMat.opacity = 0.32 + Math.sin(ctx.elapsed * 9) * 0.12;
+      this.dot.scale.setScalar(1 + Math.sin(ctx.elapsed * 12) * 0.08);
+      const followX = (this.dot.position.x - this.origin.x) * 0.72;
+      const followZ = (this.dot.position.z - this.origin.z - 0.75) * 0.45;
+      this.home.x += (this.origin.x + followX - this.home.x) * Math.min(1, ctx.dt * 3.2);
+      this.home.z += (this.origin.z + followZ - this.home.z) * Math.min(1, ctx.dt * 2.6);
+      const distance = Math.hypot(this.dot.position.x - this.home.x, this.dot.position.z - this.home.z);
+      if (this.phase === "chase" && distance < POUNCE_DIST) {
+        this.phase = "pounce";
+        this.phaseTime = 0;
+        this.pounceSide = this.misses % 2 === 0 ? "R" : "L";
+        this.misses += 1;
+      }
+      if (this.phase === "pounce" && this.phaseTime >= POUNCE_SEC2) {
+        this.phase = "chase";
+        this.phaseTime = 0;
+        this.pickTarget();
+      }
+      this.home.y = Math.abs(Math.sin(ctx.elapsed * 8)) * 0.022;
+    } else {
+      this.home.y *= 0.85;
+    }
+  }
+  /** 扑击时朝红点方向伸爪，平时轻微张开。 */
+  pawTarget(side) {
+    if (!this.enabled || this.phase !== "chase" && this.phase !== "pounce") return null;
+    const dir = side === "L" ? -1 : 1;
+    const pounce = this.phase === "pounce" && side === this.pounceSide ? smooth5(this.phaseTime / POUNCE_SEC2) : 0;
+    this.pawOut.set(
+      this.home.x + dir * (0.36 + pounce * 0.28),
+      0.42 + pounce * 0.2,
+      this.home.z + 0.42 + pounce * 0.45
+    );
+    return this.pawOut;
+  }
+  /** 全程死盯红点。 */
+  gazeTarget() {
+    if (!this.enabled || this.phase === "wait" || this.phase === "freeze") return null;
+    this.gazeOut.copy(this.dot.position);
+    return this.gazeOut;
+  }
+};
+
+// upstream3d/treeClimbScene.ts
+var IDLE_TRIGGER_SEC9 = 5;
+var APPROACH_SEC = 1;
+var CLIMB_SEC = 4.2;
+var PERCH_MIN_SEC = 6;
+var PERCH_VAR_SEC = 4;
+var DESCEND_SEC = 2.2;
+var FREEZE_SEC4 = 1.2;
+var CLIMB_TOP = 0.78;
+var TREE_DX = -0.4;
+var TREE_DZ = 0.52;
+var HUG_OFFSET = 0.24;
+var CLIMB_STEPS = 3;
+function smooth6(u) {
+  const x = Math.max(0, Math.min(1, u));
+  return x * x * (3 - 2 * x);
+}
+function mat2(color) {
+  return new MeshBasicMaterial({ color });
+}
+function makeTree() {
+  const tree = new Group();
+  const bark = mat2("#8a623c");
+  const trunkH = 1.72;
+  const trunk = new Mesh(new CylinderGeometry(0.115, 0.175, trunkH, 12), bark);
+  trunk.position.y = trunkH / 2;
+  tree.add(trunk);
+  const ringMat = mat2("#6f4d2e");
+  for (let i = 0; i < 5; i++) {
+    const y = 0.26 + i * 0.29;
+    const r = 0.16 - i * 9e-3;
+    const ring = new Mesh(new TorusGeometry(r, 0.014, 6, 14), ringMat);
+    ring.rotation.x = -Math.PI / 2;
+    ring.position.y = y;
+    tree.add(ring);
+  }
+  const branchMat = mat2("#7d5734");
+  const rightBranch = new Mesh(new CylinderGeometry(0.05, 0.08, 0.72, 8), branchMat);
+  rightBranch.position.set(0.28, 1.32, 0.02);
+  rightBranch.rotation.z = -Math.PI / 4.2;
+  tree.add(rightBranch);
+  const leftBranch = new Mesh(new CylinderGeometry(0.045, 0.075, 0.66, 8), branchMat);
+  leftBranch.position.set(-0.26, 1.5, -0.04);
+  leftBranch.rotation.z = Math.PI / 3.6;
+  tree.add(leftBranch);
+  const leafMats = [mat2("#3f9d5c"), mat2("#4fb06b"), mat2("#348a50")];
+  const leafSpots = [
+    [-0.3, 1.66, 0.02, 0.26],
+    [-0.5, 1.8, -0.06, 0.22],
+    [-0.56, 1.78, -0.04, 0.25],
+    [-0.38, 1.98, 0.04, 0.2],
+    [-0.08, 2.06, 0, 0.28],
+    [0.1, 2, -0.06, 0.2]
+  ];
+  leafSpots.forEach(([x, y, z, r], i) => {
+    const leaf = new Mesh(
+      new IcosahedronGeometry(r, 0),
+      leafMats[i % leafMats.length]
+    );
+    leaf.position.set(x, y, z);
+    leaf.rotation.set(i * 0.7, i * 1.1, i * 0.4);
+    tree.add(leaf);
+  });
+  const mound = new Mesh(new SphereGeometry(0.42, 16, 8), mat2("#9a7a52"));
+  mound.scale.set(1.1, 0.14, 0.9);
+  mound.position.y = 0.02;
+  tree.add(mound);
+  const grassMats = [mat2("#4fa268"), mat2("#68b57b")];
+  for (let i = 0; i < 7; i++) {
+    const a = i / 7 * Math.PI * 2 + 0.4;
+    const gx = Math.cos(a) * 0.34;
+    const gz = Math.sin(a) * 0.3;
+    const blade = new Mesh(new ConeGeometry(0.05, 0.2, 5), grassMats[i % 2]);
+    blade.position.set(gx, 0.1, gz);
+    blade.rotation.z = Math.cos(a) * 0.25;
+    tree.add(blade);
+  }
+  return tree;
+}
+var TreeClimbScene = class {
+  group = new Group();
+  tree = makeTree();
+  home = new Vector3();
+  origin = new Vector3();
+  treePos = new Vector3();
+  pawOut = new Vector3();
+  gazeOut = new Vector3();
+  attached = false;
+  pendingEnable = false;
+  enabled = false;
+  phase = "wait";
+  phaseTime = 0;
+  nextAt = IDLE_TRIGGER_SEC9;
+  lastInputTick = -1;
+  /** 树杈上蹲多久。 */
+  perchFor = PERCH_MIN_SEC;
+  /** 爬升时当前是第几节（决定哪只爪先扒）。 */
+  climbStep = 0;
+  pauseUntil = 0;
+  constructor() {
+    this.group.add(this.tree);
+    this.group.visible = false;
+    this.group.renderOrder = 26;
+  }
+  setEnabled(on) {
+    const was = this.enabled;
+    this.enabled = Boolean(on);
+    if (!this.enabled) {
+      this.group.visible = false;
+      this.resetRound();
+      this.home.y = 0;
+      return;
+    }
+    if (!was) {
+      this.group.visible = true;
+      if (this.attached) this.resetRound();
+      else this.pendingEnable = true;
+    }
+  }
+  isEnabled() {
+    return this.enabled;
+  }
+  active() {
+    return this.enabled && this.phase !== "wait" && this.phase !== "freeze";
+  }
+  hideDesk() {
+    return true;
+  }
+  resetRound() {
+    this.phase = "wait";
+    this.phaseTime = 0;
+    this.nextAt = IDLE_TRIGGER_SEC9;
+    this.climbStep = 0;
+    this.pauseUntil = 0;
+    this.home.copy(this.origin);
+  }
+  goClimb() {
+    this.phase = "climb";
+    this.phaseTime = 0;
+    this.climbStep = 0;
+    this.pauseUntil = 0;
+  }
+  step(ctx) {
+    if (!this.attached) {
+      this.attached = true;
+      this.home.copy(ctx.home);
+      this.origin.copy(ctx.home);
+      this.treePos.set(this.origin.x + TREE_DX, 0, this.origin.z + TREE_DZ);
+      this.tree.position.copy(this.treePos);
+      ctx.scene.add(this.group);
+      if (this.pendingEnable) {
+        this.pendingEnable = false;
+        this.setEnabled(true);
+      }
+      return;
+    }
+    if (!this.enabled) return;
+    const inputHappened = this.lastInputTick >= 0 && ctx.inputTick !== this.lastInputTick;
+    this.lastInputTick = ctx.inputTick;
+    if (inputHappened && this.phase !== "wait" && this.phase !== "freeze") {
+      this.phase = "freeze";
+      this.phaseTime = 0;
+      this.nextAt = ctx.idleSec + IDLE_TRIGGER_SEC9;
+    }
+    this.phaseTime += ctx.dt;
+    const hugX = this.treePos.x + HUG_OFFSET;
+    switch (this.phase) {
+      case "wait":
+        if (ctx.idleSec >= this.nextAt) {
+          this.phase = "approach";
+          this.phaseTime = 0;
+        }
+        break;
+      case "approach": {
+        const u = smooth6(this.phaseTime / APPROACH_SEC);
+        this.home.x = MathUtils.lerp(this.origin.x, hugX, u);
+        this.home.z = MathUtils.lerp(this.origin.z, this.treePos.z + 0.04, u);
+        this.home.y = 0;
+        if (u >= 1) this.goClimb();
+        break;
+      }
+      case "climb": {
+        const raw = Math.min(1, this.phaseTime / CLIMB_SEC);
+        const scaled = raw * CLIMB_STEPS;
+        this.climbStep = Math.min(CLIMB_STEPS - 1, Math.floor(scaled));
+        const within = scaled - Math.floor(scaled);
+        const base = this.climbStep / CLIMB_STEPS;
+        const rise = within < 0.72 ? smooth6(within / 0.72) / CLIMB_STEPS : 1 / CLIMB_STEPS;
+        this.home.y = (base + Math.min(rise, 1 / CLIMB_STEPS)) * CLIMB_TOP;
+        this.home.x = hugX + Math.sin(raw * Math.PI * 2) * 0.012;
+        this.home.z = this.treePos.z + 0.04 + Math.sin(raw * Math.PI * 4) * 0.015;
+        if (raw >= 1) {
+          this.phase = "perch";
+          this.phaseTime = 0;
+          this.perchFor = PERCH_MIN_SEC + Math.random() * PERCH_VAR_SEC;
+        }
+        break;
+      }
+      case "perch": {
+        const breath = Math.sin(ctx.elapsed * 1.6) * 0.01;
+        const shift = Math.sin(ctx.elapsed * 0.7) * 0.02;
+        this.home.x = hugX + shift;
+        this.home.y = CLIMB_TOP + breath;
+        if (this.phaseTime >= this.perchFor) {
+          this.phase = "descend";
+          this.phaseTime = 0;
+        }
+        break;
+      }
+      case "descend": {
+        const u = smooth6(this.phaseTime / DESCEND_SEC);
+        this.home.y = CLIMB_TOP * (1 - u);
+        this.home.x = MathUtils.lerp(hugX, this.origin.x, u);
+        this.home.z = MathUtils.lerp(this.treePos.z + 0.04, this.origin.z, u);
+        if (u >= 1) {
+          this.phase = "wait";
+          this.phaseTime = 0;
+          this.nextAt = ctx.idleSec + IDLE_TRIGGER_SEC9;
+        }
+        break;
+      }
+      case "freeze": {
+        const u = smooth6(this.phaseTime / FREEZE_SEC4);
+        this.home.y = MathUtils.lerp(this.home.y, 0, Math.min(1, ctx.dt * 6 + u * 0.3));
+        this.home.x = MathUtils.lerp(this.home.x, this.origin.x, Math.min(1, ctx.dt * 4));
+        if (this.phaseTime >= FREEZE_SEC4) {
+          this.home.y = 0;
+          this.phase = "wait";
+          this.phaseTime = 0;
+        }
+        break;
+      }
+    }
+  }
+  /** 爬升/下树时左右爪交替扒树干；蹲树杈时前爪搭在枝上。 */
+  pawTarget(side) {
+    if (!this.enabled) return null;
+    if (this.phase === "climb" || this.phase === "descend") {
+      const lead = this.climbStep % 2 === 0 ? "R" : "L";
+      const reach = side === lead ? 0.1 : 0.02;
+      this.pawOut.set(
+        this.treePos.x + 0.06 + reach,
+        Math.max(0.2, this.home.y + 0.24),
+        this.treePos.z + 0.1
+      );
+      return this.pawOut;
+    }
+    if (this.phase === "perch") {
+      this.pawOut.set(
+        this.treePos.x + 0.2,
+        this.home.y + 0.1,
+        this.treePos.z + 0.18
+      );
+      return this.pawOut;
+    }
+    return null;
+  }
+  /** 爬的时候盯着上方树杈，蹲稳后看看周围。 */
+  gazeTarget() {
+    if (!this.enabled || this.phase === "wait" || this.phase === "freeze") return null;
+    if (this.phase === "perch") {
+      this.gazeOut.set(this.treePos.x + 0.55, this.home.y + 0.3, this.treePos.z + 0.1);
+    } else {
+      this.gazeOut.set(this.treePos.x, this.home.y + 0.55, this.treePos.z + 0.08);
+    }
+    return this.gazeOut;
   }
 };
 
@@ -50811,6 +53246,13 @@ function normalize2(value) {
   if (value === "cupPush" || value === "cup" || value === "cup-push") return "cupPush";
   if (value === "yarn" || value === "yarnBall" || value === "wool") return "yarn";
   if (value === "mouse" || value === "mice" || value === "chase") return "mouse";
+  if (value === "free" || value === "freeRoam" || value === "roam" || value === "walk") return "free";
+  if (value === "fishing" || value === "fish" || value === "angler") return "fishing";
+  if (value === "ski" || value === "skiing" || value === "snow") return "ski";
+  if (value === "soccer" || value === "football" || value === "ball") return "soccer";
+  if (value === "sleep" || value === "nest" || value === "nap" || value === "sleepy") return "sleep";
+  if (value === "laser" || value === "pointer" || value === "reddot" || value === "red-dot") return "laser";
+  if (value === "treeClimb" || value === "tree" || value === "climb" || value === "climbTree") return "treeClimb";
   return null;
 }
 var SceneManager = class {
@@ -50822,10 +53264,19 @@ var SceneManager = class {
   lastAutoScene = null;
   /** 手动切场景后给一段「不被自动轮换抢走」的观察期。 */
   manualHold = false;
+  /** 贴边收缩时完全停掉场景：道具不该出现在只露眼睛和爪子的画面里。 */
+  suppressed = false;
   constructor() {
     const cupPush = new CupPushScene();
     const yarn = new YarnScene();
     const mouse = new MouseChaseScene();
+    const free = new FreeRoamScene();
+    const fishing = new FishingScene();
+    const ski = new SkiScene();
+    const soccer = new SoccerScene();
+    const sleep = new SleepScene();
+    const laser = new LaserScene();
+    const treeClimb = new TreeClimbScene();
     this.register({ id: "keyboard", label: "\u952E\u76D8\u573A\u666F", extension: null });
     this.register({
       id: "cupPush",
@@ -50848,12 +53299,73 @@ var SceneManager = class {
       setEnabled: (on) => mouse.setEnabled(on),
       isEnabled: () => mouse.isEnabled()
     });
+    this.register({
+      id: "free",
+      label: "\u81EA\u7531\u8DD1\u52A8",
+      extension: free,
+      setEnabled: (on) => free.setEnabled(on),
+      isEnabled: () => free.isEnabled()
+    });
+    this.register({
+      id: "fishing",
+      label: "\u9493\u9C7C",
+      extension: fishing,
+      setEnabled: (on) => fishing.setEnabled(on),
+      isEnabled: () => fishing.isEnabled()
+    });
+    this.register({
+      id: "ski",
+      label: "\u6ED1\u96EA",
+      extension: ski,
+      setEnabled: (on) => ski.setEnabled(on),
+      isEnabled: () => ski.isEnabled()
+    });
+    this.register({
+      id: "soccer",
+      label: "\u4E00\u8D77\u8E22\u7403",
+      extension: soccer,
+      setEnabled: (on) => soccer.setEnabled(on),
+      isEnabled: () => soccer.isEnabled()
+    });
+    this.register({
+      id: "sleep",
+      label: "\u732B\u7A9D\u7761\u89C9",
+      extension: sleep,
+      setEnabled: (on) => sleep.setEnabled(on),
+      isEnabled: () => sleep.isEnabled()
+    });
+    this.register({
+      id: "laser",
+      label: "\u8FFD\u6FC0\u5149\u7B14",
+      extension: laser,
+      setEnabled: (on) => laser.setEnabled(on),
+      isEnabled: () => laser.isEnabled()
+    });
+    this.register({
+      id: "treeClimb",
+      label: "\u722C\u6811",
+      extension: treeClimb,
+      setEnabled: (on) => treeClimb.setEnabled(on),
+      isEnabled: () => treeClimb.isEnabled()
+    });
   }
   register(scene) {
     if (this.scenes.has(scene.id)) return;
     this.scenes.set(scene.id, scene);
-    if (this.current === scene.id) scene.setEnabled?.(true);
-    else scene.setEnabled?.(false);
+    this.syncEnabled();
+  }
+  /** 统一的场景道具可见性开关：只有当前场景、且没被贴边抑制时才启用。 */
+  syncEnabled() {
+    for (const scene of this.scenes.values()) {
+      scene.setEnabled?.(scene.id === this.current && !this.suppressed);
+    }
+  }
+  /** 贴边收缩期间暂停场景（含自动轮换），恢复后沿用原场景。 */
+  setSuppressed(on) {
+    const next = Boolean(on);
+    if (this.suppressed === next) return;
+    this.suppressed = next;
+    this.syncEnabled();
   }
   currentScene() {
     return this.current;
@@ -50878,9 +53390,8 @@ var SceneManager = class {
   switchScene(value) {
     const id = normalize2(value);
     if (!id || !this.scenes.has(id) || id === this.current) return this.current;
-    this.scenes.get(this.current)?.setEnabled?.(false);
     this.current = id;
-    this.scenes.get(id)?.setEnabled?.(true);
+    this.syncEnabled();
     this.manualHold = true;
     return this.current;
   }
@@ -50891,11 +53402,13 @@ var SceneManager = class {
     return this.switchScene(this.current === id ? "keyboard" : id);
   }
   step(ctx) {
+    if (this.suppressed) return;
     if (this.autoMode) this.stepAuto(ctx);
     this.scenes.get(this.current)?.extension?.step(ctx);
   }
   /** 空闲轮换逻辑：主人回来 → 回键盘；长时间空闲 → 随机换个非键盘场景。 */
   stepAuto(ctx) {
+    if (this.current === "free" || this.current === "fishing" || this.current === "ski" || this.current === "soccer" || this.current === "treeClimb") return;
     if (this.manualHold) {
       this.manualHold = false;
       this.nextAutoAt = ctx.idleSec + AUTO_IDLE_SEC;
@@ -50905,36 +53418,38 @@ var SceneManager = class {
     this.lastAutoInputTick = ctx.inputTick;
     if (inputHappened) {
       if (this.current !== "keyboard") {
-        this.scenes.get(this.current)?.setEnabled?.(false);
         this.current = "keyboard";
-        this.scenes.get("keyboard")?.setEnabled?.(true);
+        this.syncEnabled();
       }
       this.nextAutoAt = ctx.idleSec + AUTO_IDLE_SEC;
       this.lastAutoScene = null;
       return;
     }
     if (ctx.idleSec < this.nextAutoAt) return;
-    const others = Array.from(this.scenes.values()).filter((scene) => scene.id !== "keyboard");
+    const others = Array.from(this.scenes.values()).filter((scene) => scene.id !== "keyboard" && scene.id !== "free" && scene.id !== "fishing" && scene.id !== "ski" && scene.id !== "soccer" && scene.id !== "treeClimb");
     if (!others.length) return;
     const choices = others.length > 1 && this.lastAutoScene ? others.filter((scene) => scene.id !== this.lastAutoScene) : others;
     const picked = choices[Math.floor(Math.random() * choices.length)];
-    this.scenes.get(this.current)?.setEnabled?.(false);
     this.current = picked.id;
-    picked.setEnabled?.(true);
+    this.syncEnabled();
     this.lastAutoScene = picked.id;
     this.nextAutoAt = ctx.idleSec + AUTO_INTERVAL_SEC;
   }
   pawTarget(side) {
+    if (this.suppressed) return null;
     return this.scenes.get(this.current)?.extension?.pawTarget?.(side) ?? null;
   }
   gazeTarget() {
+    if (this.suppressed) return null;
     return this.scenes.get(this.current)?.extension?.gazeTarget?.() ?? null;
   }
   active() {
+    if (this.suppressed) return false;
     return Boolean(this.scenes.get(this.current)?.extension?.active?.());
   }
   /** 当前场景是否要隐藏上游键鼠（推杯子/玩毛线球场景会换成自己的桌面）。 */
   hideDesk() {
+    if (this.suppressed) return false;
     return Boolean(this.scenes.get(this.current)?.extension?.hideDesk?.());
   }
   dispose() {
@@ -51035,6 +53550,7 @@ var Pet3DDriver = class {
   }
   /** 贴边收缩：直接调上游 3D 引擎的屏幕边缘偷看模式（侧趴、只露眼睛和两只爪子）。 */
   setPeekEdge(edge) {
+    this.scenes.setSuppressed(edge !== "none");
     this.engine.setPeekEdge(edge);
   }
   getPeekEdge() {

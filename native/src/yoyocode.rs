@@ -213,6 +213,49 @@ fn resolve_path(explicit: Option<&str>) -> Result<PathBuf, String> {
         .ok_or_else(|| "未找到 YoYoCode 数据库，请确认已安装并启动过 YoYoCode".into())
 }
 
+/// 从 webhook URL 里解析本机状态服务端口；只认 `127.0.0.1` / `localhost` 的 `/status`。
+fn local_status_port(url: &str) -> Option<u16> {
+    if !url.contains("/status") {
+        return None;
+    }
+    let rest = url
+        .strip_prefix("http://127.0.0.1:")
+        .or_else(|| url.strip_prefix("http://localhost:"))
+        .or_else(|| url.strip_prefix("https://127.0.0.1:"))
+        .or_else(|| url.strip_prefix("https://localhost:"))?;
+    rest.split('/').next()?.parse::<u16>().ok()
+}
+
+/// 状态服务换了端口或 token 后，把已经写入的本插件 webhook 同步到新端点。
+///
+/// 端口被占时 KuroCat 会 +1..+24 顺延并生成新 token，而 YoYoCode 那边仍拿着旧
+/// URL → 全部 401，气泡再也不出现。这里只改 URL 形态是本机 `/status` 且端口落在
+/// KuroCat 可能使用范围内的记录，其它 webhook 一概不动；没配置过就静默跳过。
+pub fn resync_if_configured(configured_port: u16) {
+    let Some(url) = crate::status::endpoint()["url"].as_str().map(str::to_string) else {
+        return;
+    };
+    let Ok(path) = resolve_path(None) else { return; };
+    let Ok(conn) = connect(&path) else { return; };
+    let Ok(mut webhooks) = read_webhooks(&conn) else { return; };
+    let mut changed = false;
+    for item in &mut webhooks {
+        let old = item["url"].as_str().unwrap_or("").to_string();
+        let Some(port) = local_status_port(&old) else { continue; };
+        if port < configured_port || port > configured_port.saturating_add(24) || old == url {
+            continue;
+        }
+        item["url"] = json!(url);
+        if item.get("events").is_none() {
+            item["events"] = json!(COMPANION_EVENTS);
+        }
+        changed = true;
+    }
+    if changed {
+        let _ = write_webhooks(&conn, &webhooks);
+    }
+}
+
 /// 一键写入 webhook。重复调用是幂等的（先移除旧的本插件 URL 再插入）。
 pub fn configure(explicit: Option<&str>) -> Result<Value, String> {
     crate::status::ensure_server()?;
@@ -361,5 +404,19 @@ mod tests {
             list.iter().all(|(_, p)| !p.starts_with(marker)),
             "CODEG_HOME 不应进入数据库候选目录"
         );
+    }
+
+    #[test]
+    fn local_status_port_only_matches_our_webhook_urls() {
+        assert_eq!(
+            local_status_port("http://127.0.0.1:27423/status?token=abc"),
+            Some(27423)
+        );
+        assert_eq!(
+            local_status_port("http://localhost:27422/status?token=abc"),
+            Some(27422)
+        );
+        assert_eq!(local_status_port("https://example.com/hook"), None);
+        assert_eq!(local_status_port("http://127.0.0.1:27422/other"), None);
     }
 }

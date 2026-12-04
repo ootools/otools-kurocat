@@ -333,6 +333,54 @@ pub fn peek_arrange(prefix: &str, edge: &str) -> Result<Value, String> {
     }))
 }
 
+/// 自由模式窗口位置的纯几何裁剪：永远留 8px 安全边距，小屏也不会夹成负数。
+fn clamp_roam_origin(x: i32, y: i32, dx: i32, dy: i32, w: i32, h: i32, sw: i32, sh: i32) -> (i32, i32) {
+    let margin = 8i32;
+    (
+        (x + dx).clamp(margin, (sw - w - margin).max(margin)),
+        (y + dy).clamp(margin, (sh - h - margin).max(margin)),
+    )
+}
+
+/// 自由模式：把指定猫窗按增量移动一小步，并夹在主屏可见范围内。
+/// 节奏与随机方向由前端控制，这里只负责找窗口、裁剪边界、真正摆位。
+pub fn roam_step(title: &str, dx: i32, dy: i32) -> Result<Value, String> {
+    let hwnd = platform::find_window(title)
+        .ok_or_else(|| format!("找不到宠物窗口：{}", title))?;
+    let (w, h) = platform::size(hwnd);
+    let (sw, sh) = platform::screen_size();
+    let (x, y) = platform::origin(hwnd);
+    let (next_x, next_y) = clamp_roam_origin(x, y, dx, dy, w, h, sw, sh);
+    platform::move_to(hwnd, next_x, next_y);
+    Ok(json!({
+        "moved": true,
+        "title": title,
+        "x": next_x,
+        "y": next_y,
+        "w": w,
+        "h": h,
+        "screen": { "w": sw, "h": sh },
+    }))
+}
+
+/// 查询指定猫窗的当前位置/尺寸与主屏尺寸，供拖动结束时判断「是否拖到了屏幕边缘」。
+pub fn bounds(title: &str) -> Result<Value, String> {
+    let hwnd = platform::find_window(title)
+        .ok_or_else(|| format!("找不到宠物窗口：{}", title))?;
+    let (x, y) = platform::origin(hwnd);
+    let (w, h) = platform::size(hwnd);
+    let (sw, sh) = platform::screen_size();
+    Ok(json!({
+        "available": true,
+        "title": title,
+        "x": x,
+        "y": y,
+        "w": w,
+        "h": h,
+        "screen": { "w": sw, "h": sh },
+    }))
+}
+
 /// 查询光标相对宠物窗口的位置，供前端驱动上游引擎的 onWindowCursor（眼睛跟随）。
 /// 找不到窗口时返回 `available: false`，前端可退回窗口内 pointermove。
 pub fn cursor(title: &str) -> Value {
@@ -513,5 +561,15 @@ mod tests {
         assert_eq!(step, 112);
         assert_eq!(placed[0].y, 232);
         assert_eq!(placed[2].y, 8); // 232-224=8，不再往上溢出
+    }
+
+    #[test]
+    fn roam_keeps_whole_window_inside_screen() {
+        // 右下角继续往外跑：夹到 1920-420-8 / 1080-460-8。
+        assert_eq!(super::clamp_roam_origin(1500, 800, 400, 300, 420, 460, 1920, 1080), (1492, 612));
+        // 左上角继续往外跑：留 8px 安全边距。
+        assert_eq!(super::clamp_roam_origin(100, 100, -500, -500, 420, 460, 1920, 1080), (8, 8));
+        // 比窗口还小的屏幕也不会产生负坐标。
+        assert_eq!(super::clamp_roam_origin(0, 0, -5, -5, 420, 460, 300, 200), (8, 8));
     }
 }

@@ -460,7 +460,7 @@ $('scene-buttons').addEventListener('click', async (event) => {
     return;
   }
   const scene = event.target?.dataset?.scene;
-  if (scene !== 'keyboard' && scene !== 'cupPush' && scene !== 'yarn' && scene !== 'mouse') return;
+  if (!['keyboard', 'cupPush', 'yarn', 'mouse', 'free', 'fishing', 'ski', 'soccer', 'sleep', 'laser', 'treeClimb'].includes(scene)) return;
   saveScene(scene);
   paintSceneButtons();
   const labels = {
@@ -468,6 +468,13 @@ $('scene-buttons').addEventListener('click', async (event) => {
     cupPush: '场景已切换：空闲时小猫会偷偷推杯子，你一动它就装无辜。',
     yarn: '场景已切换：空闲时小猫会拨毛线球玩，你一动它就装无辜。',
     mouse: '场景已切换：空闲时小猫会捉老鼠，扑中或扑空全看运气。',
+    free: '自由模式：小猫在窗口里自己走；你停下 12 秒后猫窗会带着它沿屏幕慢慢逛，一操作就停。',
+    fishing: '钓鱼：小猫架竿等 14~20 秒，五种鱼轮流上钩并一条条放进鱼篓，钓满五条再换一批；你一操作就收竿。',
+    ski: '滑雪：小猫踩双板下坡，六种障碍随机出现，它会左右闪避，撞上就翻滚溅雪，越滑越快；你一操作就停下。',
+    soccer: '一起踢球：所有上屏的猫同时进场，共享同一颗球、能看到彼此，球到脚边就伸爪踢；单猫时也能自己颠球。',
+    sleep: '猫窝睡觉：小猫钻进猫窝蜷起来轻轻呼吸、偶尔翻身，头上飘着 Zzz；你一操作就惊醒抬头，停手后又睡回去。',
+    laser: '追激光笔：地毯上的红点忽快忽慢乱窜，小猫盯着追、靠近就伸爪扑（左右爪轮流），扑空红点就跳走；你一动它装作没事。',
+    treeClimb: '爬树：小猫走到树边一节节往上扒，蹲在树杈上歇一会儿再溜下来，左右爪交替抓树干；你一操作就慌张滑下来装作没事。手动长场景，不进空闲轮换。',
   };
   try {
     await call('kuro_trigger_action', { action: `scene:${scene}` });
@@ -669,6 +676,11 @@ $('btn-copy-tools').addEventListener('click', async () => {
   const text = [...document.querySelectorAll('.tool-chip')].map((node) => node.textContent.trim().split(' ')[0]).join('\n');
   await copyText(text);
   setText('footer', '工具名已复制。');
+});
+
+// 猫咪窗口里把贴边的猫拖出来会直接退出贴边，Panel 按钮跟着同步。
+window.addEventListener('storage', (event) => {
+  if (event.key === 'kurocat.peek.v1') paintPeekButton();
 });
 
 // ── 启动 ─────────────────────────────────────────────────────────────────

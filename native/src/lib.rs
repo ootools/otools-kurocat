@@ -221,6 +221,18 @@ pub fn dispatch(method: &str, payload: Value) -> Value {
                 Err(e) => err(e),
             }
         }
+        "kuro_window_roam_step" => match window::roam_step(
+            &string_arg(&payload, "title"),
+            payload_field(&payload, "dx").and_then(Value::as_i64).unwrap_or(0) as i32,
+            payload_field(&payload, "dy").and_then(Value::as_i64).unwrap_or(0) as i32,
+        ) {
+            Ok(value) => ok(value),
+            Err(e) => err(e),
+        },
+        "kuro_window_bounds" => match window::bounds(&string_arg(&payload, "title")) {
+            Ok(value) => ok(value),
+            Err(e) => err(e),
+        },
         "kuro_cursor" => ok(window::cursor(&string_arg(&payload, "title"))),
         "__otools_mcp_tools__" => ok(mcp::tools_table()),
         "__otools_mcp_call__" => match mcp::call_tool(&payload) {
@@ -330,6 +342,9 @@ mod tests {
             "kuro_window_close",
             "kuro_window_reset_position",
             "kuro_window_arrange",
+            "kuro_window_peek_arrange",
+            "kuro_window_roam_step",
+            "kuro_window_bounds",
             "kuro_cursor",
             "__otools_mcp_tools__",
             "__otools_mcp_call__",

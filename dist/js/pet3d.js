@@ -3,8 +3,9 @@
  */
 import {
   applyTheme, arrangePeekWindows, call, closeSelfPet, createPetDrag, currentPet, hideSelfPet,
-  hostInvoke, loadPeekMode, onThemeChange, openPet, resetPetPositions, savePeekMode,
-  setAlwaysOnTop, setClickThrough, setPlatformOs, showPetMenuAt, toError,
+  hostInvoke, loadPeekMode, onThemeChange, openPet, resetPetPositions, roamWindowStep,
+  savePeekMode, setAlwaysOnTop, setClickThrough, setPlatformOs, showPetMenuAt, toError,
+  windowBounds, resetPetMenu, goPetMenuPage,
 } from './bridge.js';
 import { installPet3D } from './pet3d-engine.js';
 import { installAgentBubble } from './agent-bubble-engine.js';
@@ -26,7 +27,28 @@ let actionSeq = 0;
 // （「召唤全部」时每只猫都会把之前那条 feed 再演一次，全部张嘴要猫条）。
 let seqSeeded = false;
 let pressed = new Set();
-const drag = createPetDrag({ title: PET.title, onTap: () => driver?.tap('head') });
+// 多猫踢球场景需要把本窗口的屏幕位置映射到共同球场；native 不可用时返回 null。
+window.__kurocatScreen = () => windowBounds(PET.title);
+
+// 贴边时把猫拖出来即视为退出贴边：只切回常态姿态，窗口留在用户拖到的位置。
+// 这次拖动若是从贴边状态开始的，放手时不要再吸附回去（否则拖不出来）。
+let dragStartedPeeking = false;
+const drag = createPetDrag({
+  title: PET.title,
+  onTap: () => driver?.tap('head'),
+  onDragStart: () => {
+    if (!peekMode) return;
+    dragStartedPeeking = true;
+    savePeekMode(false);
+    applyPeekMode(false);
+    showTip('已退出贴边 · 猫咪恢复常态', 1800);
+  },
+  onDragEnd: () => {
+    const skip = dragStartedPeeking;
+    dragStartedPeeking = false;
+    if (!skip) void autoPeekAtEdge();
+  },
+});
 let hookEnsured = false;
 // 输入来源：'host'（otools.input，宿主装一份钩子）| 'native'（插件自己的钩子）| 'none'
 let inputSource = 'none';
@@ -36,6 +58,12 @@ let handingOffToSprite = false;
 let treatSqueezing = false;
 // 贴边收缩状态由 Panel 与所有宠物窗共享；猫的侧趴动作由上游引擎负责。
 let peekMode = false;
+// 自由模式：猫在画布里自己走；空闲够久时窗口也带着猫在屏幕上慢慢换位置。
+// 用户一有真实键鼠输入就停下，避免猫窗乱跑干扰工作。
+const ROAM_IDLE_MS = 12000;
+let roamLastInputAt = Date.now();
+let roamNextAt = Infinity;
+let roamTimer = null;
 
 function resize() {
   const dpr = Math.min(window.devicePixelRatio || 1, 1.5);
@@ -114,6 +142,9 @@ async function setupInput(hook, settings) {
   if ((Number(api?.apiVersion) || 0) >= 13 && api?.input) {
     try {
       inputSub = await api.input.subscribe(['key', 'mouse'], (events) => {
+        if (!events?.length) return;
+        roamLastInputAt = Date.now();
+        stopRoamWindow();
         if (state.settings?.captureInput === false) return;
         for (const event of events) applyInput(event);
       });
@@ -134,6 +165,8 @@ async function setupInput(hook, settings) {
 
 function applyInput(event) {
   if (!driver) return;
+  roamLastInputAt = Date.now();
+  stopRoamWindow();
   // 上游气泡：真实输入时打断虚拟打字，避免和用户的按键撞在一起。
   bubbles?.notifyRealUserInput();
   if (event.kind === 'key') {
@@ -171,10 +204,66 @@ const SCENE_LABELS = {
   cupPush: '场景：偷推杯子 · 你一动它就装无辜',
   yarn: '场景：玩毛线球 · 你一动它就装无辜',
   mouse: '场景：捉老鼠 · 扑中还是扑空看运气',
+  free: '自由模式：小猫自己跑 · 空闲时连窗口一起慢慢逛，你一动就停',
+  fishing: '场景：钓鱼 · 等 14~20 秒才有鱼咬钩，五种鱼轮流进鱼篓',
+  ski: '场景：滑雪 · 六种障碍随机落下，小猫自己左右闪避',
+  soccer: '场景：一起踢球 · 多猫共享同一颗球，球到脚边就伸爪踢',
+  sleep: '场景：猫窝睡觉 · 钻进窝里轻轻呼吸，你一操作就惊醒抬头',
+  laser: '场景：追激光笔 · 红点乱窜，靠近就伸爪扑，扑空就跳走',
+  treeClimb: '场景：爬树 · 一节节扒上树蹲在树杈上，你一操作就慌张滑下来',
 };
+
+function stopRoamWindow() {
+  if (!roamTimer) return;
+  clearInterval(roamTimer);
+  roamTimer = null;
+}
+
+async function startRoamWindow() {
+  if (roamTimer) return;
+  const dx = Math.round((Math.random() * 2 - 1) * 180);
+  const dy = Math.round((Math.random() * 2 - 1) * 120);
+  const steps = 18;
+  let done = 0;
+  let sending = false;
+  roamTimer = setInterval(async () => {
+    if (sending) return;
+    done += 1;
+    if (done > steps || !driver || peekMode || driver.currentScene() !== 'free' || drag.active) {
+      stopRoamWindow();
+      return;
+    }
+    sending = true;
+    try {
+      await roamWindowStep(PET.title, Math.round(dx / steps), Math.round(dy / steps));
+    } finally {
+      sending = false;
+    }
+  }, 70);
+}
+
+function updateFreeRoam() {
+  if (!driver || peekMode || driver.currentScene() !== 'free' || drag.active || driver.treatActive?.()) {
+    stopRoamWindow();
+    return;
+  }
+  if (Date.now() - roamLastInputAt < ROAM_IDLE_MS) {
+    stopRoamWindow();
+    return;
+  }
+  if (roamTimer || Date.now() < roamNextAt) return;
+  roamNextAt = Date.now() + 6000 + Math.random() * 5000;
+  void startRoamWindow();
+}
+
 function applyScene(name) {
   if (!driver) return;
   const scene = driver.switchScene(name);
+  if (scene === 'free') roamNextAt = Date.now() + 1200;
+  else {
+    stopRoamWindow();
+    roamNextAt = Infinity;
+  }
   showTip(SCENE_LABELS[scene] || '场景：键盘陪伴', 2600);
 }
 function applyAutoScene(on) {
@@ -188,6 +277,7 @@ function applyPeekMode(on, { moveWindow = false } = {}) {
   const next = Boolean(on);
   if (peekMode === next && !moveWindow) return;
   peekMode = next;
+  if (next) stopRoamWindow();
   driver?.setPeekEdge(next ? 'right' : 'none');
   // 贴边时必须能收到 pointermove，否则鼠标移过去猫不会冒出来。
   setClickThrough(!!state.settings?.clickThrough && !next);
@@ -197,6 +287,18 @@ function applyPeekMode(on, { moveWindow = false } = {}) {
     else void resetPetPositions(PET.title);
     showTip(next ? '已贴到屏幕右边缘 · 鼠标移过来看看' : '已从屏幕边缘恢复', 2400);
   }
+}
+
+/** 拖到屏幕右边缘附近就自动贴边；用 Panel 同一份全局状态，其它猫会跟着排过去。 */
+async function autoPeekAtEdge() {
+  if (peekMode) return;
+  const bounds = await windowBounds(PET.title);
+  if (!bounds?.available) return;
+  const gap = Number(bounds.screen?.w) - (Number(bounds.x) + Number(bounds.w));
+  if (!Number.isFinite(gap) || gap > 96) return;
+  savePeekMode(true);
+  applyPeekMode(true, { moveWindow: true });
+  showTip('已贴到屏幕右边缘 · 拖动猫咪可退出', 2400);
 }
 
 function feed(kind) {
@@ -317,6 +419,7 @@ canvas.addEventListener('contextmenu', (event) => {
     menu.hidden = true;
     return;
   }
+  resetPetMenu(menu);
   showPetMenuAt(menu, event);
 });
 document.addEventListener('pointerdown', (event) => {
@@ -324,6 +427,12 @@ document.addEventListener('pointerdown', (event) => {
 });
 
 menu.addEventListener('click', async (event) => {
+  // 二级菜单导航：只翻页、不关闭菜单，也不触发动作。
+  const nav = event.target?.dataset?.nav;
+  if (nav) {
+    goPetMenuPage(menu, nav === 'back' ? 'root' : nav);
+    return;
+  }
   const action = event.target?.dataset?.action;
   if (!action) return;
   menu.hidden = true;
@@ -412,6 +521,7 @@ window.addEventListener('storage', (event) => {
   if (event.key === 'kurocat.peek.v1') applyPeekMode(event.newValue === '1');
 });
 setInterval(pollInput, 30);
+setInterval(updateFreeRoam, 80);
 setInterval(pollActions, 200);
 setInterval(pollCursor, 50);
 setInterval(pollVisibility, 400);

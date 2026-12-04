@@ -352,6 +352,29 @@ export async function arrangePeekWindows(edge = 'right') {
   return { arranged: placed.length, edge, step, screen: { w: screenW, h: screenH }, windows: placed };
 }
 
+/** 读猫窗当前位置与主屏尺寸；native 不可用时返回 null（拖动吸附就跳过）。 */
+export async function windowBounds(title) {
+  if (!usesNativeWindowOps()) return null;
+  try {
+    return await call('kuro_window_bounds', { title });
+  } catch (_) {
+    return null;
+  }
+}
+
+/**
+ * 自由模式：把指定猫窗挪一小步。native 会按标题找窗口并夹在主屏可见范围内，
+ * 非 Windows 或老宿主没有这个能力时静默跳过（猫仍会在窗口内自己跑）。
+ */
+export async function roamWindowStep(title, dx, dy) {
+  if (!usesNativeWindowOps()) return null;
+  try {
+    return await call('kuro_window_roam_step', { title, dx, dy });
+  } catch (_) {
+    return null;
+  }
+}
+
 /** 把上屏的猫咪收回右下角。 */
 export async function resetPetPositions(title = PET_TITLE_PREFIX) {
   const api = hostWindow();
@@ -371,7 +394,7 @@ export async function resetPetPositions(title = PET_TITLE_PREFIX) {
  *   坑、`screenX/screenY` 推位置、`setPointerCapture`）都在宿主里。
  * - 老宿主：Windows 走 native 轮询光标，其余平台自己推 `set_position`。
  */
-export function createPetDrag({ title, threshold = 5, onTap } = {}) {
+export function createPetDrag({ title, threshold = 5, onTap, onDragStart, onDragEnd } = {}) {
   const api = hostWindow();
   if (api) {
     const handle = api.drag({ threshold });
@@ -384,14 +407,16 @@ export function createPetDrag({ title, threshold = 5, onTap } = {}) {
         return handle.down(event);
       },
       move(event) {
-        if (start && Math.hypot(event.clientX - start.x, event.clientY - start.y) > threshold) {
+        if (!moved && start && Math.hypot(event.clientX - start.x, event.clientY - start.y) > threshold) {
           moved = true;
+          onDragStart?.();
         }
         handle.move(event);
       },
       up() {
         handle.up();
         if (!moved) onTap?.();
+        else onDragEnd?.();
       },
       get active() {
         return handle.active;
@@ -429,7 +454,10 @@ export function createPetDrag({ title, threshold = 5, onTap } = {}) {
     },
     move(event) {
       if (!drag) return;
-      if (Math.hypot(event.clientX - drag.x, event.clientY - drag.y) > threshold) drag.moved = true;
+      if (!drag.moved && Math.hypot(event.clientX - drag.x, event.clientY - drag.y) > threshold) {
+        drag.moved = true;
+        onDragStart?.();
+      }
       if (!drag.moved) return;
       if (host()) {
         if (!drag.origin || !drag.start) return;
@@ -451,6 +479,7 @@ export function createPetDrag({ title, threshold = 5, onTap } = {}) {
       drag = null;
       if (!host()) call('kuro_window_drag_end').catch(() => {});
       if (!done.moved) onTap?.();
+      else onDragEnd?.();
     },
     get active() {
       return !!drag;
@@ -466,20 +495,42 @@ export function createPetDrag({ title, threshold = 5, onTap } = {}) {
  * 放置菜单，靠近右/下边缘时菜单会被窗口裁掉。这里先显示再量实际尺寸，
  * 按可用空间向上/向左翻转，最后夹到 6px 安全边距内。
  */
-export function showPetMenuAt(menu, event) {
-  if (!menu) return;
-  menu.hidden = false;
+function placePetMenu(menu, x, y) {
   const margin = 6;
-  const x = Number(event?.clientX) || 0;
-  const y = Number(event?.clientY) || 0;
   const w = menu.offsetWidth || 160;
   const h = menu.offsetHeight || 300;
   const maxX = Math.max(margin, window.innerWidth - w - margin);
   const maxY = Math.max(margin, window.innerHeight - h - margin);
-  const left = Math.min(Math.max(margin, x), maxX);
-  const top = Math.min(Math.max(margin, y), maxY);
-  menu.style.left = `${left}px`;
-  menu.style.top = `${top}px`;
+  menu.style.left = `${Math.min(Math.max(margin, x), maxX)}px`;
+  menu.style.top = `${Math.min(Math.max(margin, y), maxY)}px`;
+}
+
+export function showPetMenuAt(menu, event) {
+  if (!menu) return;
+  menu.hidden = false;
+  // 记住光标锚点：二级菜单翻页后高度变了，要用同一个锚点重新夹取定位。
+  const x = Number(event?.clientX) || 0;
+  const y = Number(event?.clientY) || 0;
+  menu.__anchorX = x;
+  menu.__anchorY = y;
+  placePetMenu(menu, x, y);
+}
+
+/** 每次打开菜单前回到根页，避免上次停留的子页残留。 */
+export function resetPetMenu(menu) {
+  if (!menu) return;
+  for (const page of menu.querySelectorAll('.pet-menu-page')) {
+    page.hidden = page.dataset.page !== 'root';
+  }
+}
+
+/** 二级菜单翻页：显示目标页，保持弹出锚点并按新尺寸重新夹取。 */
+export function goPetMenuPage(menu, pageName) {
+  if (!menu) return;
+  for (const page of menu.querySelectorAll('.pet-menu-page')) {
+    page.hidden = page.dataset.page !== pageName;
+  }
+  placePetMenu(menu, menu.__anchorX || 0, menu.__anchorY || 0);
 }
 
 export function pageMode() {

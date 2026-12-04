@@ -7,7 +7,7 @@
 import {
   applyTheme, arrangePeekWindows, call, closeSelfPet, createPetDrag, currentPet, hideSelfPet,
   hostInvoke, loadPeekMode, onThemeChange, resetPetPositions, savePeekMode, setClickThrough,
-  setPlatformOs, showPetMenuAt, toError,
+  setPlatformOs, showPetMenuAt, toError, windowBounds, resetPetMenu, goPetMenuPage,
 } from './bridge.js';
 import { installDafeiyu } from './dafeiyu-engine.js';
 import { installAgentBubble } from './agent-bubble-engine.js';
@@ -32,7 +32,25 @@ let inputSource = 'none';
 let ready = false;
 let treatSqueezing = false;
 let peekMode = false;
-const drag = createPetDrag({ title: PET.title, onTap: () => driver?.tap('head') });
+// 贴边时把猫拖出来即视为退出贴边：只切回常态姿态，窗口留在用户拖到的位置。
+// 从贴边状态开始的拖动，放手时不再吸附回去。
+let dragStartedPeeking = false;
+const drag = createPetDrag({
+  title: PET.title,
+  onTap: () => driver?.tap('head'),
+  onDragStart: () => {
+    if (!peekMode) return;
+    dragStartedPeeking = true;
+    savePeekMode(false);
+    applyPeekMode(false);
+    showTip('已退出贴边 · 猫咪恢复常态', 1800);
+  },
+  onDragEnd: () => {
+    const skip = dragStartedPeeking;
+    dragStartedPeeking = false;
+    if (!skip) void autoPeekAtEdge();
+  },
+});
 
 function showTip(text, duration = 4000) {
   tip.textContent = text;
@@ -76,6 +94,18 @@ function applyPeekMode(on, { moveWindow = false } = {}) {
     else void resetPetPositions(PET.title);
     showTip(next ? '已贴到屏幕右边缘 · 鼠标移过来看看' : '已从屏幕边缘恢复', 2400);
   }
+}
+
+/** 拖到屏幕右边缘附近就自动贴边；与 Panel 共用一份全局状态。 */
+async function autoPeekAtEdge() {
+  if (peekMode) return;
+  const bounds = await windowBounds(PET.title);
+  if (!bounds?.available) return;
+  const gap = Number(bounds.screen?.w) - (Number(bounds.x) + Number(bounds.w));
+  if (!Number.isFinite(gap) || gap > 96) return;
+  savePeekMode(true);
+  applyPeekMode(true, { moveWindow: true });
+  showTip('已贴到屏幕右边缘 · 拖动猫咪可退出', 2400);
 }
 
 function feed(kind) {
@@ -179,6 +209,8 @@ async function pollActions() {
     for (const action of result.actions || []) {
       // 带 target 的动作只给那只猫处理（喂猫条 / 摸头），否则喂一只等于喂全部。
       if (action.target && PET.catId && action.target !== PET.catId) continue;
+      // 场景是 3D 引擎独有的，大肥鱼跑的是上游 2D 引擎，别把 scene:* 当表情消费。
+      if (action.action.startsWith('scene:') || action.action === 'cup') continue;
       if (action.action.startsWith('feed:')) {
         // 上游大肥鱼原版不吃 Churu，但插件新增的固体零食也能嚼。
         feed(action.action.slice(5));
@@ -254,12 +286,19 @@ canvas.addEventListener('contextmenu', (event) => {
     menu.hidden = true;
     return;
   }
+  resetPetMenu(menu);
   showPetMenuAt(menu, event);
 });
 document.addEventListener('pointerdown', (event) => {
   if (!menu.hidden && !menu.contains(event.target) && event.target !== canvas) menu.hidden = true;
 });
 menu.addEventListener('click', async (event) => {
+  // 二级菜单导航：只翻页、不关闭菜单，也不触发动作。
+  const nav = event.target?.dataset?.nav;
+  if (nav) {
+    goPetMenuPage(menu, nav === 'back' ? 'root' : nav);
+    return;
+  }
   const action = event.target?.dataset?.action;
   if (!action) return;
   menu.hidden = true;

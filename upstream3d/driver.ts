@@ -156,6 +156,8 @@ export class Pet3DDriver {
 
   /** 贴边收缩：直接调上游 3D 引擎的屏幕边缘偷看模式（侧趴、只露眼睛和两只爪子）。 */
   public setPeekEdge(edge: PeekEdge): void {
+    // 贴边时桌子只露一条缝，杯子/毛线/老鼠这些场景道具必须收起来。
+    this.scenes.setSuppressed(edge !== 'none');
     this.engine.setPeekEdge(edge);
   }
 

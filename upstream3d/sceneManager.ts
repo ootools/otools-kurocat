@@ -14,8 +14,15 @@ import type { SceneExtension, SceneExtensionContext } from './catEngine3d';
 import { CupPushScene } from './cupPushScene';
 import { YarnScene } from './yarnScene';
 import { MouseChaseScene } from './mouseChaseScene';
+import { FreeRoamScene } from './freeRoamScene';
+import { FishingScene } from './fishingScene';
+import { SkiScene } from './skiScene';
+import { SoccerScene } from './soccerScene';
+import { SleepScene } from './sleepScene';
+import { LaserScene } from './laserScene';
+import { TreeClimbScene } from './treeClimbScene';
 
-export type SceneId = 'keyboard' | 'cupPush' | 'yarn' | 'mouse';
+export type SceneId = 'keyboard' | 'cupPush' | 'yarn' | 'mouse' | 'free' | 'fishing' | 'ski' | 'soccer' | 'sleep' | 'laser' | 'treeClimb';
 
 /** 空闲多久开始自动轮换（秒）。 */
 const AUTO_IDLE_SEC = 12;
@@ -35,6 +42,13 @@ function normalize(value: unknown): SceneId | null {
   if (value === 'cupPush' || value === 'cup' || value === 'cup-push') return 'cupPush';
   if (value === 'yarn' || value === 'yarnBall' || value === 'wool') return 'yarn';
   if (value === 'mouse' || value === 'mice' || value === 'chase') return 'mouse';
+  if (value === 'free' || value === 'freeRoam' || value === 'roam' || value === 'walk') return 'free';
+  if (value === 'fishing' || value === 'fish' || value === 'angler') return 'fishing';
+  if (value === 'ski' || value === 'skiing' || value === 'snow') return 'ski';
+  if (value === 'soccer' || value === 'football' || value === 'ball') return 'soccer';
+  if (value === 'sleep' || value === 'nest' || value === 'nap' || value === 'sleepy') return 'sleep';
+  if (value === 'laser' || value === 'pointer' || value === 'reddot' || value === 'red-dot') return 'laser';
+  if (value === 'treeClimb' || value === 'tree' || value === 'climb' || value === 'climbTree') return 'treeClimb';
   return null;
 }
 
@@ -47,11 +61,20 @@ export class SceneManager implements SceneExtension {
   private lastAutoScene: SceneId | null = null;
   /** 手动切场景后给一段「不被自动轮换抢走」的观察期。 */
   private manualHold = false;
+  /** 贴边收缩时完全停掉场景：道具不该出现在只露眼睛和爪子的画面里。 */
+  private suppressed = false;
 
   constructor() {
     const cupPush = new CupPushScene();
     const yarn = new YarnScene();
     const mouse = new MouseChaseScene();
+    const free = new FreeRoamScene();
+    const fishing = new FishingScene();
+    const ski = new SkiScene();
+    const soccer = new SoccerScene();
+    const sleep = new SleepScene();
+    const laser = new LaserScene();
+    const treeClimb = new TreeClimbScene();
     this.register({ id: 'keyboard', label: '键盘场景', extension: null });
     this.register({
       id: 'cupPush',
@@ -74,13 +97,76 @@ export class SceneManager implements SceneExtension {
       setEnabled: (on) => mouse.setEnabled(on),
       isEnabled: () => mouse.isEnabled(),
     });
+    this.register({
+      id: 'free',
+      label: '自由跑动',
+      extension: free,
+      setEnabled: (on) => free.setEnabled(on),
+      isEnabled: () => free.isEnabled(),
+    });
+    this.register({
+      id: 'fishing',
+      label: '钓鱼',
+      extension: fishing,
+      setEnabled: (on) => fishing.setEnabled(on),
+      isEnabled: () => fishing.isEnabled(),
+    });
+    this.register({
+      id: 'ski',
+      label: '滑雪',
+      extension: ski,
+      setEnabled: (on) => ski.setEnabled(on),
+      isEnabled: () => ski.isEnabled(),
+    });
+    this.register({
+      id: 'soccer',
+      label: '一起踢球',
+      extension: soccer,
+      setEnabled: (on) => soccer.setEnabled(on),
+      isEnabled: () => soccer.isEnabled(),
+    });
+    this.register({
+      id: 'sleep',
+      label: '猫窝睡觉',
+      extension: sleep,
+      setEnabled: (on) => sleep.setEnabled(on),
+      isEnabled: () => sleep.isEnabled(),
+    });
+    this.register({
+      id: 'laser',
+      label: '追激光笔',
+      extension: laser,
+      setEnabled: (on) => laser.setEnabled(on),
+      isEnabled: () => laser.isEnabled(),
+    });
+    this.register({
+      id: 'treeClimb',
+      label: '爬树',
+      extension: treeClimb,
+      setEnabled: (on) => treeClimb.setEnabled(on),
+      isEnabled: () => treeClimb.isEnabled(),
+    });
   }
 
   private register(scene: RegisteredScene): void {
     if (this.scenes.has(scene.id)) return;
     this.scenes.set(scene.id, scene);
-    if (this.current === scene.id) scene.setEnabled?.(true);
-    else scene.setEnabled?.(false);
+    this.syncEnabled();
+  }
+
+  /** 统一的场景道具可见性开关：只有当前场景、且没被贴边抑制时才启用。 */
+  private syncEnabled(): void {
+    for (const scene of this.scenes.values()) {
+      scene.setEnabled?.(scene.id === this.current && !this.suppressed);
+    }
+  }
+
+  /** 贴边收缩期间暂停场景（含自动轮换），恢复后沿用原场景。 */
+  public setSuppressed(on: boolean): void {
+    const next = Boolean(on);
+    if (this.suppressed === next) return;
+    this.suppressed = next;
+    this.syncEnabled();
   }
 
   public currentScene(): SceneId {
@@ -110,9 +196,8 @@ export class SceneManager implements SceneExtension {
   public switchScene(value: unknown): SceneId {
     const id = normalize(value);
     if (!id || !this.scenes.has(id) || id === this.current) return this.current;
-    this.scenes.get(this.current)?.setEnabled?.(false);
     this.current = id;
-    this.scenes.get(id)?.setEnabled?.(true);
+    this.syncEnabled();
     this.manualHold = true;
     return this.current;
   }
@@ -125,12 +210,16 @@ export class SceneManager implements SceneExtension {
   }
 
   public step(ctx: SceneExtensionContext): void {
+    if (this.suppressed) return;
     if (this.autoMode) this.stepAuto(ctx);
     this.scenes.get(this.current)?.extension?.step(ctx);
   }
 
   /** 空闲轮换逻辑：主人回来 → 回键盘；长时间空闲 → 随机换个非键盘场景。 */
   private stepAuto(ctx: SceneExtensionContext): void {
+    // 自由跑动 / 钓鱼 / 滑雪 / 踢球 / 爬树是显式长场景：主人回来不由自动轮换把场景切走。
+    if (this.current === 'free' || this.current === 'fishing'
+      || this.current === 'ski' || this.current === 'soccer' || this.current === 'treeClimb') return;
     if (this.manualHold) {
       this.manualHold = false;
       this.nextAutoAt = ctx.idleSec + AUTO_IDLE_SEC;
@@ -141,9 +230,8 @@ export class SceneManager implements SceneExtension {
     if (inputHappened) {
       // 主人回来了，立刻回键盘场景，让猫像是在陪你操作。
       if (this.current !== 'keyboard') {
-        this.scenes.get(this.current)?.setEnabled?.(false);
         this.current = 'keyboard';
-        this.scenes.get('keyboard')?.setEnabled?.(true);
+        this.syncEnabled();
       }
       this.nextAutoAt = ctx.idleSec + AUTO_IDLE_SEC;
       this.lastAutoScene = null;
@@ -151,34 +239,41 @@ export class SceneManager implements SceneExtension {
     }
     if (ctx.idleSec < this.nextAutoAt) return;
 
-    const others = Array.from(this.scenes.values()).filter((scene) => scene.id !== 'keyboard');
+    // 自由跑动会带窗口逛、钓鱼滑雪踢球爬树都是长场景，不进空闲随机轮换，只手动开启。
+    const others = Array.from(this.scenes.values())
+      .filter((scene) => scene.id !== 'keyboard' && scene.id !== 'free'
+        && scene.id !== 'fishing' && scene.id !== 'ski' && scene.id !== 'soccer'
+        && scene.id !== 'treeClimb');
     if (!others.length) return;
     // 避免连续两次切到同一个场景。
     const choices = others.length > 1 && this.lastAutoScene
       ? others.filter((scene) => scene.id !== this.lastAutoScene)
       : others;
     const picked = choices[Math.floor(Math.random() * choices.length)];
-    this.scenes.get(this.current)?.setEnabled?.(false);
     this.current = picked.id;
-    picked.setEnabled?.(true);
+    this.syncEnabled();
     this.lastAutoScene = picked.id;
     this.nextAutoAt = ctx.idleSec + AUTO_INTERVAL_SEC;
   }
 
   public pawTarget(side: 'L' | 'R'): THREE.Vector3 | null {
+    if (this.suppressed) return null;
     return this.scenes.get(this.current)?.extension?.pawTarget?.(side) ?? null;
   }
 
   public gazeTarget(): THREE.Vector3 | null {
+    if (this.suppressed) return null;
     return this.scenes.get(this.current)?.extension?.gazeTarget?.() ?? null;
   }
 
   public active(): boolean {
+    if (this.suppressed) return false;
     return Boolean(this.scenes.get(this.current)?.extension?.active?.());
   }
 
   /** 当前场景是否要隐藏上游键鼠（推杯子/玩毛线球场景会换成自己的桌面）。 */
   public hideDesk(): boolean {
+    if (this.suppressed) return false;
     return Boolean(this.scenes.get(this.current)?.extension?.hideDesk?.());
   }
 
