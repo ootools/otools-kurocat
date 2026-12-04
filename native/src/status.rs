@@ -483,9 +483,14 @@ fn pick_owner(status: &AgentStatus, previous: Option<&AgentStatus>) -> Option<St
 }
 
 pub fn set_status(mut status: AgentStatus) {
+    // 先读上一次的归属再动锁：pick_owner 会去 store 里取猫列表，
+    // 在持有 STATUSES 锁时跨模块加锁容易死锁/毒化（曾经把整组状态测试带崩）。
+    let previous = STATUSES
+        .lock()
+        .ok()
+        .and_then(|list| list.iter().find(|item| item.id == status.id).cloned());
+    status.owner = pick_owner(&status, previous.as_ref());
     if let Ok(mut list) = STATUSES.lock() {
-        let previous = list.iter().find(|item| item.id == status.id).cloned();
-        status.owner = pick_owner(&status, previous.as_ref());
         list.retain(|item| item.id != status.id);
         list.push(status);
         let now = crate::store::now_ms();
