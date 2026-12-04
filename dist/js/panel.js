@@ -2,9 +2,9 @@
  * Panel 面板：猫咪管理、外观/输入设置、宿主 AI 定制、YoYoCode 一键接入、MCP 说明。
  */
 import {
-  aiAvailable, applyTheme, arrangePetWindows, call, closePet, closePetWindow, copyText,
-  listWindows, onThemeChange, openPet, pageMode, petWindowId, resetPetPositions, setPlatformOs,
-  toError,
+  aiAvailable, applyTheme, arrangePeekWindows, arrangePetWindows, call, closePet, closePetWindow,
+  copyText, listWindows, loadPeekMode, onThemeChange, openPet, pageMode, petWindowId,
+  resetPetPositions, savePeekMode, setPlatformOs, toError,
 } from './bridge.js';
 import { drawCatAvatar, preloadDafeiyu } from './cat-render.js';
 
@@ -46,6 +46,13 @@ function loadAutostartCats() {
 function paintAutostart() {
   const input = $('set-autostart');
   if (input) input.checked = loadAutostart();
+}
+function paintPeekButton() {
+  const button = $('btn-peek');
+  if (!button) return;
+  const on = loadPeekMode();
+  button.textContent = on ? '↩️ 恢复猫咪' : '🐾 贴边收缩';
+  button.classList.toggle('active', on);
 }
 function loadScene() {
   try {
@@ -161,6 +168,7 @@ async function refresh() {
     renderCats();
     paintSceneButtons();
     paintAutostart();
+    paintPeekButton();
     renderEndpoint();
     setText('footer', `原生后端已就绪 · 页面模式 ${pageMode()} · ${state.cats?.cats?.length || 0} 只猫咪 · ${loadOnScreen().length} 只上屏`);
   } catch (error) {
@@ -367,6 +375,22 @@ $('btn-arrange').addEventListener('click', async () => {
     setText('footer', `已按屏幕从右下角排列 ${result?.arranged || 0} 只猫咪（${result?.cols || 1} 列 ${result?.rows || 1} 行）。`);
   } catch (error) {
     setText('footer', `排列失败：${toError(error).message}`);
+  }
+});
+
+$('btn-peek').addEventListener('click', async () => {
+  const next = !loadPeekMode();
+  savePeekMode(next);
+  paintPeekButton();
+  try {
+    await call('kuro_trigger_action', { action: next ? 'peek:on' : 'peek:off' });
+    if (next) await arrangePeekWindows('right');
+    else await resetPetPositions();
+    setText('footer', next
+      ? '猫咪已贴到屏幕右边缘：侧趴偷看，鼠标移过去会冒出一点；多只从下往上排列。'
+      : '猫咪已从屏幕边缘恢复。');
+  } catch (error) {
+    setText('footer', `贴边切换失败：${toError(error).message}`);
   }
 });
 

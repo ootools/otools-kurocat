@@ -305,6 +305,53 @@ export async function arrangePetWindows() {
   };
 }
 
+/** 贴边收缩开关：Panel 与宠物窗同 origin，localStorage 即为共享状态。 */
+export const PEEK_KEY = 'kurocat.peek.v1';
+export function loadPeekMode() {
+  try { return localStorage.getItem(PEEK_KEY) === '1'; } catch (_) { return false; }
+}
+export function savePeekMode(on) {
+  try { localStorage.setItem(PEEK_KEY, on ? '1' : '0'); } catch (_) { /* 隐私模式忽略 */ }
+}
+
+/**
+ * 一键把上屏猫窗贴到屏幕右边缘并自下而上叠放。窗口本身仍是 420×460 透明画布，
+ * 真正的「只露眼睛和爪子」由上游引擎的 setPeekEdge('right') 完成。
+ */
+export async function arrangePeekWindows(edge = 'right') {
+  // 优先走插件 native（Windows 用 Win32 直接摆位，最可靠）。
+  try {
+    const result = await call('kuro_window_peek_arrange', { edge });
+    if (result?.arranged) return result;
+  } catch (_) { /* 落到宿主窗口命令 */ }
+
+  const api = hostWindow();
+  if (!api) return { arranged: 0, windows: [] };
+  const list = (await listWindows().catch(() => []))
+    .filter((item) => String(item?.windowId || '').startsWith('pet'));
+  if (!list.length) return { arranged: 0, windows: [] };
+  const monitor = await windowControl('primary_monitor').catch(() => null);
+  const screenW = Number(monitor?.size?.width) || 1920;
+  const screenH = Number(monitor?.size?.height) || 1080;
+  const items = [];
+  for (const item of list) items.push({ ...item, ...(await windowSize(item.label)) });
+  items.sort((a, b) => String(a.windowId).localeCompare(String(b.windowId)));
+  const margin = 8;
+  const maxH = Math.max(...items.map((item) => item.height), 460);
+  const step = items.length > 1
+    ? Math.min(132, Math.max(76, Math.floor((screenH - margin * 2 - maxH) / (items.length - 1))))
+    : 132;
+  const placed = [];
+  for (const [index, item] of items.entries()) {
+    const x = Math.max(0, screenW - item.width + 2);
+    const y = Math.max(margin, screenH - margin - item.height - index * step);
+    await windowControl('set_position', { label: item.label, value: { Physical: { x, y } } })
+      .catch(() => {});
+    placed.push({ label: item.label, x, y, w: item.width, h: item.height });
+  }
+  return { arranged: placed.length, edge, step, screen: { w: screenW, h: screenH }, windows: placed };
+}
+
 /** 把上屏的猫咪收回右下角。 */
 export async function resetPetPositions(title = PET_TITLE_PREFIX) {
   const api = hostWindow();
@@ -411,6 +458,29 @@ export function createPetDrag({ title, threshold = 5, onTap } = {}) {
   };
 }
 
+
+/**
+ * 在光标处弹出宠物右键菜单，并保证菜单完整落在当前窗口内。
+ *
+ * 自定义窗口本身可以被拖到屏幕边缘，甚至只露出半个窗口；如果只按 clientX/Y
+ * 放置菜单，靠近右/下边缘时菜单会被窗口裁掉。这里先显示再量实际尺寸，
+ * 按可用空间向上/向左翻转，最后夹到 6px 安全边距内。
+ */
+export function showPetMenuAt(menu, event) {
+  if (!menu) return;
+  menu.hidden = false;
+  const margin = 6;
+  const x = Number(event?.clientX) || 0;
+  const y = Number(event?.clientY) || 0;
+  const w = menu.offsetWidth || 160;
+  const h = menu.offsetHeight || 300;
+  const maxX = Math.max(margin, window.innerWidth - w - margin);
+  const maxY = Math.max(margin, window.innerHeight - h - margin);
+  const left = Math.min(Math.max(margin, x), maxX);
+  const top = Math.min(Math.max(margin, y), maxY);
+  menu.style.left = `${left}px`;
+  menu.style.top = `${top}px`;
+}
 
 export function pageMode() {
   return window.otools?.pageMode?.() || 'window';

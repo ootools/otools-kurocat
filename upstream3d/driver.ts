@@ -10,7 +10,8 @@ import { BUILTIN_WEB_CATS } from './builtinCats';
 import type { KeyboardLayoutId } from './keyboardLayout';
 import type { KeyboardOrientation, TailKeyMode } from './tailKeyTypes';
 import type { HandoverStageHost } from './stubs/handoverStage';
-import type { TreatFlavor } from './treatTypes';
+import type { SnackKind, TreatFlavor } from './treatTypes';
+import type { PeekEdge } from './catEngine';
 import { SceneManager, type SceneId } from './sceneManager';
 import { catAudio } from './audio';
 export type { SceneId } from './sceneManager';
@@ -153,6 +154,15 @@ export class Pet3DDriver {
     catAudio.setMuted(!this.audioVisible || !!this.settings.muted);
   }
 
+  /** 贴边收缩：直接调上游 3D 引擎的屏幕边缘偷看模式（侧趴、只露眼睛和两只爪子）。 */
+  public setPeekEdge(edge: PeekEdge): void {
+    this.engine.setPeekEdge(edge);
+  }
+
+  public getPeekEdge(): PeekEdge {
+    return this.engine.getPeekEdge();
+  }
+
   public setCat(cat: SkinPatch | null, animate = false): void {
     this.cat = cat;
     const skin = resolveSkin(cat);
@@ -200,9 +210,21 @@ export class Pet3DDriver {
     else this.engine.applyRemoteTap(zone === 'tail' ? 'tail' : 'body');
   }
 
-  /** 投喂：直接调上游 3D 引擎自带的 Churu 猫条系统（6 阶段 + 口味材质）。 */
+  /**
+   * 投喂：5 种原版 Churu 猫条交给上游状态机；小鱼干/猫粮是插件新增的两类固体零食，
+   * 复用同一套追踪→咀嚼→满足动作，只替换可见道具。
+   */
   public startTreat(flavor: string): void {
-    this.engine.startTreatMode(flavor as TreatFlavor);
+    if (flavor === 'driedfish' || flavor === 'kibble') {
+      this.engine.startSnackMode(flavor);
+    } else {
+      this.engine.startTreatMode(flavor as TreatFlavor);
+    }
+  }
+
+  /** 当前投喂类型，供前端提示区分「挤猫条」和「叼小鱼干/啃猫粮」。 */
+  public treatKind(): SnackKind {
+    return this.engine.getTreatStatus().snackKind || 'none';
   }
 
   public stopTreat(): void {

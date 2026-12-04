@@ -2502,25 +2502,26 @@ function normalizeState(state) {
   }
 }
 function installAgentBubble(opts) {
+  const relayout = () => {
+    const el = opts.bubbleEl;
+    if (!el) return;
+    const anchor = computeAgentBubbleAnchor({
+      stageHeight: opts.stageHeight(),
+      peekEdge: opts.peekEdge?.() || "none",
+      is3D: Boolean(opts.is3D()),
+      keyboardLayout: opts.keyboardLayout?.() || "65",
+      headphonesOn: Boolean(opts.headphonesOn?.()),
+      catBreed: opts.catBreed?.() || "black"
+    });
+    el.style.setProperty("--agent-bubble-bottom", `${anchor.desiredBottomPx}px`);
+  };
   const controller = new AgentCompanionController({
     bubbleEl: opts.bubbleEl,
     getTarget: () => opts.getTarget() || null,
     is3DTarget: () => Boolean(opts.is3D()),
     allowSound: () => Boolean(opts.allowSound()),
     isTypingBlocked: () => Boolean(opts.isTypingBlocked?.()),
-    onLayoutChange: () => {
-      const el = opts.bubbleEl;
-      if (!el) return;
-      const anchor = computeAgentBubbleAnchor({
-        stageHeight: opts.stageHeight(),
-        peekEdge: "none",
-        is3D: Boolean(opts.is3D()),
-        keyboardLayout: opts.keyboardLayout?.() || "65",
-        headphonesOn: Boolean(opts.headphonesOn?.()),
-        catBreed: opts.catBreed?.() || "black"
-      });
-      el.style.setProperty("--agent-bubble-bottom", `${anchor.desiredBottomPx}px`);
-    }
+    onLayoutChange: relayout
   });
   let lastSnapshot = /* @__PURE__ */ new Map();
   return {
@@ -2564,6 +2565,7 @@ function installAgentBubble(opts) {
     notifyRealUserInput() {
       controller.notifyRealUserInput();
     },
+    relayout,
     dispose() {
       controller.dispose();
     }

@@ -52,6 +52,8 @@ export interface BubbleDriverOptions {
   keyboardLayout?: () => string;
   headphonesOn?: () => boolean;
   catBreed?: () => string;
+  /** 贴边收缩时上游气泡锚点会换到猫头位置。 */
+  peekEdge?: () => 'none' | 'left' | 'right';
 }
 
 export interface BubbleDriver {
@@ -59,6 +61,8 @@ export interface BubbleDriver {
   sync(statuses: NativeStatus[]): void;
   /** 用户真实输入时通知上游，避免虚拟打字打架。 */
   notifyRealUserInput(): void;
+  /** 贴边模式切换后重算气泡锚点。 */
+  relayout(): void;
   dispose(): void;
 }
 
@@ -77,25 +81,27 @@ function normalizeState(state: string): string {
 }
 
 export function installAgentBubble(opts: BubbleDriverOptions): BubbleDriver {
+  const relayout = () => {
+    const el = opts.bubbleEl;
+    if (!el) return;
+    const anchor = computeAgentBubbleAnchor({
+      stageHeight: opts.stageHeight(),
+      peekEdge: opts.peekEdge?.() || 'none',
+      is3D: Boolean(opts.is3D()),
+      keyboardLayout: opts.keyboardLayout?.() || '65',
+      headphonesOn: Boolean(opts.headphonesOn?.()),
+      catBreed: opts.catBreed?.() || 'black',
+    });
+    el.style.setProperty('--agent-bubble-bottom', `${anchor.desiredBottomPx}px`);
+  };
+
   const controller = new AgentCompanionController({
     bubbleEl: opts.bubbleEl,
     getTarget: () => (opts.getTarget() || null) as AgentCompanionTarget | null,
     is3DTarget: () => Boolean(opts.is3D()),
     allowSound: () => Boolean(opts.allowSound()),
     isTypingBlocked: () => Boolean(opts.isTypingBlocked?.()),
-    onLayoutChange: () => {
-      const el = opts.bubbleEl;
-      if (!el) return;
-      const anchor = computeAgentBubbleAnchor({
-        stageHeight: opts.stageHeight(),
-        peekEdge: 'none',
-        is3D: Boolean(opts.is3D()),
-        keyboardLayout: opts.keyboardLayout?.() || '65',
-        headphonesOn: Boolean(opts.headphonesOn?.()),
-        catBreed: opts.catBreed?.() || 'black',
-      });
-      el.style.setProperty('--agent-bubble-bottom', `${anchor.desiredBottomPx}px`);
-    },
+    onLayoutChange: relayout,
   });
 
   // 上游用 (session|source) 做会话 key；native 的 id 形如 "AI:<conversation>"。
@@ -154,6 +160,7 @@ export function installAgentBubble(opts: BubbleDriverOptions): BubbleDriver {
     notifyRealUserInput() {
       controller.notifyRealUserInput();
     },
+    relayout,
     dispose() {
       controller.dispose();
     },

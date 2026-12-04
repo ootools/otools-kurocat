@@ -1,5 +1,8 @@
 export type TreatFlavor = 'tuna' | 'chicken' | 'salmon' | 'bonito' | 'lobster';
 
+/** 除原版 Churu 猫条外，插件新增的两类固体零食。 */
+export type SnackKind = 'none' | 'driedfish' | 'kibble';
+
 export type TreatPhase =
   | 'idle'
   | 'tracking'
@@ -36,6 +39,8 @@ export interface TreatStatusSnapshot {
   flavor: TreatFlavor;
   fedCount: number;
   autoDemo: boolean;
+  /** 当前投喂的是猫条还是小鱼干 / 猫粮；原版-only 场景始终为 none。 */
+  snackKind?: SnackKind;
 }
 
 export const TREAT_FLAVORS: Record<TreatFlavor, TreatFlavorSpec> = {

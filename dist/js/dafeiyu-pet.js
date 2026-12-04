@@ -5,8 +5,9 @@
  * 这跟上游截图是同一套渲染代码；音效改走本地 WebAudio 合成（不再依赖 mp3）。
  */
 import {
-  applyTheme, call, closeSelfPet, createPetDrag, currentPet, hideSelfPet, hostInvoke,
-  onThemeChange, resetPetPositions, setPlatformOs, toError,
+  applyTheme, arrangePeekWindows, call, closeSelfPet, createPetDrag, currentPet, hideSelfPet,
+  hostInvoke, loadPeekMode, onThemeChange, resetPetPositions, savePeekMode, setClickThrough,
+  setPlatformOs, showPetMenuAt, toError,
 } from './bridge.js';
 import { installDafeiyu } from './dafeiyu-engine.js';
 import { installAgentBubble } from './agent-bubble-engine.js';
@@ -30,6 +31,7 @@ let hookEnsured = false;
 let inputSource = 'none';
 let ready = false;
 let treatSqueezing = false;
+let peekMode = false;
 const drag = createPetDrag({ title: PET.title, onTap: () => driver?.tap('head') });
 
 function showTip(text, duration = 4000) {
@@ -59,6 +61,30 @@ async function togglePauseGuard() {
     await call('kuro_hook_pause', { paused: !current.paused });
     showTip(current.paused ? '已恢复监听' : '已暂停监听', 1800);
   } catch (_) { /* 忽略 */ }
+}
+
+/** 贴边收缩：上游 2D 引擎同样有 setPeekEdge，这里只切姿态，窗口摆位交给调用方。 */
+function applyPeekMode(on, { moveWindow = false } = {}) {
+  const next = Boolean(on);
+  if (peekMode === next && !moveWindow) return;
+  peekMode = next;
+  driver?.setPeekEdge(next ? 'right' : 'none');
+  setClickThrough(next ? false : !!state.settings?.clickThrough);
+  bubbles?.relayout();
+  if (moveWindow) {
+    if (next) void arrangePeekWindows('right');
+    else void resetPetPositions(PET.title);
+    showTip(next ? '已贴到屏幕右边缘 · 鼠标移过来看看' : '已从屏幕边缘恢复', 2400);
+  }
+}
+
+function feed(kind) {
+  driver?.startTreat(kind);
+  const tips = {
+    driedfish: '小鱼干：叼住慢慢嚼，尾巴一摆一摆',
+    kibble: '猫粮：低头对着碗一粒粒啃',
+  };
+  showTip(tips[kind] || '把猫条移到嘴边，按住左键挤', 4200);
 }
 
 async function refreshState() {
@@ -154,8 +180,10 @@ async function pollActions() {
       // 带 target 的动作只给那只猫处理（喂猫条 / 摸头），否则喂一只等于喂全部。
       if (action.target && PET.catId && action.target !== PET.catId) continue;
       if (action.action.startsWith('feed:')) {
-        driver?.startTreat(action.action.slice(5));
-        showTip('把猫条移到嘴边，按住左键挤', 4200);
+        // 上游大肥鱼原版不吃 Churu，但插件新增的固体零食也能嚼。
+        feed(action.action.slice(5));
+      } else if (action.action === 'peek:on' || action.action === 'peek:off') {
+        applyPeekMode(action.action === 'peek:on');
       } else if (action.action.startsWith('mood:')) {
         driver?.mood(action.action.slice(5));
       } else {
@@ -222,7 +250,11 @@ canvas.addEventListener('pointercancel', finishDrag);
 
 canvas.addEventListener('contextmenu', (event) => {
   event.preventDefault();
-  menu.hidden = !menu.hidden;
+  if (!menu.hidden) {
+    menu.hidden = true;
+    return;
+  }
+  showPetMenuAt(menu, event);
 });
 document.addEventListener('pointerdown', (event) => {
   if (!menu.hidden && !menu.contains(event.target) && event.target !== canvas) menu.hidden = true;
@@ -233,6 +265,12 @@ menu.addEventListener('click', async (event) => {
   menu.hidden = true;
   try {
     if (action.startsWith('mood:')) driver?.mood(action.slice(5));
+    else if (action.startsWith('feed:')) feed(action.slice(5));
+    else if (action === 'peek:toggle') {
+      const next = !peekMode;
+      savePeekMode(next);
+      applyPeekMode(next, { moveWindow: true });
+    }
     else if (action === 'pause') await togglePauseGuard();
     else if (action === 'reset-pos') await resetPetPositions(PET.title);
     else if (action === 'hide') {
@@ -262,13 +300,19 @@ try {
     keyboardLayout: () => String(state.settings?.keyboardLayout || '65'),
     headphonesOn: () => Boolean(state.settings?.headphone),
     catBreed: () => 'dafeiyu',
+    peekEdge: () => (peekMode ? 'right' : 'none'),
   });
   resize();
+  applyPeekMode(loadPeekMode());
   await refreshState();
+  if (peekMode) setTimeout(() => void arrangePeekWindows('right'), 180);
 } catch (error) {
   showTip(`上游 2D 引擎加载失败：${error.message}`, 0);
 }
 onThemeChange(() => applyTheme());
+window.addEventListener('storage', (event) => {
+  if (event.key === 'kurocat.peek.v1') applyPeekMode(event.newValue === '1');
+});
 setInterval(pollInput, 40);
 setInterval(pollActions, 200);
 setInterval(pollCursor, 50);

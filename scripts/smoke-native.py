@@ -201,6 +201,11 @@ def main() -> None:
         )
         check(f"排列坐标在屏幕内 hwnd={placement['hwnd']}", inside, str(placement))
 
+    # 贴边收缩排列：无窗口时返回 0；有窗口时右缘故意越界 2px，让猫爪扒住边缘。
+    peeked = data("kuro_window_peek_arrange", {"edge": "right"})
+    check("贴边排列信封", peeked.get("arranged", -1) >= 0, str(peeked))
+    check("贴边方向回读", peeked.get("edge", "right") == "right", str(peeked))
+
     data("kuro_clear_status_all")
     data("kuro_switch_cat", {"id": original_active})
     data("kuro_set_settings", {"patch": {"statusPort": 27422}})

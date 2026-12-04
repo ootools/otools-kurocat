@@ -24,7 +24,13 @@ import { resolveCustomSkin, type CatSkinConfig, type ResolvedSkin } from './catS
 import { DaFeiYuRenderer, type DaFeiYuLayout } from './dafeiyuRenderer';
 import { GAMEPAD_BTN, type GamepadInputState } from './gamepadTypes';
 import type { PetInteractionEvent, PetTapZone } from './petInteraction';
-import { TREAT_FLAVORS, type TreatFlavor, type TreatPhase, type TreatStatusSnapshot } from './treatTypes';
+import {
+  TREAT_FLAVORS,
+  type SnackKind,
+  type TreatFlavor,
+  type TreatPhase,
+  type TreatStatusSnapshot,
+} from './treatTypes';
 import {
   DEFAULT_TAIL_KEY_IDS,
   TAIL_KEY_PRESETS,
@@ -451,6 +457,8 @@ export class KuroCatEngine {
   private treatLastLickCycle = 0;
   private treatNextHeartAt = 0;
   private treatLastEmitMs = 0;
+  /** OTools 新增：固体零食（上游 original 的大肥鱼默认不吃猫条，这里只用于插件新食物）。 */
+  private snackKind: SnackKind = 'none';
 
   public syncPrivacyLabel(): void {
     if (this.privacyMode || this.privacyClose > 0.01) {
@@ -507,8 +515,8 @@ export class KuroCatEngine {
 
   // ---- Interactive "喂猫条" (Churu Cat Treat) Public API & 2D Engine ----
 
-  public startTreatMode(flavor?: TreatFlavor): void {
-    if (this.catBreed === 'dafeiyu') return;
+  public startTreatMode(flavor?: TreatFlavor, force = false): void {
+    if (this.catBreed === 'dafeiyu' && !force && this.snackKind === 'none') return;
     if (flavor) {
       this.treatFlavor = flavor;
     }
@@ -540,6 +548,24 @@ export class KuroCatEngine {
       this.treatTipY = this.treatGoalY;
     }
     this.emitTreatStatus(true);
+  }
+
+  /** OTools 新增：小鱼干 / 猫粮。大肥鱼上游不吃 Churu，但固体零食可以照样嚼。 */
+  public startSnackMode(kind: Exclude<SnackKind, 'none'>): void {
+    this.stopTreatMode();
+    this.snackKind = kind;
+    this.startTreatMode('tuna', true);
+    this.setTreatAutoDemo(true);
+  }
+
+  public stopSnackMode(): void {
+    if (this.snackKind === 'none') return;
+    this.stopTreatMode();
+    this.snackKind = 'none';
+  }
+
+  public getSnackKind(): SnackKind {
+    return this.snackKind;
   }
 
   public stopTreatMode(): void {
@@ -594,6 +620,7 @@ export class KuroCatEngine {
       flavor: this.treatFlavor,
       fedCount: this.treatFedCount,
       autoDemo: this.treatAutoDemo,
+      snackKind: this.snackKind,
     };
   }
 
@@ -677,7 +704,7 @@ export class KuroCatEngine {
 
     if (this.treatPhase === 'afterglow') {
       if (now >= this.treatAfterglowUntil) {
-        if (this.treatAutoDemo) {
+        if (this.treatAutoDemo && this.snackKind === 'none') {
           this.treatAmount = 1.0;
           this.treatPhase = 'tracking';
           this.treatAutoStartMs = now;
@@ -795,6 +822,14 @@ export class KuroCatEngine {
 
   private drawTreatStick2D(ctx: CanvasRenderingContext2D): void {
     if (this.treatPopScale <= 0.01) return;
+    if (this.snackKind === 'driedfish') {
+      this.drawDriedFish2D(ctx);
+      return;
+    }
+    if (this.snackKind === 'kibble') {
+      this.drawKibbleBowl2D(ctx);
+      return;
+    }
     const spec = TREAT_FLAVORS[this.treatFlavor];
     const mouth = this.getTreatMouth2D();
     const onLeft = this.treatTipX < mouth.x - 20;
@@ -935,6 +970,94 @@ export class KuroCatEngine {
       ctx.stroke();
     }
 
+    ctx.restore();
+  }
+
+  /** OTools 新增：小鱼干 —— 猫叼住鱼身，尾巴随咀嚼摆动。 */
+  private drawDriedFish2D(ctx: CanvasRenderingContext2D): void {
+    const mouth = this.getTreatMouth2D();
+    const onLeft = this.treatTipX < mouth.x - 20;
+    const angle = onLeft ? Math.PI - 0.42 : 0.42;
+    const chew = this.treatPhase === 'licking' ? Math.sin(this.treatLickPhase) * 0.12 : 0;
+    ctx.save();
+    ctx.translate(this.treatTipX, this.treatTipY);
+    ctx.scale(this.treatPopScale, this.treatPopScale);
+    ctx.rotate(angle + chew);
+    const bodyGrad = ctx.createLinearGradient(-34, -12, 20, 12);
+    bodyGrad.addColorStop(0, '#e0b27a');
+    bodyGrad.addColorStop(0.5, '#c3894c');
+    bodyGrad.addColorStop(1, '#9a6134');
+    ctx.fillStyle = bodyGrad;
+    ctx.strokeStyle = '#684326';
+    ctx.lineWidth = 1.5;
+    ctx.beginPath();
+    ctx.ellipse(-8, 0, 25, 11, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+    // 鱼尾
+    const tailWag = Math.sin(performance.now() / 90) * (this.treatPhase === 'licking' ? 4.5 : 1.6);
+    ctx.fillStyle = '#a96e3c';
+    ctx.beginPath();
+    ctx.moveTo(12, 0);
+    ctx.lineTo(28, -13 + tailWag);
+    ctx.lineTo(24, 0);
+    ctx.lineTo(28, 13 + tailWag);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+    // 鱼骨纹 + 眼睛
+    ctx.strokeStyle = 'rgba(92, 55, 28, .45)';
+    ctx.lineWidth = 1;
+    for (let i = -2; i <= 2; i += 1) {
+      ctx.beginPath();
+      ctx.moveTo(i * 8 - 4, -7);
+      ctx.lineTo(i * 8, 0);
+      ctx.lineTo(i * 8 - 4, 7);
+      ctx.stroke();
+    }
+    ctx.fillStyle = '#20170f';
+    ctx.beginPath();
+    ctx.arc(-24, -3, 2.2, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+  }
+
+  /** OTools 新增：猫粮碗 —— 低头一粒粒啃，碗里的粮随进度减少。 */
+  private drawKibbleBowl2D(ctx: CanvasRenderingContext2D): void {
+    ctx.save();
+    ctx.translate(this.treatTipX, this.treatTipY + 16);
+    ctx.scale(this.treatPopScale, this.treatPopScale);
+    const bowlGrad = ctx.createLinearGradient(0, -8, 0, 18);
+    bowlGrad.addColorStop(0, '#bcd8ec');
+    bowlGrad.addColorStop(1, '#6f9ab9');
+    ctx.fillStyle = bowlGrad;
+    ctx.strokeStyle = '#3e5f77';
+    ctx.lineWidth = 1.4;
+    ctx.beginPath();
+    ctx.moveTo(-30, -6);
+    ctx.lineTo(30, -6);
+    ctx.lineTo(22, 18);
+    ctx.quadraticCurveTo(0, 24, -22, 18);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+    ctx.fillStyle = '#e8f2f8';
+    ctx.beginPath();
+    ctx.ellipse(0, -6, 30, 8, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+    const remain = Math.max(0, Math.min(1, this.treatAmount));
+    for (let i = 0; i < 7; i += 1) {
+      if (remain <= (i + 0.35) / 7.5) continue;
+      const a = (i / 7) * Math.PI * 2;
+      ctx.fillStyle = i % 2 ? '#a9703d' : '#bd8248';
+      ctx.beginPath();
+      ctx.ellipse(Math.cos(a) * 17, -7 + Math.sin(a) * 4, 4.2, 3.2, a, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.strokeStyle = '#714a28';
+      ctx.lineWidth = 0.7;
+      ctx.stroke();
+    }
     ctx.restore();
   }
 

@@ -214,6 +214,13 @@ pub fn dispatch(method: &str, payload: Value) -> Value {
             Ok(value) => ok(value),
             Err(e) => err(e),
         },
+        "kuro_window_peek_arrange" => {
+            let edge = string_arg(&payload, "edge");
+            match window::peek_arrange(window::PET_TITLE_PREFIX, &edge) {
+                Ok(value) => ok(value),
+                Err(e) => err(e),
+            }
+        }
         "kuro_cursor" => ok(window::cursor(&string_arg(&payload, "title"))),
         "__otools_mcp_tools__" => ok(mcp::tools_table()),
         "__otools_mcp_call__" => match mcp::call_tool(&payload) {

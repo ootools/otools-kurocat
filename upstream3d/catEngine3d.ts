@@ -15,7 +15,13 @@ import { CastHandover, disposeSharedActorLayer } from './stubs/siameseHandover';
 import { castContact, isCastSkin } from './handoverLite/cast';
 import siameseYowl from './handoverLite/yowl.json';
 import { HandoverStage, type HandoverStageHost } from './stubs/handoverStage';
-import { TREAT_FLAVORS, type TreatFlavor, type TreatPhase, type TreatStatusSnapshot } from './treatTypes';
+import {
+  TREAT_FLAVORS,
+  type SnackKind,
+  type TreatFlavor,
+  type TreatPhase,
+  type TreatStatusSnapshot,
+} from './treatTypes';
 import { computeAnchoredScreenGaze, type ScreenGazeAnchorPoint } from './obsEyeAnchor';
 import { buildRoyalCrown3D, WEARABLE_CROWN_CALIBRATION } from './stubs/fishingCatches3d';
 import {
@@ -1804,6 +1810,12 @@ export class KuroCatEngine3D {
   private readonly treatNdc = new THREE.Vector2();
   private readonly treatQuat = new THREE.Quaternion();
   private readonly treatXAxis = new THREE.Vector3(1, 0, 0);
+  // OTools 新增：固体零食复用上游投喂状态机，只替换可见道具与咀嚼表现。
+  private snackKind: SnackKind = 'none';
+  private snackPropBuilt = false;
+  private readonly snackGroup = new THREE.Group();
+  private snackFishTail: THREE.Mesh | null = null;
+  private readonly snackKibbles: THREE.Mesh[] = [];
   private readonly desktopStage?: HandoverStage;
   private readonly viewportSize = new THREE.Vector2();
   private film: {
@@ -5377,6 +5389,36 @@ export class KuroCatEngine3D {
     this.emitTreatStatus(true);
   }
 
+  /**
+   * OTools 新增：小鱼干 / 猫粮。复用上游 Churu 的追踪→靠近→咀嚼→满足状态机，
+   * 只把可见道具换成程序化的鱼干和猫粮碗；这样眼神、爪子、爱心和音效仍是上游原版。
+   */
+  public startSnackMode(kind: Exclude<SnackKind, 'none'>): void {
+    this.stopTreatMode();
+    this.snackKind = kind;
+    this.startTreatMode('tuna');
+    if (!this.snackPropBuilt) {
+      this.buildSnackProp();
+      this.snackPropBuilt = true;
+    }
+    this.applySnackVisibility();
+    // 固体零食不需要用户举着挤：自动叼到嘴边，一口一口吃完。
+    this.setTreatAutoDemo(true);
+  }
+
+  public stopSnackMode(): void {
+    if (this.snackKind === 'none') return;
+    this.stopTreatMode();
+    this.snackKind = 'none';
+    this.applyTreatFlavorMaterials();
+    this.applySnackVisibility();
+    this.wakeRendering();
+  }
+
+  public getSnackKind(): SnackKind {
+    return this.snackKind;
+  }
+
   public stopTreatMode(): void {
     const wasActive = this.treatActive || this.treatPhase !== 'idle' || this.treatAutoDemo;
     this.treatActive = false;
@@ -5429,6 +5471,7 @@ export class KuroCatEngine3D {
       flavor: this.treatFlavor,
       fedCount: this.treatFedCount,
       autoDemo: this.treatAutoDemo,
+      snackKind: this.snackKind,
     };
   }
 
@@ -5630,6 +5673,97 @@ export class KuroCatEngine3D {
     }
   }
 
+  /** 程序化小鱼干 + 猫粮碗：不引入外部素材，形状/材质与上游 3D 渲染链一致。 */
+  private buildSnackProp(): void {
+    const is3dVal = this.renderStyle === '3d' ? 1.0 : 0.0;
+    const fishMat = createHeadsetMaterial('#c98b4a', 0.26, 0.24, '#f3d5a3');
+    const fishDarkMat = createHeadsetMaterial('#7b4f2c', 0.22, 0.18, '#d9a675');
+    const eyeMat = createHeadsetMaterial('#1c1712', 0.34, 0.20, '#5b4a38');
+    const bowlMat = createHeadsetMaterial('#7fa8c7', 0.30, 0.26, '#d7e8f5');
+    const bowlInnerMat = createHeadsetMaterial('#e2ecf3', 0.20, 0.18, '#ffffff');
+    const kibbleMat = createHeadsetMaterial('#a9703d', 0.28, 0.22, '#e4bd85');
+    const snackMats = [fishMat, fishDarkMat, eyeMat, bowlMat, bowlInnerMat, kibbleMat];
+    for (const mat of snackMats) {
+      mat.uniforms.uIs3D.value = is3dVal;
+      this.headsetShaderMats.push(mat);
+    }
+
+    // 小鱼干：身体贴着嘴，尾巴向 +X 伸；尾巴单独成组，咀嚼时轻轻摆。
+    const fish = new THREE.Group();
+    const bodyGeo = new THREE.SphereGeometry(0.082, 16, 12);
+    bodyGeo.scale(1.55, 0.82, 0.58);
+    const body = new THREE.Mesh(bodyGeo, fishMat);
+    body.position.set(-0.02, 0, 0);
+    body.renderOrder = 32;
+    const tailGeo = new THREE.ConeGeometry(0.068, 0.115, 8);
+    tailGeo.rotateZ(Math.PI / 2);
+    tailGeo.scale(1, 1, 0.42);
+    const tail = new THREE.Mesh(tailGeo, fishDarkMat);
+    tail.position.set(0.14, 0, 0);
+    tail.renderOrder = 32;
+    this.snackFishTail = tail;
+    const eyeGeo = new THREE.SphereGeometry(0.012, 8, 6);
+    for (const z of [-0.043, 0.043]) {
+      const eye = new THREE.Mesh(eyeGeo, eyeMat);
+      eye.position.set(-0.105, 0.028, z);
+      eye.renderOrder = 33;
+      fish.add(eye);
+    }
+    fish.add(body, tail);
+    fish.visible = false;
+
+    // 猫粮：小碗保持水平，几粒猫粮随剩余量逐粒消失。
+    const bowl = new THREE.Group();
+    const bowlBody = new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.115, 0.072, 20), bowlMat);
+    bowlBody.renderOrder = 31;
+    const bowlBase = new THREE.Mesh(new THREE.CylinderGeometry(0.115, 0.115, 0.012, 20), bowlMat);
+    bowlBase.position.y = -0.040;
+    bowlBase.renderOrder = 31;
+    const inner = new THREE.Mesh(new THREE.CircleGeometry(0.145, 20), bowlInnerMat);
+    inner.rotation.x = -Math.PI / 2;
+    inner.position.y = 0.035;
+    inner.renderOrder = 32;
+    const rim = new THREE.Mesh(new THREE.TorusGeometry(0.158, 0.012, 8, 24), bowlInnerMat);
+    rim.rotation.x = Math.PI / 2;
+    rim.position.y = 0.037;
+    rim.renderOrder = 33;
+    bowl.add(bowlBody, bowlBase, inner, rim);
+    const kibbleGeo = new THREE.DodecahedronGeometry(0.022, 0);
+    for (let i = 0; i < 7; i += 1) {
+      const piece = new THREE.Mesh(kibbleGeo, kibbleMat);
+      const angle = (i / 7) * Math.PI * 2;
+      piece.position.set(Math.cos(angle) * 0.075, 0.045, Math.sin(angle) * 0.065);
+      piece.rotation.set(angle, angle * 0.7, 0);
+      piece.renderOrder = 34;
+      this.snackKibbles.push(piece);
+      bowl.add(piece);
+    }
+    bowl.visible = false;
+
+    this.snackGroup.add(fish, bowl);
+    this.snackGroup.userData.fish = fish;
+    this.snackGroup.userData.bowl = bowl;
+    this.snackGroup.visible = false;
+    this.treatGroup.add(this.snackGroup);
+  }
+
+  /** 固体零食时藏起上游猫条道具，只留下驱动眼神/爪子的状态机。 */
+  private applySnackVisibility(): void {
+    const churu = this.snackKind === 'none';
+    if (this.treatBodyMesh) this.treatBodyMesh.visible = churu;
+    if (this.treatNozzleMesh) this.treatNozzleMesh.visible = churu;
+    if (this.treatRolledMesh) this.treatRolledMesh.visible = churu;
+    if (this.treatPureeMesh) this.treatPureeMesh.visible = churu && this.treatAmount > 0.01;
+    this.treatTailCharmGroup.visible = churu;
+    this.treatFishDorsal.visible = churu && this.treatFlavor !== 'chicken' && this.treatFlavor !== 'lobster';
+    this.treatLobsterClaws.visible = churu && this.treatFlavor === 'lobster';
+    const fish = this.snackGroup.userData.fish as THREE.Group | undefined;
+    const bowl = this.snackGroup.userData.bowl as THREE.Group | undefined;
+    if (fish) fish.visible = this.snackKind === 'driedfish';
+    if (bowl) bowl.visible = this.snackKind === 'kibble';
+    this.snackGroup.visible = this.snackKind !== 'none';
+  }
+
   private computeTreatMouthWorld(): void {
     this.headMount.updateMatrixWorld(false);
     const mz = this.surfaceZ(0, -0.105) + 0.06;
@@ -5725,7 +5859,7 @@ export class KuroCatEngine3D {
 
     if (this.treatPhase === 'afterglow') {
       if (t >= this.treatAfterglowUntil) {
-        if (this.treatAutoDemo) {
+        if (this.treatAutoDemo && this.snackKind === 'none') {
           // Loop smoothly into a fresh Churu treat in auto-demo mode
           this.treatAmount = 1.0;
           this.treatPhase = 'tracking';
@@ -5887,6 +6021,27 @@ export class KuroCatEngine3D {
     this.treatGroup.quaternion.copy(this.treatQuat);
     this.treatGroup.scale.setScalar(this.treatPopScale);
 
+    // OTools 固体零食：鱼干跟着爪子方向，猫粮碗始终保持水平。
+    if (this.snackKind !== 'none') {
+      this.applySnackVisibility();
+      if (this.snackKind === 'driedfish') {
+        this.snackGroup.quaternion.identity();
+        this.snackGroup.position.set(-0.02, 0, 0);
+        if (this.snackFishTail) {
+          const chew = this.treatPhase === 'licking' ? 1 : 0.25;
+          this.snackFishTail.rotation.y = Math.sin(this.elapsed * 15) * 0.42 * chew;
+        }
+      } else {
+        // 抵消 treatGroup 的倾斜，碗口朝上；位置略低于嘴，猫低头啃碗里的粮。
+        this.snackGroup.quaternion.copy(this.treatQuat).invert();
+        this.snackGroup.position.set(-0.02, -0.14, 0.02);
+        const remain = clamp(this.treatAmount, 0, 1);
+        this.snackKibbles.forEach((piece, index) => {
+          piece.visible = remain > (index + 0.35) / (this.snackKibbles.length + 0.5);
+        });
+      }
+    }
+
     // Visually squeeze/roll the Churu packet shorter from the back as treatAmount goes 1 -> 0!
     const rem = clamp(this.treatAmount, 0.12, 1.0);
     const bodyLen = 0.24 + rem * 0.52;
@@ -5904,7 +6059,7 @@ export class KuroCatEngine3D {
       ? (isLicking ? 1.08 + 0.24 * (1 - lickBite) : this.treatSqueezing ? 1.18 : 0.82)
       : 0.01;
     this.treatPureeMesh.scale.setScalar(pureeS);
-    this.treatPureeMesh.visible = this.treatAmount > 0.01;
+    this.treatPureeMesh.visible = this.snackKind === 'none' && this.treatAmount > 0.01;
   }
 
   // ---- Internal helpers ----

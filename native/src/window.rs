@@ -258,6 +258,81 @@ pub fn arrange(prefix: &str) -> Result<Value, String> {
     }))
 }
 
+/// 纯几何计算：猫窗右缘贴屏、从下往上等距叠放。
+fn compute_peek_placements(
+    windows: &[(usize, i32, i32)],
+    screen_w: i32,
+    screen_h: i32,
+    edge: &str,
+) -> (Vec<Placement>, i32) {
+    let margin = 8i32;
+    let max_h = windows.iter().map(|(_, _, h)| *h).max().unwrap_or(460);
+    let count = windows.len() as i32;
+    let step = if count > 1 {
+        ((screen_h - margin * 2 - max_h) / (count - 1)).clamp(76, 132)
+    } else {
+        132
+    };
+    let right_side = edge != "left";
+    let placed = windows
+        .iter()
+        .enumerate()
+        .map(|(index, (hwnd, w, h))| Placement {
+            hwnd: *hwnd,
+            x: if right_side {
+                (screen_w - *w + 2).max(0)
+            } else {
+                -2
+            },
+            y: (screen_h - margin - *h - (index as i32) * step).max(margin),
+            w: *w,
+            h: *h,
+        })
+        .collect();
+    (placed, step)
+}
+
+/// 贴边收缩：把所有猫窗的右边缘贴到屏幕右侧，并从下往上等距叠放。
+/// 上游引擎负责把猫渲染成侧趴、只露眼睛和爪子；这里只负责把透明窗口摆到位。
+pub fn peek_arrange(prefix: &str, edge: &str) -> Result<Value, String> {
+    let mut windows: Vec<(usize, String, i32, i32)> = platform::find_by_prefix(prefix)
+        .into_iter()
+        .map(|(hwnd, title)| {
+            let (w, h) = platform::size(hwnd);
+            (hwnd, title, if w > 0 { w } else { 420 }, if h > 0 { h } else { 460 })
+        })
+        .collect();
+    if windows.is_empty() {
+        return Ok(json!({ "arranged": 0, "windows": [] }));
+    }
+    // 标题排序保证多猫顺序稳定；新开一只猫后重新排列不会换位置。
+    windows.sort_by(|a, b| a.1.cmp(&b.1));
+
+    let (screen_w, screen_h) = platform::screen_size();
+    let sizes: Vec<(usize, i32, i32)> = windows
+        .iter()
+        .map(|(hwnd, _, w, h)| (*hwnd, *w, *h))
+        .collect();
+    let (placed, step) = compute_peek_placements(&sizes, screen_w, screen_h, edge);
+    let right_side = edge != "left";
+
+    let placed_json: Vec<Value> = placed
+        .iter()
+        .zip(windows.iter())
+        .map(|(p, (_, title, _, _))| {
+            platform::move_to(p.hwnd, p.x, p.y);
+            json!({ "hwnd": p.hwnd, "title": title, "x": p.x, "y": p.y, "w": p.w, "h": p.h })
+        })
+        .collect();
+    Ok(json!({
+        "arranged": placed_json.len(),
+        "edge": if right_side { "right" } else { "left" },
+        "step": step,
+        "screen": { "w": screen_w, "h": screen_h },
+        "windows": placed_json,
+    }))
+}
+
 /// 查询光标相对宠物窗口的位置，供前端驱动上游引擎的 onWindowCursor（眼睛跟随）。
 /// 找不到窗口时返回 `available: false`，前端可退回窗口内 pointermove。
 pub fn cursor(title: &str) -> Value {
@@ -416,5 +491,27 @@ mod tests {
         assert_eq!(rows, 1);
         assert_eq!(placed[0].x, 12); // 320-8-300，仍在屏幕内
         assert_eq!(placed[0].y, 8);  // 200-8-340 < 8，夹到边距
+    }
+
+    #[test]
+    fn peek_arrangement_stacks_right_edge_bottom_up() {
+        let windows = vec![(1usize, 420, 460), (2, 420, 460), (3, 420, 460)];
+        let (placed, step) = compute_peek_placements(&windows, 1920, 1080, "right");
+        assert_eq!(step, 132);
+        // 右边缘故意越界 2px，猫爪正好扒在屏幕边缘。
+        assert_eq!(placed[0].x, 1502); // 1920-420+2
+        assert_eq!(placed[0].y, 612);  // 1080-8-460
+        assert_eq!(placed[1].y, 480);
+        assert_eq!(placed[2].y, 348);
+    }
+
+    #[test]
+    fn peek_arrangement_compresses_step_on_short_screen() {
+        let windows = vec![(1usize, 420, 460), (2, 420, 460), (3, 420, 460)];
+        let (placed, step) = compute_peek_placements(&windows, 1920, 700, "right");
+        // (700-16-460)/2 = 112，夹在 76..132 之间。
+        assert_eq!(step, 112);
+        assert_eq!(placed[0].y, 232);
+        assert_eq!(placed[2].y, 8); // 232-224=8，不再往上溢出
     }
 }

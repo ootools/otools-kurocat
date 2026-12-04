@@ -2,8 +2,9 @@
  * 3D 宠物窗口：用上游真实的 catEngine3d 渲染，OTools native 提供输入状态。
  */
 import {
-  applyTheme, call, closeSelfPet, createPetDrag, currentPet, hideSelfPet, hostInvoke,
-  onThemeChange, openPet, resetPetPositions, setAlwaysOnTop, setClickThrough, setPlatformOs, toError,
+  applyTheme, arrangePeekWindows, call, closeSelfPet, createPetDrag, currentPet, hideSelfPet,
+  hostInvoke, loadPeekMode, onThemeChange, openPet, resetPetPositions, savePeekMode,
+  setAlwaysOnTop, setClickThrough, setPlatformOs, showPetMenuAt, toError,
 } from './bridge.js';
 import { installPet3D } from './pet3d-engine.js';
 import { installAgentBubble } from './agent-bubble-engine.js';
@@ -33,6 +34,8 @@ let inputSub = null;
 let ready = false;
 let handingOffToSprite = false;
 let treatSqueezing = false;
+// 贴边收缩状态由 Panel 与所有宠物窗共享；猫的侧趴动作由上游引擎负责。
+let peekMode = false;
 
 function resize() {
   const dpr = Math.min(window.devicePixelRatio || 1, 1.5);
@@ -68,7 +71,7 @@ async function refreshState() {
       privacy: !!next.hook?.privacy,
     };
     canvas.style.opacity = String(settings.opacity ?? 1);
-    setClickThrough(!!settings.clickThrough);
+    setClickThrough(!!settings.clickThrough && !peekMode);
     setAlwaysOnTop(settings.alwaysOnTop !== false);
     // 大肥鱼在上游没有 3D 版本，由 Panel 直接开独立 2D 引擎窗；
     // 这里只做兜底：万一被误开进 3D 窗，转去上游完整 2D 引擎窗口。
@@ -180,6 +183,32 @@ function applyAutoScene(on) {
   showTip(on ? '空闲自动轮换：开' : '空闲自动轮换：关', 1800);
 }
 
+/** 贴边收缩：只切引擎姿态；窗口摆位由调用方（Panel 或右键菜单）负责。 */
+function applyPeekMode(on, { moveWindow = false } = {}) {
+  const next = Boolean(on);
+  if (peekMode === next && !moveWindow) return;
+  peekMode = next;
+  driver?.setPeekEdge(next ? 'right' : 'none');
+  // 贴边时必须能收到 pointermove，否则鼠标移过去猫不会冒出来。
+  setClickThrough(!!state.settings?.clickThrough && !next);
+  bubbles?.relayout();
+  if (moveWindow) {
+    if (next) void arrangePeekWindows('right');
+    else void resetPetPositions(PET.title);
+    showTip(next ? '已贴到屏幕右边缘 · 鼠标移过来看看' : '已从屏幕边缘恢复', 2400);
+  }
+}
+
+function feed(kind) {
+  if (!driver) return;
+  driver.startTreat(kind);
+  const tips = {
+    driedfish: '小鱼干：猫会叼住慢慢嚼，尾巴一摆一摆',
+    kibble: '猫粮：低头对着碗一粒粒啃，碗里会逐渐变少',
+  };
+  showTip(tips[kind] || '把猫条移到嘴边，按住左键挤 · 久不挤猫会拍爪', 4200);
+}
+
 async function pollActions() {
   if (!driver) return;
   try {
@@ -191,9 +220,10 @@ async function pollActions() {
       if (action.action === 'switch') {
         driver.setCat(state.cat, true);
       } else if (action.action.startsWith('feed:')) {
-        // 上游 3D 引擎自带完整 Churu 猫条系统，直接交给它渲染。
-        driver.startTreat(action.action.slice(5));
-        showTip('把猫条移到嘴边，按住左键挤 · 久不挤猫会拍爪', 4200);
+        // 猫条走上游原版 Churu；小鱼干/猫粮复用同一状态机但换成对应道具和动作。
+        feed(action.action.slice(5));
+      } else if (action.action === 'peek:on' || action.action === 'peek:off') {
+        applyPeekMode(action.action === 'peek:on');
       } else if (action.action.startsWith('scene:auto:')) {
         applyAutoScene(action.action.slice('scene:auto:'.length) === 'on');
       } else if (action.action.startsWith('scene:')) {
@@ -283,7 +313,11 @@ canvas.addEventListener('pointercancel', finishDrag);
 
 canvas.addEventListener('contextmenu', (event) => {
   event.preventDefault();
-  menu.hidden = !menu.hidden;
+  if (!menu.hidden) {
+    menu.hidden = true;
+    return;
+  }
+  showPetMenuAt(menu, event);
 });
 document.addEventListener('pointerdown', (event) => {
   if (!menu.hidden && !menu.contains(event.target) && event.target !== canvas) menu.hidden = true;
@@ -303,9 +337,11 @@ menu.addEventListener('click', async (event) => {
     } else if (action === 'cup') {
       applyScene(driver?.currentScene() === 'cupPush' ? 'keyboard' : 'cupPush');
     } else if (action.startsWith('mood:')) driver?.mood(action.slice(5));
-    else if (action.startsWith('feed:')) {
-      driver?.startTreat(action.slice(5));
-      showTip('把猫条移到嘴边，按住左键挤 · 久不挤猫会拍爪', 4200);
+    else if (action.startsWith('feed:')) feed(action.slice(5));
+    else if (action === 'peek:toggle') {
+      const next = !peekMode;
+      savePeekMode(next);
+      applyPeekMode(next, { moveWindow: true });
     }
     else if (action === 'next') {
       const result = await call('kuro_state');
@@ -349,9 +385,13 @@ try {
     keyboardLayout: () => String(state.settings?.keyboardLayout || '65'),
     headphonesOn: () => Boolean(state.settings?.headphone),
     catBreed: () => String(state.cat?.id || ''),
+    peekEdge: () => (peekMode ? 'right' : 'none'),
   });
   resize();
+  applyPeekMode(loadPeekMode());
   await refreshState();
+  // 新开的猫在贴边模式下也要立刻归位（Panel 早先排过，但那时这个窗口还不存在）。
+  if (peekMode) setTimeout(() => void arrangePeekWindows('right'), 180);
   // 场景选择跟随 Panel（同 origin 的 localStorage 直接读，跨窗通过 storage 事件同步）。
   try {
     const savedAuto = localStorage.getItem('kurocat.autoScene.v1');
@@ -369,6 +409,7 @@ window.addEventListener('storage', (event) => {
   if (!driver) return;
   if (event.key === 'kurocat.scene.v1') applyScene(event.newValue || 'keyboard');
   if (event.key === 'kurocat.autoScene.v1') applyAutoScene(event.newValue !== '0');
+  if (event.key === 'kurocat.peek.v1') applyPeekMode(event.newValue === '1');
 });
 setInterval(pollInput, 30);
 setInterval(pollActions, 200);

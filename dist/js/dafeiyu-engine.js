@@ -9442,6 +9442,8 @@ var KuroCatEngine = class {
   treatLastLickCycle = 0;
   treatNextHeartAt = 0;
   treatLastEmitMs = 0;
+  /** OTools 新增：固体零食（上游 original 的大肥鱼默认不吃猫条，这里只用于插件新食物）。 */
+  snackKind = "none";
   syncPrivacyLabel() {
     if (this.privacyMode || this.privacyClose > 0.01) {
       this.wakeAction();
@@ -9491,8 +9493,8 @@ var KuroCatEngine = class {
     this.wakeAction();
   }
   // ---- Interactive "喂猫条" (Churu Cat Treat) Public API & 2D Engine ----
-  startTreatMode(flavor) {
-    if (this.catBreed === "dafeiyu") return;
+  startTreatMode(flavor, force = false) {
+    if (this.catBreed === "dafeiyu" && !force && this.snackKind === "none") return;
     if (flavor) {
       this.treatFlavor = flavor;
     }
@@ -9524,6 +9526,21 @@ var KuroCatEngine = class {
       this.treatTipY = this.treatGoalY;
     }
     this.emitTreatStatus(true);
+  }
+  /** OTools 新增：小鱼干 / 猫粮。大肥鱼上游不吃 Churu，但固体零食可以照样嚼。 */
+  startSnackMode(kind) {
+    this.stopTreatMode();
+    this.snackKind = kind;
+    this.startTreatMode("tuna", true);
+    this.setTreatAutoDemo(true);
+  }
+  stopSnackMode() {
+    if (this.snackKind === "none") return;
+    this.stopTreatMode();
+    this.snackKind = "none";
+  }
+  getSnackKind() {
+    return this.snackKind;
   }
   stopTreatMode() {
     const wasActive = this.treatActive || this.treatPhase !== "idle" || this.treatAutoDemo;
@@ -9572,7 +9589,8 @@ var KuroCatEngine = class {
       amount: Math.max(0, Math.min(1, this.treatAmount)),
       flavor: this.treatFlavor,
       fedCount: this.treatFedCount,
-      autoDemo: this.treatAutoDemo
+      autoDemo: this.treatAutoDemo,
+      snackKind: this.snackKind
     };
   }
   emitTreatStatus(force = false) {
@@ -9648,7 +9666,7 @@ var KuroCatEngine = class {
     const nearMouth = dist < 82;
     if (this.treatPhase === "afterglow") {
       if (now >= this.treatAfterglowUntil) {
-        if (this.treatAutoDemo) {
+        if (this.treatAutoDemo && this.snackKind === "none") {
           this.treatAmount = 1;
           this.treatPhase = "tracking";
           this.treatAutoStartMs = now;
@@ -9758,6 +9776,14 @@ var KuroCatEngine = class {
   }
   drawTreatStick2D(ctx) {
     if (this.treatPopScale <= 0.01) return;
+    if (this.snackKind === "driedfish") {
+      this.drawDriedFish2D(ctx);
+      return;
+    }
+    if (this.snackKind === "kibble") {
+      this.drawKibbleBowl2D(ctx);
+      return;
+    }
     const spec = TREAT_FLAVORS[this.treatFlavor];
     const mouth = this.getTreatMouth2D();
     const onLeft = this.treatTipX < mouth.x - 20;
@@ -9872,6 +9898,90 @@ var KuroCatEngine = class {
       ctx.beginPath();
       ctx.moveTo(14 + bodyLen, gy);
       ctx.lineTo(11 + bodyLen + rollW, gy);
+      ctx.stroke();
+    }
+    ctx.restore();
+  }
+  /** OTools 新增：小鱼干 —— 猫叼住鱼身，尾巴随咀嚼摆动。 */
+  drawDriedFish2D(ctx) {
+    const mouth = this.getTreatMouth2D();
+    const onLeft = this.treatTipX < mouth.x - 20;
+    const angle = onLeft ? Math.PI - 0.42 : 0.42;
+    const chew = this.treatPhase === "licking" ? Math.sin(this.treatLickPhase) * 0.12 : 0;
+    ctx.save();
+    ctx.translate(this.treatTipX, this.treatTipY);
+    ctx.scale(this.treatPopScale, this.treatPopScale);
+    ctx.rotate(angle + chew);
+    const bodyGrad = ctx.createLinearGradient(-34, -12, 20, 12);
+    bodyGrad.addColorStop(0, "#e0b27a");
+    bodyGrad.addColorStop(0.5, "#c3894c");
+    bodyGrad.addColorStop(1, "#9a6134");
+    ctx.fillStyle = bodyGrad;
+    ctx.strokeStyle = "#684326";
+    ctx.lineWidth = 1.5;
+    ctx.beginPath();
+    ctx.ellipse(-8, 0, 25, 11, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+    const tailWag = Math.sin(performance.now() / 90) * (this.treatPhase === "licking" ? 4.5 : 1.6);
+    ctx.fillStyle = "#a96e3c";
+    ctx.beginPath();
+    ctx.moveTo(12, 0);
+    ctx.lineTo(28, -13 + tailWag);
+    ctx.lineTo(24, 0);
+    ctx.lineTo(28, 13 + tailWag);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+    ctx.strokeStyle = "rgba(92, 55, 28, .45)";
+    ctx.lineWidth = 1;
+    for (let i = -2; i <= 2; i += 1) {
+      ctx.beginPath();
+      ctx.moveTo(i * 8 - 4, -7);
+      ctx.lineTo(i * 8, 0);
+      ctx.lineTo(i * 8 - 4, 7);
+      ctx.stroke();
+    }
+    ctx.fillStyle = "#20170f";
+    ctx.beginPath();
+    ctx.arc(-24, -3, 2.2, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+  }
+  /** OTools 新增：猫粮碗 —— 低头一粒粒啃，碗里的粮随进度减少。 */
+  drawKibbleBowl2D(ctx) {
+    ctx.save();
+    ctx.translate(this.treatTipX, this.treatTipY + 16);
+    ctx.scale(this.treatPopScale, this.treatPopScale);
+    const bowlGrad = ctx.createLinearGradient(0, -8, 0, 18);
+    bowlGrad.addColorStop(0, "#bcd8ec");
+    bowlGrad.addColorStop(1, "#6f9ab9");
+    ctx.fillStyle = bowlGrad;
+    ctx.strokeStyle = "#3e5f77";
+    ctx.lineWidth = 1.4;
+    ctx.beginPath();
+    ctx.moveTo(-30, -6);
+    ctx.lineTo(30, -6);
+    ctx.lineTo(22, 18);
+    ctx.quadraticCurveTo(0, 24, -22, 18);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+    ctx.fillStyle = "#e8f2f8";
+    ctx.beginPath();
+    ctx.ellipse(0, -6, 30, 8, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+    const remain = Math.max(0, Math.min(1, this.treatAmount));
+    for (let i = 0; i < 7; i += 1) {
+      if (remain <= (i + 0.35) / 7.5) continue;
+      const a = i / 7 * Math.PI * 2;
+      ctx.fillStyle = i % 2 ? "#a9703d" : "#bd8248";
+      ctx.beginPath();
+      ctx.ellipse(Math.cos(a) * 17, -7 + Math.sin(a) * 4, 4.2, 3.2, a, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.strokeStyle = "#714a28";
+      ctx.lineWidth = 0.7;
       ctx.stroke();
     }
     ctx.restore();
@@ -17628,7 +17738,21 @@ var DafeiyuDriver = class {
     (demos[name] || demos.happy)();
   }
   startTreat(flavor) {
-    this.engine.startTreatMode(flavor);
+    if (flavor === "driedfish" || flavor === "kibble") {
+      this.engine.startSnackMode(flavor);
+    } else {
+      this.engine.startTreatMode(flavor);
+    }
+  }
+  treatKind() {
+    return this.engine.getTreatStatus().snackKind || "none";
+  }
+  /** 贴边收缩：上游 2D 引擎同样支持 right 边缘偷看。 */
+  setPeekEdge(edge) {
+    this.engine.setPeekEdge(edge);
+  }
+  getPeekEdge() {
+    return this.engine.getPeekEdge();
   }
   stopTreat() {
     this.engine.stopTreatMode();

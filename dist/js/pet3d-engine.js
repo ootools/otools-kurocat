@@ -18367,6 +18367,384 @@ var ConeGeometry = class _ConeGeometry extends CylinderGeometry {
     return new _ConeGeometry(data.radius, data.height, data.radialSegments, data.heightSegments, data.openEnded, data.thetaStart, data.thetaLength);
   }
 };
+var PolyhedronGeometry = class _PolyhedronGeometry extends BufferGeometry {
+  /**
+   * Constructs a new polyhedron geometry.
+   *
+   * @param {Array<number>} [vertices] - A flat array of vertices describing the base shape.
+   * @param {Array<number>} [indices] - A flat array of indices describing the base shape.
+   * @param {number} [radius=1] - The radius of the shape.
+   * @param {number} [detail=0] - How many levels to subdivide the geometry. The more detail, the smoother the shape.
+   */
+  constructor(vertices = [], indices = [], radius = 1, detail = 0) {
+    super();
+    this.type = "PolyhedronGeometry";
+    this.parameters = {
+      vertices,
+      indices,
+      radius,
+      detail
+    };
+    const vertexBuffer = [];
+    const uvBuffer = [];
+    subdivide(detail);
+    applyRadius(radius);
+    generateUVs();
+    this.setAttribute("position", new Float32BufferAttribute(vertexBuffer, 3));
+    this.setAttribute("normal", new Float32BufferAttribute(vertexBuffer.slice(), 3));
+    this.setAttribute("uv", new Float32BufferAttribute(uvBuffer, 2));
+    if (detail === 0) {
+      this.computeVertexNormals();
+    } else {
+      this.normalizeNormals();
+    }
+    function subdivide(detail2) {
+      const a = new Vector3();
+      const b = new Vector3();
+      const c = new Vector3();
+      for (let i = 0; i < indices.length; i += 3) {
+        getVertexByIndex(indices[i + 0], a);
+        getVertexByIndex(indices[i + 1], b);
+        getVertexByIndex(indices[i + 2], c);
+        subdivideFace(a, b, c, detail2);
+      }
+    }
+    function subdivideFace(a, b, c, detail2) {
+      const cols = detail2 + 1;
+      const v = [];
+      for (let i = 0; i <= cols; i++) {
+        v[i] = [];
+        const aj = a.clone().lerp(c, i / cols);
+        const bj = b.clone().lerp(c, i / cols);
+        const rows = cols - i;
+        for (let j = 0; j <= rows; j++) {
+          if (j === 0 && i === cols) {
+            v[i][j] = aj;
+          } else {
+            v[i][j] = aj.clone().lerp(bj, j / rows);
+          }
+        }
+      }
+      for (let i = 0; i < cols; i++) {
+        for (let j = 0; j < 2 * (cols - i) - 1; j++) {
+          const k = Math.floor(j / 2);
+          if (j % 2 === 0) {
+            pushVertex(v[i][k + 1]);
+            pushVertex(v[i + 1][k]);
+            pushVertex(v[i][k]);
+          } else {
+            pushVertex(v[i][k + 1]);
+            pushVertex(v[i + 1][k + 1]);
+            pushVertex(v[i + 1][k]);
+          }
+        }
+      }
+    }
+    function applyRadius(radius2) {
+      const vertex2 = new Vector3();
+      for (let i = 0; i < vertexBuffer.length; i += 3) {
+        vertex2.x = vertexBuffer[i + 0];
+        vertex2.y = vertexBuffer[i + 1];
+        vertex2.z = vertexBuffer[i + 2];
+        vertex2.normalize().multiplyScalar(radius2);
+        vertexBuffer[i + 0] = vertex2.x;
+        vertexBuffer[i + 1] = vertex2.y;
+        vertexBuffer[i + 2] = vertex2.z;
+      }
+    }
+    function generateUVs() {
+      const vertex2 = new Vector3();
+      for (let i = 0; i < vertexBuffer.length; i += 3) {
+        vertex2.x = vertexBuffer[i + 0];
+        vertex2.y = vertexBuffer[i + 1];
+        vertex2.z = vertexBuffer[i + 2];
+        const u = azimuth(vertex2) / 2 / Math.PI + 0.5;
+        const v = inclination(vertex2) / Math.PI + 0.5;
+        uvBuffer.push(u, 1 - v);
+      }
+      correctUVs();
+      correctSeam();
+    }
+    function correctSeam() {
+      for (let i = 0; i < uvBuffer.length; i += 6) {
+        const x0 = uvBuffer[i + 0];
+        const x1 = uvBuffer[i + 2];
+        const x2 = uvBuffer[i + 4];
+        const max = Math.max(x0, x1, x2);
+        const min = Math.min(x0, x1, x2);
+        if (max > 0.9 && min < 0.1) {
+          if (x0 < 0.2) uvBuffer[i + 0] += 1;
+          if (x1 < 0.2) uvBuffer[i + 2] += 1;
+          if (x2 < 0.2) uvBuffer[i + 4] += 1;
+        }
+      }
+    }
+    function pushVertex(vertex2) {
+      vertexBuffer.push(vertex2.x, vertex2.y, vertex2.z);
+    }
+    function getVertexByIndex(index, vertex2) {
+      const stride = index * 3;
+      vertex2.x = vertices[stride + 0];
+      vertex2.y = vertices[stride + 1];
+      vertex2.z = vertices[stride + 2];
+    }
+    function correctUVs() {
+      const a = new Vector3();
+      const b = new Vector3();
+      const c = new Vector3();
+      const centroid = new Vector3();
+      const uvA = new Vector2();
+      const uvB = new Vector2();
+      const uvC = new Vector2();
+      for (let i = 0, j = 0; i < vertexBuffer.length; i += 9, j += 6) {
+        a.set(vertexBuffer[i + 0], vertexBuffer[i + 1], vertexBuffer[i + 2]);
+        b.set(vertexBuffer[i + 3], vertexBuffer[i + 4], vertexBuffer[i + 5]);
+        c.set(vertexBuffer[i + 6], vertexBuffer[i + 7], vertexBuffer[i + 8]);
+        uvA.set(uvBuffer[j + 0], uvBuffer[j + 1]);
+        uvB.set(uvBuffer[j + 2], uvBuffer[j + 3]);
+        uvC.set(uvBuffer[j + 4], uvBuffer[j + 5]);
+        centroid.copy(a).add(b).add(c).divideScalar(3);
+        const azi = azimuth(centroid);
+        correctUV(uvA, j + 0, a, azi);
+        correctUV(uvB, j + 2, b, azi);
+        correctUV(uvC, j + 4, c, azi);
+      }
+    }
+    function correctUV(uv, stride, vector, azimuth2) {
+      if (azimuth2 < 0 && uv.x === 1) {
+        uvBuffer[stride] = uv.x - 1;
+      }
+      if (vector.x === 0 && vector.z === 0) {
+        uvBuffer[stride] = azimuth2 / 2 / Math.PI + 0.5;
+      }
+    }
+    function azimuth(vector) {
+      return Math.atan2(vector.z, -vector.x);
+    }
+    function inclination(vector) {
+      return Math.atan2(-vector.y, Math.sqrt(vector.x * vector.x + vector.z * vector.z));
+    }
+  }
+  copy(source) {
+    super.copy(source);
+    this.parameters = Object.assign({}, source.parameters);
+    return this;
+  }
+  /**
+   * Factory method for creating an instance of this class from the given
+   * JSON object.
+   *
+   * @param {Object} data - A JSON object representing the serialized geometry.
+   * @return {PolyhedronGeometry} A new instance.
+   */
+  static fromJSON(data) {
+    return new _PolyhedronGeometry(data.vertices, data.indices, data.radius, data.detail);
+  }
+};
+var DodecahedronGeometry = class _DodecahedronGeometry extends PolyhedronGeometry {
+  /**
+   * Constructs a new dodecahedron geometry.
+   *
+   * @param {number} [radius=1] - Radius of the dodecahedron.
+   * @param {number} [detail=0] - Setting this to a value greater than `0` adds vertices making it no longer a dodecahedron.
+   */
+  constructor(radius = 1, detail = 0) {
+    const t2 = (1 + Math.sqrt(5)) / 2;
+    const r = 1 / t2;
+    const vertices = [
+      // (±1, ±1, ±1)
+      -1,
+      -1,
+      -1,
+      -1,
+      -1,
+      1,
+      -1,
+      1,
+      -1,
+      -1,
+      1,
+      1,
+      1,
+      -1,
+      -1,
+      1,
+      -1,
+      1,
+      1,
+      1,
+      -1,
+      1,
+      1,
+      1,
+      // (0, ±1/φ, ±φ)
+      0,
+      -r,
+      -t2,
+      0,
+      -r,
+      t2,
+      0,
+      r,
+      -t2,
+      0,
+      r,
+      t2,
+      // (±1/φ, ±φ, 0)
+      -r,
+      -t2,
+      0,
+      -r,
+      t2,
+      0,
+      r,
+      -t2,
+      0,
+      r,
+      t2,
+      0,
+      // (±φ, 0, ±1/φ)
+      -t2,
+      0,
+      -r,
+      t2,
+      0,
+      -r,
+      -t2,
+      0,
+      r,
+      t2,
+      0,
+      r
+    ];
+    const indices = [
+      3,
+      11,
+      7,
+      3,
+      7,
+      15,
+      3,
+      15,
+      13,
+      7,
+      19,
+      17,
+      7,
+      17,
+      6,
+      7,
+      6,
+      15,
+      17,
+      4,
+      8,
+      17,
+      8,
+      10,
+      17,
+      10,
+      6,
+      8,
+      0,
+      16,
+      8,
+      16,
+      2,
+      8,
+      2,
+      10,
+      0,
+      12,
+      1,
+      0,
+      1,
+      18,
+      0,
+      18,
+      16,
+      6,
+      10,
+      2,
+      6,
+      2,
+      13,
+      6,
+      13,
+      15,
+      2,
+      16,
+      18,
+      2,
+      18,
+      3,
+      2,
+      3,
+      13,
+      18,
+      1,
+      9,
+      18,
+      9,
+      11,
+      18,
+      11,
+      3,
+      4,
+      14,
+      12,
+      4,
+      12,
+      0,
+      4,
+      0,
+      8,
+      11,
+      9,
+      5,
+      11,
+      5,
+      19,
+      11,
+      19,
+      7,
+      19,
+      5,
+      14,
+      19,
+      14,
+      4,
+      19,
+      4,
+      17,
+      1,
+      12,
+      14,
+      1,
+      14,
+      5,
+      1,
+      5,
+      9
+    ];
+    super(vertices, indices, radius, detail);
+    this.type = "DodecahedronGeometry";
+    this.parameters = {
+      radius,
+      detail
+    };
+  }
+  /**
+   * Factory method for creating an instance of this class from the given
+   * JSON object.
+   *
+   * @param {Object} data - A JSON object representing the serialized geometry.
+   * @return {DodecahedronGeometry} A new instance.
+   */
+  static fromJSON(data) {
+    return new _DodecahedronGeometry(data.radius, data.detail);
+  }
+};
 var Curve = class {
   /**
    * Constructs a new curve.
@@ -44254,6 +44632,12 @@ var KuroCatEngine3D = class {
   treatNdc = new Vector2();
   treatQuat = new Quaternion();
   treatXAxis = new Vector3(1, 0, 0);
+  // OTools 新增：固体零食复用上游投喂状态机，只替换可见道具与咀嚼表现。
+  snackKind = "none";
+  snackPropBuilt = false;
+  snackGroup = new Group();
+  snackFishTail = null;
+  snackKibbles = [];
   desktopStage;
   viewportSize = new Vector2();
   film = null;
@@ -47231,6 +47615,32 @@ var KuroCatEngine3D = class {
     this.wakeRendering();
     this.emitTreatStatus(true);
   }
+  /**
+   * OTools 新增：小鱼干 / 猫粮。复用上游 Churu 的追踪→靠近→咀嚼→满足状态机，
+   * 只把可见道具换成程序化的鱼干和猫粮碗；这样眼神、爪子、爱心和音效仍是上游原版。
+   */
+  startSnackMode(kind) {
+    this.stopTreatMode();
+    this.snackKind = kind;
+    this.startTreatMode("tuna");
+    if (!this.snackPropBuilt) {
+      this.buildSnackProp();
+      this.snackPropBuilt = true;
+    }
+    this.applySnackVisibility();
+    this.setTreatAutoDemo(true);
+  }
+  stopSnackMode() {
+    if (this.snackKind === "none") return;
+    this.stopTreatMode();
+    this.snackKind = "none";
+    this.applyTreatFlavorMaterials();
+    this.applySnackVisibility();
+    this.wakeRendering();
+  }
+  getSnackKind() {
+    return this.snackKind;
+  }
   stopTreatMode() {
     const wasActive = this.treatActive || this.treatPhase !== "idle" || this.treatAutoDemo;
     this.treatActive = false;
@@ -47278,7 +47688,8 @@ var KuroCatEngine3D = class {
       amount: clamp3(this.treatAmount, 0, 1),
       flavor: this.treatFlavor,
       fedCount: this.treatFedCount,
-      autoDemo: this.treatAutoDemo
+      autoDemo: this.treatAutoDemo,
+      snackKind: this.snackKind
     };
   }
   emitTreatStatus(force = false) {
@@ -47451,6 +47862,90 @@ var KuroCatEngine3D = class {
       this.treatFishTailMat.uniforms.uRim.value.set(spec.tubeLight);
     }
   }
+  /** 程序化小鱼干 + 猫粮碗：不引入外部素材，形状/材质与上游 3D 渲染链一致。 */
+  buildSnackProp() {
+    const is3dVal = this.renderStyle === "3d" ? 1 : 0;
+    const fishMat = createHeadsetMaterial("#c98b4a", 0.26, 0.24, "#f3d5a3");
+    const fishDarkMat = createHeadsetMaterial("#7b4f2c", 0.22, 0.18, "#d9a675");
+    const eyeMat = createHeadsetMaterial("#1c1712", 0.34, 0.2, "#5b4a38");
+    const bowlMat = createHeadsetMaterial("#7fa8c7", 0.3, 0.26, "#d7e8f5");
+    const bowlInnerMat = createHeadsetMaterial("#e2ecf3", 0.2, 0.18, "#ffffff");
+    const kibbleMat = createHeadsetMaterial("#a9703d", 0.28, 0.22, "#e4bd85");
+    const snackMats = [fishMat, fishDarkMat, eyeMat, bowlMat, bowlInnerMat, kibbleMat];
+    for (const mat of snackMats) {
+      mat.uniforms.uIs3D.value = is3dVal;
+      this.headsetShaderMats.push(mat);
+    }
+    const fish = new Group();
+    const bodyGeo = new SphereGeometry(0.082, 16, 12);
+    bodyGeo.scale(1.55, 0.82, 0.58);
+    const body = new Mesh(bodyGeo, fishMat);
+    body.position.set(-0.02, 0, 0);
+    body.renderOrder = 32;
+    const tailGeo = new ConeGeometry(0.068, 0.115, 8);
+    tailGeo.rotateZ(Math.PI / 2);
+    tailGeo.scale(1, 1, 0.42);
+    const tail = new Mesh(tailGeo, fishDarkMat);
+    tail.position.set(0.14, 0, 0);
+    tail.renderOrder = 32;
+    this.snackFishTail = tail;
+    const eyeGeo = new SphereGeometry(0.012, 8, 6);
+    for (const z of [-0.043, 0.043]) {
+      const eye = new Mesh(eyeGeo, eyeMat);
+      eye.position.set(-0.105, 0.028, z);
+      eye.renderOrder = 33;
+      fish.add(eye);
+    }
+    fish.add(body, tail);
+    fish.visible = false;
+    const bowl = new Group();
+    const bowlBody = new Mesh(new CylinderGeometry(0.16, 0.115, 0.072, 20), bowlMat);
+    bowlBody.renderOrder = 31;
+    const bowlBase = new Mesh(new CylinderGeometry(0.115, 0.115, 0.012, 20), bowlMat);
+    bowlBase.position.y = -0.04;
+    bowlBase.renderOrder = 31;
+    const inner = new Mesh(new CircleGeometry(0.145, 20), bowlInnerMat);
+    inner.rotation.x = -Math.PI / 2;
+    inner.position.y = 0.035;
+    inner.renderOrder = 32;
+    const rim = new Mesh(new TorusGeometry(0.158, 0.012, 8, 24), bowlInnerMat);
+    rim.rotation.x = Math.PI / 2;
+    rim.position.y = 0.037;
+    rim.renderOrder = 33;
+    bowl.add(bowlBody, bowlBase, inner, rim);
+    const kibbleGeo = new DodecahedronGeometry(0.022, 0);
+    for (let i = 0; i < 7; i += 1) {
+      const piece = new Mesh(kibbleGeo, kibbleMat);
+      const angle = i / 7 * Math.PI * 2;
+      piece.position.set(Math.cos(angle) * 0.075, 0.045, Math.sin(angle) * 0.065);
+      piece.rotation.set(angle, angle * 0.7, 0);
+      piece.renderOrder = 34;
+      this.snackKibbles.push(piece);
+      bowl.add(piece);
+    }
+    bowl.visible = false;
+    this.snackGroup.add(fish, bowl);
+    this.snackGroup.userData.fish = fish;
+    this.snackGroup.userData.bowl = bowl;
+    this.snackGroup.visible = false;
+    this.treatGroup.add(this.snackGroup);
+  }
+  /** 固体零食时藏起上游猫条道具，只留下驱动眼神/爪子的状态机。 */
+  applySnackVisibility() {
+    const churu = this.snackKind === "none";
+    if (this.treatBodyMesh) this.treatBodyMesh.visible = churu;
+    if (this.treatNozzleMesh) this.treatNozzleMesh.visible = churu;
+    if (this.treatRolledMesh) this.treatRolledMesh.visible = churu;
+    if (this.treatPureeMesh) this.treatPureeMesh.visible = churu && this.treatAmount > 0.01;
+    this.treatTailCharmGroup.visible = churu;
+    this.treatFishDorsal.visible = churu && this.treatFlavor !== "chicken" && this.treatFlavor !== "lobster";
+    this.treatLobsterClaws.visible = churu && this.treatFlavor === "lobster";
+    const fish = this.snackGroup.userData.fish;
+    const bowl = this.snackGroup.userData.bowl;
+    if (fish) fish.visible = this.snackKind === "driedfish";
+    if (bowl) bowl.visible = this.snackKind === "kibble";
+    this.snackGroup.visible = this.snackKind !== "none";
+  }
   computeTreatMouthWorld() {
     this.headMount.updateMatrixWorld(false);
     const mz = this.surfaceZ(0, -0.105) + 0.06;
@@ -47533,7 +48028,7 @@ var KuroCatEngine3D = class {
     const nearMouth = distToMouth < 0.62;
     if (this.treatPhase === "afterglow") {
       if (t2 >= this.treatAfterglowUntil) {
-        if (this.treatAutoDemo) {
+        if (this.treatAutoDemo && this.snackKind === "none") {
           this.treatAmount = 1;
           this.treatPhase = "tracking";
           this.treatAutoStartMs = performance.now();
@@ -47675,6 +48170,24 @@ var KuroCatEngine3D = class {
     this.treatQuat.setFromUnitVectors(this.treatXAxis, this.treatDirVec);
     this.treatGroup.quaternion.copy(this.treatQuat);
     this.treatGroup.scale.setScalar(this.treatPopScale);
+    if (this.snackKind !== "none") {
+      this.applySnackVisibility();
+      if (this.snackKind === "driedfish") {
+        this.snackGroup.quaternion.identity();
+        this.snackGroup.position.set(-0.02, 0, 0);
+        if (this.snackFishTail) {
+          const chew = this.treatPhase === "licking" ? 1 : 0.25;
+          this.snackFishTail.rotation.y = Math.sin(this.elapsed * 15) * 0.42 * chew;
+        }
+      } else {
+        this.snackGroup.quaternion.copy(this.treatQuat).invert();
+        this.snackGroup.position.set(-0.02, -0.14, 0.02);
+        const remain = clamp3(this.treatAmount, 0, 1);
+        this.snackKibbles.forEach((piece, index) => {
+          piece.visible = remain > (index + 0.35) / (this.snackKibbles.length + 0.5);
+        });
+      }
+    }
     const rem = clamp3(this.treatAmount, 0.12, 1);
     const bodyLen = 0.24 + rem * 0.52;
     this.treatBodyMesh.scale.set(bodyLen, 1, 1);
@@ -47687,7 +48200,7 @@ var KuroCatEngine3D = class {
     const lickBite = isLicking ? 0.5 + 0.5 * Math.sin(this.treatLickPhase) : 0;
     const pureeS = this.treatAmount > 0.01 ? isLicking ? 1.08 + 0.24 * (1 - lickBite) : this.treatSqueezing ? 1.18 : 0.82 : 0.01;
     this.treatPureeMesh.scale.setScalar(pureeS);
-    this.treatPureeMesh.visible = this.treatAmount > 0.01;
+    this.treatPureeMesh.visible = this.snackKind === "none" && this.treatAmount > 0.01;
   }
   // ---- Internal helpers ----
   wakeRendering() {
@@ -50520,6 +51033,13 @@ var Pet3DDriver = class {
   syncAudioMuted() {
     catAudio.setMuted(!this.audioVisible || !!this.settings.muted);
   }
+  /** 贴边收缩：直接调上游 3D 引擎的屏幕边缘偷看模式（侧趴、只露眼睛和两只爪子）。 */
+  setPeekEdge(edge) {
+    this.engine.setPeekEdge(edge);
+  }
+  getPeekEdge() {
+    return this.engine.getPeekEdge();
+  }
   setCat(cat, animate = false) {
     this.cat = cat;
     const skin = resolveSkin(cat);
@@ -50557,9 +51077,20 @@ var Pet3DDriver = class {
     if (zone === "head" || zone === "chin") this.engine.applyRemotePet(zone);
     else this.engine.applyRemoteTap(zone === "tail" ? "tail" : "body");
   }
-  /** 投喂：直接调上游 3D 引擎自带的 Churu 猫条系统（6 阶段 + 口味材质）。 */
+  /**
+   * 投喂：5 种原版 Churu 猫条交给上游状态机；小鱼干/猫粮是插件新增的两类固体零食，
+   * 复用同一套追踪→咀嚼→满足动作，只替换可见道具。
+   */
   startTreat(flavor) {
-    this.engine.startTreatMode(flavor);
+    if (flavor === "driedfish" || flavor === "kibble") {
+      this.engine.startSnackMode(flavor);
+    } else {
+      this.engine.startTreatMode(flavor);
+    }
+  }
+  /** 当前投喂类型，供前端提示区分「挤猫条」和「叼小鱼干/啃猫粮」。 */
+  treatKind() {
+    return this.engine.getTreatStatus().snackKind || "none";
   }
   stopTreat() {
     this.engine.stopTreatMode();

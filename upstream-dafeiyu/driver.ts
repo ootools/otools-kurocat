@@ -5,7 +5,8 @@
  *
  * 这一份是上游源码逐字打包，只把音效 stub 掉，渲染逻辑一行不改。
  */
-import { KuroCatEngine } from './upstream/src/catEngine';
+import { KuroCatEngine, type PeekEdge } from './upstream/src/catEngine';
+import type { SnackKind } from './upstream/src/treatTypes';
 import type { KeyboardLayoutId } from './upstream/src/keyboardLayout';
 import type { KeyboardOrientation, TailKeyMode } from './upstream/src/tailKeyTypes';
 import { catAudio } from './stubs/audio';
@@ -151,7 +152,24 @@ export class DafeiyuDriver {
   }
 
   public startTreat(flavor: string): void {
-    this.engine.startTreatMode(flavor as Parameters<typeof this.engine.startTreatMode>[0]);
+    if (flavor === 'driedfish' || flavor === 'kibble') {
+      this.engine.startSnackMode(flavor);
+    } else {
+      this.engine.startTreatMode(flavor as Parameters<typeof this.engine.startTreatMode>[0]);
+    }
+  }
+
+  public treatKind(): SnackKind {
+    return this.engine.getTreatStatus().snackKind || 'none';
+  }
+
+  /** 贴边收缩：上游 2D 引擎同样支持 right 边缘偷看。 */
+  public setPeekEdge(edge: PeekEdge): void {
+    this.engine.setPeekEdge(edge);
+  }
+
+  public getPeekEdge(): PeekEdge {
+    return this.engine.getPeekEdge();
   }
 
   public stopTreat(): void {
