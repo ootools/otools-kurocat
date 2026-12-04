@@ -600,7 +600,46 @@ export function createSmartClick({ title, canvas, hitTest, fixedBox, getEnabled 
     ];
   }
 
+  // 新宿主：智能穿透完全走宿主窗口命令（clickThrough + info + cursor），
+  // 不碰 native —— native 的 AppKit 调用在 tokio 线程上会抛 ObjC 异常把主程序带崩。
+  const api = hostWindow();
+  const useHost = !!(api && typeof api.clickThrough === 'function' && typeof api.info === 'function');
+  let infoCache = null;
+  let infoAt = 0;
+
+  async function tickHost() {
+    const want = typeof getEnabled === 'function' ? !!getEnabled() : true;
+    enabled = want;
+    if (!want) {
+      await api.clickThrough(false).catch(() => {});
+      return;
+    }
+    const box = sampleBox();
+    if (!box) {
+      await api.clickThrough(false).catch(() => {});
+      return;
+    }
+    if (!infoCache || Date.now() - infoAt > 1000) {
+      infoCache = await api.info().catch(() => null);
+      infoAt = Date.now();
+    }
+    const cursor = await hostInvoke('otools_host_cursor_position').catch(() => null);
+    const position = infoCache?.position;
+    const size = infoCache?.size;
+    if (!cursor || !position || !size) return;
+    const left = position.x + box[0] * size.width;
+    const top = position.y + box[1] * size.height;
+    const right = position.x + box[2] * size.width;
+    const bottom = position.y + box[3] * size.height;
+    const inside = cursor.x >= left && cursor.x <= right && cursor.y >= top && cursor.y <= bottom;
+    await api.clickThrough(!inside).catch(() => {});
+  }
+
   async function tick() {
+    if (useHost) {
+      try { await tickHost(); } catch (_) { /* 宿主窗口命令不可用时静默降级 */ }
+      return;
+    }
     try {
       const want = typeof getEnabled === 'function' ? !!getEnabled() : true;
       if (want !== enabled) {
@@ -623,17 +662,20 @@ export function createSmartClick({ title, canvas, hitTest, fixedBox, getEnabled 
       lastPaint = '';
       enabled = false;
       void tick();
-      timer = setInterval(() => void tick(), 120);
+      timer = setInterval(() => void tick(), useHost ? 150 : 120);
     },
     stop() {
       if (timer) {
         clearInterval(timer);
         timer = null;
       }
-      if (enabled) {
-        enabled = false;
-        void call('kuro_smart_click_enable', { enabled: false }).catch(() => {});
+      if (!enabled) return;
+      enabled = false;
+      if (useHost) {
+        void api.clickThrough(false).catch(() => {});
+        return;
       }
+      void call('kuro_smart_click_enable', { enabled: false }).catch(() => {});
     },
   };
 }

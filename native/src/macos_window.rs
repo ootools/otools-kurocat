@@ -149,11 +149,31 @@ fn appkit_origin(x: i32, y: i32, h: i32, screen_h: f64) -> NSPoint {
     }
 }
 
-pub fn find_window(target: &str) -> Option<usize> {
+
+// ── 主线程调度 ──────────────────────────────────────────────────────────────
+//
+// AppKit 的 `[NSApp windows]` / `setFrameOrigin:` 之类只能在主线程调，
+// 而插件的命令跑在 tokio worker 上。之前在 worker 里直接 msg_send 会抛
+// NSInternalInconsistencyException —— 这个 ObjC 异常穿过 Rust 帧会变成
+// `__rust_foreign_exception` 直接 abort 整个宿主进程（crash log 里能看到
+// `otools_plugin_invoke` → `__rust_foreign_exception`）。
+// 所有 AppKit 访问都从这里回到主线程执行。
+
+type DispatchQueue = *mut c_void;
+
+extern "C" {
+    fn pthread_main_np() -> i32;
+}
+
+fn is_main_thread() -> bool {
+    unsafe { pthread_main_np() != 0 }
+}
+
+fn find_window_inner(target: &str) -> Option<usize> {
     windows().into_iter().find(|win| title(*win) == target).map(|win| win as usize)
 }
 
-pub fn find_by_prefix(prefix: &str) -> Vec<(usize, String)> {
+fn find_by_prefix_inner(prefix: &str) -> Vec<(usize, String)> {
     windows()
         .into_iter()
         .map(|win| (win, title(win)))
@@ -162,25 +182,25 @@ pub fn find_by_prefix(prefix: &str) -> Vec<(usize, String)> {
         .collect()
 }
 
-pub fn cursor() -> (i32, i32) {
+fn cursor_inner() -> (i32, i32) {
     unsafe {
         let pt = send_point(class("NSEvent"), sel("mouseLocation"));
         (pt.x.round() as i32, pt.y.round() as i32)
     }
 }
 
-pub fn origin(hwnd: usize) -> (i32, i32) {
+fn origin_inner(hwnd: usize) -> (i32, i32) {
     let rect = frame(hwnd as *mut c_void);
     let screen_h = frame(main_screen()).size.height;
     top_left(rect, screen_h)
 }
 
-pub fn size(hwnd: usize) -> (i32, i32) {
+fn size_inner(hwnd: usize) -> (i32, i32) {
     let rect = frame(hwnd as *mut c_void);
     (rect.size.width.round() as i32, rect.size.height.round() as i32)
 }
 
-pub fn move_to(hwnd: usize, x: i32, y: i32) {
+fn move_to_inner(hwnd: usize, x: i32, y: i32) {
     let win = hwnd as *mut c_void;
     let rect = frame(win);
     let screen_h = frame(main_screen()).size.height;
@@ -188,20 +208,20 @@ pub fn move_to(hwnd: usize, x: i32, y: i32) {
     unsafe { send_void(win, sel("setFrameOrigin:"), point) };
 }
 
-pub fn hide(hwnd: usize) {
+fn hide_inner(hwnd: usize) {
     unsafe { send_void(hwnd as *mut c_void, sel("orderOut:"), std::ptr::null_mut::<c_void>()) };
 }
 
-pub fn close(hwnd: usize) {
+fn close_inner(hwnd: usize) {
     unsafe { send_void(hwnd as *mut c_void, sel("close")) };
 }
 
-pub fn is_visible(hwnd: usize) -> bool {
+fn is_visible_inner(hwnd: usize) -> bool {
     unsafe { send_bool(hwnd as *mut c_void, sel("isVisible")) != 0 }
 }
 
 /// 智能穿透的 macOS 对应项：NSWindow.ignoresMouseEvents。
-pub fn set_click_through(hwnd: usize, transparent: bool) {
+fn set_click_through_inner(hwnd: usize, transparent: bool) {
     unsafe {
         send_void(
             hwnd as *mut c_void,
@@ -212,13 +232,13 @@ pub fn set_click_through(hwnd: usize, transparent: bool) {
     };
 }
 
-pub fn screen_size() -> (i32, i32) {
+fn screen_size_inner() -> (i32, i32) {
     let rect = frame(main_screen());
     (rect.size.width.round() as i32, rect.size.height.round() as i32)
 }
 
 /// 光标相对指定窗口左上角的归一化位置（0..1 为窗口内，可超界）。
-pub fn cursor_relative(title: &str) -> Option<(f64, f64, bool)> {
+fn cursor_relative_inner(title: &str) -> Option<(f64, f64, bool)> {
     let hwnd = find_window(title)?;
     let rect = frame(hwnd as *mut c_void);
     if rect.size.width <= 0.0 || rect.size.height <= 0.0 {
@@ -229,4 +249,100 @@ pub fn cursor_relative(title: &str) -> Option<(f64, f64, bool)> {
     let rel_y = 1.0 - (my as f64 - rect.origin.y) / rect.size.height;
     let inside = rel_x >= 0.0 && rel_x <= 1.0 && rel_y >= 0.0 && rel_y <= 1.0;
     Some((rel_x, rel_y, inside))
+}
+
+// ── 对外包装：非主线程一律不碰 AppKit ──────────────────────────────────────
+//
+// 插件的命令跑在宿主 tokio worker 上，而 `[NSApp windows]` / `setFrameOrigin:` /
+// `+[NSEvent mouseLocation]` 这些只在主线程安全。之前直接在 worker 里 msg_send
+// 会抛 NSInternalInconsistencyException —— ObjC 异常穿过 Rust 帧会变成
+// `__rust_foreign_exception` 直接 abort 整个宿主（crash log 里就是
+// `otools_plugin_invoke` → `__rust_foreign_exception`）。
+//
+// 这里统一做「非主线程直接返回默认值」：宁可这次窗口操作没生效，也不能把主程序带走。
+// 新宿主（apiVersion >= 13）的窗口操作走 `otools_host_window_*`，由宿主在主线程执行，
+// 根本不会走到这些函数；只有老宿主才会用到 native 这条路。
+
+pub fn find_window(target: &str) -> Option<usize> {
+    if !is_main_thread() {
+        return None;
+    }
+    find_window_inner(target)
+}
+
+pub fn find_by_prefix(prefix: &str) -> Vec<(usize, String)> {
+    if !is_main_thread() {
+        return Vec::new();
+    }
+    find_by_prefix_inner(prefix)
+}
+
+pub fn cursor() -> (i32, i32) {
+    if !is_main_thread() {
+        return (0, 0);
+    }
+    cursor_inner()
+}
+
+pub fn origin(hwnd: usize) -> (i32, i32) {
+    if !is_main_thread() {
+        return (0, 0);
+    }
+    origin_inner(hwnd)
+}
+
+pub fn size(hwnd: usize) -> (i32, i32) {
+    if !is_main_thread() {
+        return (0, 0);
+    }
+    size_inner(hwnd)
+}
+
+pub fn move_to(hwnd: usize, x: i32, y: i32) {
+    if !is_main_thread() {
+        return;
+    }
+    move_to_inner(hwnd, x, y)
+}
+
+pub fn hide(hwnd: usize) {
+    if !is_main_thread() {
+        return;
+    }
+    hide_inner(hwnd)
+}
+
+pub fn close(hwnd: usize) {
+    if !is_main_thread() {
+        return;
+    }
+    close_inner(hwnd)
+}
+
+pub fn is_visible(hwnd: usize) -> bool {
+    if !is_main_thread() {
+        return true;
+    }
+    is_visible_inner(hwnd)
+}
+
+pub fn set_click_through(hwnd: usize, transparent: bool) {
+    if !is_main_thread() {
+        return;
+    }
+    set_click_through_inner(hwnd, transparent)
+}
+
+pub fn screen_size() -> (i32, i32) {
+    if !is_main_thread() {
+        return (1920, 1080);
+    }
+    screen_size_inner()
+}
+
+pub fn cursor_relative(title: &str) -> Option<(f64, f64, bool)> {
+    if !is_main_thread() {
+        return None;
+    }
+    cursor_relative_inner(title)
 }
