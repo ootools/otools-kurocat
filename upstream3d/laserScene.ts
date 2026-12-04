@@ -38,6 +38,8 @@ export class LaserScene implements SceneExtension {
   private readonly from = new THREE.Vector3();
   private readonly home = new THREE.Vector3();
   private readonly origin = new THREE.Vector3();
+  /** 引擎的 homePos 引用：只有写回它，猫才会真的跟着红点跑。 */
+  private homeRef: THREE.Vector3 | null = null;
   private readonly pawOut = new THREE.Vector3();
   private readonly gazeOut = new THREE.Vector3();
   private attached = false;
@@ -90,6 +92,8 @@ export class LaserScene implements SceneExtension {
       this.phase = 'wait';
       this.phaseTime = 0;
       this.home.y = 0;
+      // 切走场景时归位，猫不会停在追红点跑到的地方。
+      this.homeRef?.copy(this.origin);
       return;
     }
     if (!was) {
@@ -140,6 +144,7 @@ export class LaserScene implements SceneExtension {
   public step(ctx: SceneExtensionContext): void {
     if (!this.attached) {
       this.attached = true;
+      this.homeRef = ctx.home;
       this.home.copy(ctx.home);
       this.origin.copy(ctx.home);
       this.group.position.set(this.origin.x, 0, this.origin.z + 0.75);
@@ -219,6 +224,8 @@ export class LaserScene implements SceneExtension {
     } else {
       this.home.y *= 0.85;
     }
+    // 引擎每帧读 ctx.home 计算 catRoot.position；只改自己的副本猫不会动。
+    ctx.home.copy(this.home);
   }
 
   /** 扑击时朝红点方向伸爪，平时轻微张开。 */

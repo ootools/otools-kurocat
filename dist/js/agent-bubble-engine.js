@@ -2527,7 +2527,8 @@ function installAgentBubble(opts) {
   return {
     sync(statuses) {
       const next = /* @__PURE__ */ new Map();
-      for (const s of statuses || []) {
+      const list = Array.isArray(statuses) ? statuses : statuses?.statuses || [];
+      for (const s of list || []) {
         if (!s || typeof s !== "object") continue;
         const key = String(s.id || s.agent || "AI");
         next.set(key, s);

@@ -5,7 +5,10 @@
 //! 通过 window.otools.invoke() 或 native_plugin_invoke 调到这里的 dispatch。
 
 pub mod hook;
+#[cfg(target_os = "macos")]
+mod macos_window;
 pub mod mcp;
+pub mod smart_click;
 pub mod status;
 pub mod store;
 pub mod window;
@@ -234,6 +237,14 @@ pub fn dispatch(method: &str, payload: Value) -> Value {
             Err(e) => err(e),
         },
         "kuro_cursor" => ok(window::cursor(&string_arg(&payload, "title"))),
+        "kuro_smart_click_enable" => ok(smart_click::set_enabled(
+            payload_field(&payload, "enabled").and_then(Value::as_bool).unwrap_or(false),
+        )),
+        "kuro_smart_click" => {
+            let box_ = payload_field(&payload, "box").and_then(|value| smart_click::parse_box(Some(value)));
+            ok(smart_click::set_box(&string_arg(&payload, "title"), box_))
+        }
+        "kuro_smart_click_status" => ok(smart_click::status()),
         "__otools_mcp_tools__" => ok(mcp::tools_table()),
         "__otools_mcp_call__" => match mcp::call_tool(&payload) {
             Ok(value) => ok(value),
@@ -346,6 +357,9 @@ mod tests {
             "kuro_window_roam_step",
             "kuro_window_bounds",
             "kuro_cursor",
+            "kuro_smart_click_enable",
+            "kuro_smart_click",
+            "kuro_smart_click_status",
             "__otools_mcp_tools__",
             "__otools_mcp_call__",
             "__otools_shutdown__",

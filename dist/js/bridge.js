@@ -198,9 +198,9 @@ export function setPlatformOs(value) {
   const next = String(value || '').trim().toLowerCase();
   if (next) platformOs = next;
 }
-/** 只有 Windows 有 native 窗口实现。 */
+/** Windows 用 Win32，macOS 用 AppKit（见 native/src/macos_window.rs）。 */
 export function usesNativeWindowOps() {
-  return platformOs === 'windows';
+  return platformOs === 'windows' || platformOs === 'macos';
 }
 
 /** 按 windowId 找自定义窗口的 label（宿主 list 返回 { label, windowId }）。 */
@@ -531,6 +531,89 @@ export function goPetMenuPage(menu, pageName) {
     page.hidden = page.dataset.page !== pageName;
   }
   placePetMenu(menu, menu.__anchorX || 0, menu.__anchorY || 0);
+}
+
+/**
+ * 智能穿透：让透明区不挡鼠标、只有猫身可点。
+ *
+ * 原理：整窗 clickThrough 是全有或全无，没法只穿透透明像素。这里前端定期用
+ * 引擎 hitTest 在窗口内采样出猫身的归一化包围盒（0..1），上报给 native；
+ * native 的全局鼠标钩子在光标进入/离开该盒时动态切窗口的 WS_EX_TRANSPARENT。
+ * 窗口穿透后前端收不到 pointermove，所以判断必须由 native 钩子做。
+ *
+ * 当用户显式开启「整窗穿透」时应 stop()（注销注册），让宿主 clickThrough 接管。
+ */
+export function createSmartClick({ title, canvas, hitTest, fixedBox, getEnabled }) {
+  let timer = null;
+  let enabled = false;
+  let lastPaint = '';
+
+  /** 在窗口内按网格采样猫身命中区，返回归一化 [x0,y0,x1,y1]，没有命中返回 null。 */
+  function sampleBox() {
+    // 上游 2D 引擎的 dafeiyu hitTest 只在贴边时命中，常态用固定中心盒代替。
+    if (fixedBox) return fixedBox;
+    if (!canvas || typeof hitTest !== 'function') return null;
+    const rect = canvas.getBoundingClientRect();
+    if (rect.width < 4 || rect.height < 4) return null;
+    let x0 = 1, y0 = 1, x1 = 0, y1 = 0, hits = 0;
+    const cols = 11, rows = 13;
+    for (let row = 0; row < rows; row++) {
+      for (let col = 0; col < cols; col++) {
+        const fx = (col + 0.5) / cols;
+        const fy = (row + 0.5) / rows;
+        if (!hitTest(rect.left + fx * rect.width, rect.top + fy * rect.height)) continue;
+        hits++;
+        if (fx < x0) x0 = fx;
+        if (fy < y0) y0 = fy;
+        if (fx > x1) x1 = fx;
+        if (fy > y1) y1 = fy;
+      }
+    }
+    if (!hits) return null;
+    // 外扩一点给点击留余量；尾部甩动/场景切换时也能点到。
+    const padX = 1 / cols, padY = 1 / rows;
+    return [
+      Math.max(0, x0 - padX), Math.max(0, y0 - padY),
+      Math.min(1, x1 + padX), Math.min(1, y1 + padY),
+    ];
+  }
+
+  async function tick() {
+    try {
+      const want = typeof getEnabled === 'function' ? !!getEnabled() : true;
+      if (want !== enabled) {
+        enabled = want;
+        await call('kuro_smart_click_enable', { enabled });
+      }
+      if (!enabled) return;
+      const box = sampleBox();
+      const key = box ? box.map((v) => v.toFixed(2)).join(',') : 'none';
+      if (key !== lastPaint) {
+        lastPaint = key;
+        await call('kuro_smart_click', { title, box });
+      }
+    } catch (_) { /* 原生不可用时静默降级 */ }
+  }
+
+  return {
+    start() {
+      if (timer) return;
+      lastPaint = '';
+      enabled = false;
+      void tick();
+      timer = setInterval(() => void tick(), 120);
+    },
+    stop() {
+      if (timer) {
+        clearInterval(timer);
+        timer = null;
+      }
+      if (enabled) {
+        enabled = false;
+        void call('kuro_smart_click_enable', { enabled: false }).catch(() => {});
+      }
+    },
+  };
 }
 
 export function pageMode() {

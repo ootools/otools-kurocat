@@ -23,10 +23,10 @@ const FREEZE_SEC = 1.2;
 /** 爬到的最高 home.y（世界单位），再高猫头出画。 */
 const CLIMB_TOP = 0.78;
 /** 树干相对猫出生点的偏移：放在猫左前方，让树干在宽大的猫身前露出、形成抱树爬的视觉。 */
-const TREE_DX = -0.40;
-const TREE_DZ = 0.52;
-/** 猫贴着树干时 home.x 的偏移（树干右侧）。 */
-const HUG_OFFSET = 0.24;
+const TREE_DX = -0.62;
+const TREE_DZ = 0.86;
+/** 猫贴着树干时 home.x 的偏移（树干右侧）。猫身很宽，要让树露在左侧。 */
+const HUG_OFFSET = 0.56;
 /** 爬升分几节，每节一次「扒一下歇一下」的停顿。 */
 const CLIMB_STEPS = 3;
 
@@ -47,28 +47,34 @@ function makeTree(): THREE.Group {
 
   // 树干：上细下粗的圆柱，加几道深色节环做出树皮层次。
   const bark = mat('#8a623c');
-  const trunkH = 1.72;
-  const trunk = new THREE.Mesh(new THREE.CylinderGeometry(0.115, 0.175, trunkH, 12), bark);
+  const trunkH = 2.30;
+  const trunk = new THREE.Mesh(new THREE.CylinderGeometry(0.14, 0.22, trunkH, 12), bark);
   trunk.position.y = trunkH / 2;
   tree.add(trunk);
   const ringMat = mat('#6f4d2e');
-  for (let i = 0; i < 5; i++) {
+  for (let i = 0; i < 7; i++) {
     const y = 0.26 + i * 0.29;
-    const r = 0.16 - i * 0.009;
+    const r = 0.21 - i * 0.009;
     const ring = new THREE.Mesh(new THREE.TorusGeometry(r, 0.014, 6, 14), ringMat);
     ring.rotation.x = -Math.PI / 2;
     ring.position.y = y;
     tree.add(ring);
   }
 
-  // 两根树杈：一左一右斜向上，末端各有叶簇，猫就蹲在右侧那根杈上。
+  // 猫蹲的那根杈：横着伸到猫身下面，高度约等于猫根 y=0.78 + 脚底余量。
   const branchMat = mat('#7d5734');
-  const rightBranch = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.08, 0.72, 8), branchMat);
-  rightBranch.position.set(0.28, 1.32, 0.02);
+  const perch = new THREE.Mesh(new THREE.CylinderGeometry(0.075, 0.095, 0.74, 8), branchMat);
+  perch.position.set(0.30, 0.86, 0.04);
+  perch.rotation.z = -Math.PI / 2;
+  tree.add(perch);
+
+  // 上方两根树杈：一左一右斜向上，末端各有叶簇。
+  const rightBranch = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.08, 0.78, 8), branchMat);
+  rightBranch.position.set(0.30, 1.72, 0.02);
   rightBranch.rotation.z = -Math.PI / 4.2;
   tree.add(rightBranch);
-  const leftBranch = new THREE.Mesh(new THREE.CylinderGeometry(0.045, 0.075, 0.66, 8), branchMat);
-  leftBranch.position.set(-0.26, 1.5, -0.04);
+  const leftBranch = new THREE.Mesh(new THREE.CylinderGeometry(0.045, 0.075, 0.72, 8), branchMat);
+  leftBranch.position.set(-0.30, 1.88, -0.04);
   leftBranch.rotation.z = Math.PI / 3.6;
   tree.add(leftBranch);
 
@@ -76,9 +82,9 @@ function makeTree(): THREE.Group {
   const leafMats = [mat('#3f9d5c'), mat('#4fb06b'), mat('#348a50')];
   // 叶簇偏树干左上方，右侧（猫头一侧）留空，避免挡住猫脸。
   const leafSpots: Array<[number, number, number, number]> = [
-    [-0.30, 1.66, 0.02, 0.26], [-0.50, 1.80, -0.06, 0.22],
-    [-0.56, 1.78, -0.04, 0.25], [-0.38, 1.98, 0.04, 0.20],
-    [-0.08, 2.06, 0.0, 0.28], [0.10, 2.00, -0.06, 0.20],
+    [-0.34, 2.02, 0.02, 0.26], [-0.56, 2.20, -0.06, 0.22],
+    [-0.62, 2.16, -0.04, 0.25], [-0.42, 2.38, 0.04, 0.20],
+    [-0.10, 2.46, 0.0, 0.28], [0.12, 2.36, -0.06, 0.20],
   ];
   leafSpots.forEach(([x, y, z, r], i) => {
     const leaf = new THREE.Mesh(
@@ -114,6 +120,8 @@ export class TreeClimbScene implements SceneExtension {
   private readonly home = new THREE.Vector3();
   private readonly origin = new THREE.Vector3();
   private readonly treePos = new THREE.Vector3();
+  /** 引擎的 homePos 引用：场景必须改它才能真正驱动猫的位置。 */
+  private homeRef: THREE.Vector3 | null = null;
   private readonly pawOut = new THREE.Vector3();
   private readonly gazeOut = new THREE.Vector3();
   private attached = false;
@@ -143,6 +151,8 @@ export class TreeClimbScene implements SceneExtension {
       this.group.visible = false;
       this.resetRound();
       this.home.y = 0;
+      // 切走场景时把引擎 homePos 归位，否则猫会悬在半空。
+      this.homeRef?.copy(this.origin);
       return;
     }
     if (!was) {
@@ -183,6 +193,7 @@ export class TreeClimbScene implements SceneExtension {
   public step(ctx: SceneExtensionContext): void {
     if (!this.attached) {
       this.attached = true;
+      this.homeRef = ctx.home;
       this.home.copy(ctx.home);
       this.origin.copy(ctx.home);
       this.treePos.set(this.origin.x + TREE_DX, 0, this.origin.z + TREE_DZ);
@@ -219,7 +230,7 @@ export class TreeClimbScene implements SceneExtension {
       case 'approach': {
         const u = smooth(this.phaseTime / APPROACH_SEC);
         this.home.x = THREE.MathUtils.lerp(this.origin.x, hugX, u);
-        this.home.z = THREE.MathUtils.lerp(this.origin.z, this.treePos.z + 0.04, u);
+        this.home.z = THREE.MathUtils.lerp(this.origin.z, this.treePos.z - 0.08, u);
         this.home.y = 0;
         if (u >= 1) this.goClimb();
         break;
@@ -236,7 +247,7 @@ export class TreeClimbScene implements SceneExtension {
         this.home.y = (base + Math.min(rise, 1 / CLIMB_STEPS)) * CLIMB_TOP;
         // 贴紧树干，随高度略微上抬一点点身体倾斜感（用 z 小幅前后挪动）。
         this.home.x = hugX + Math.sin(raw * Math.PI * 2) * 0.012;
-        this.home.z = this.treePos.z + 0.04 + Math.sin(raw * Math.PI * 4) * 0.015;
+        this.home.z = this.treePos.z - 0.08 + Math.sin(raw * Math.PI * 4) * 0.015;
         if (raw >= 1) {
           this.phase = 'perch';
           this.phaseTime = 0;
@@ -262,7 +273,7 @@ export class TreeClimbScene implements SceneExtension {
         const u = smooth(this.phaseTime / DESCEND_SEC);
         this.home.y = CLIMB_TOP * (1 - u);
         this.home.x = THREE.MathUtils.lerp(hugX, this.origin.x, u);
-        this.home.z = THREE.MathUtils.lerp(this.treePos.z + 0.04, this.origin.z, u);
+        this.home.z = THREE.MathUtils.lerp(this.treePos.z - 0.08, this.origin.z, u);
         if (u >= 1) {
           this.phase = 'wait';
           this.phaseTime = 0;
@@ -284,6 +295,9 @@ export class TreeClimbScene implements SceneExtension {
         break;
       }
     }
+    // 关键：把算出的位置写回引擎的 homePos，猫才会真的跟着升高/移动。
+    // 引擎每帧读 ctx.home 来算 catRoot.position；只改内部副本不会生效。
+    ctx.home.copy(this.home);
   }
 
   /** 爬升/下树时左右爪交替扒树干；蹲树杈时前爪搭在枝上。 */
@@ -293,7 +307,7 @@ export class TreeClimbScene implements SceneExtension {
       const lead = this.climbStep % 2 === 0 ? 'R' : 'L';
       const reach = side === lead ? 0.10 : 0.02;
       this.pawOut.set(
-        this.treePos.x + 0.06 + reach,
+        this.treePos.x + 0.20 + reach,
         Math.max(0.2, this.home.y + 0.24),
         this.treePos.z + 0.10,
       );
@@ -301,7 +315,7 @@ export class TreeClimbScene implements SceneExtension {
     }
     if (this.phase === 'perch') {
       this.pawOut.set(
-        this.treePos.x + 0.20,
+        this.treePos.x + 0.36,
         this.home.y + 0.10,
         this.treePos.z + 0.18,
       );

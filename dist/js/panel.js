@@ -18,6 +18,8 @@ let schemaText = '';
 
 // 上屏猫咪名单存在 Panel 本地：每只猫一个独立窗口，刷新面板不丢状态。
 const ON_SCREEN_KEY = 'kurocat.onscreen.v1';
+/** 「全部收起」前记住上屏名单，下次「召唤上次」按原样恢复（含引擎类型）。 */
+const LAST_CATS_KEY = 'kurocat.last-cats.v1';
 /** 当前场景存在 Panel 本地，刷新面板后按钮状态不丢。 */
 const SCENE_KEY = 'kurocat.scene.v1';
 const AUTO_SCENE_KEY = 'kurocat.autoScene.v1';
@@ -86,6 +88,26 @@ function loadOnScreen() {
 }
 function saveOnScreen(list) {
   try { localStorage.setItem(ON_SCREEN_KEY, JSON.stringify(list)); } catch (_) { /* 隐私模式忽略 */ }
+}
+function loadLastCats() {
+  try {
+    const list = JSON.parse(localStorage.getItem(LAST_CATS_KEY) || '[]');
+    return Array.isArray(list) ? list.filter((item) => item && item.id) : [];
+  } catch (_) { return []; }
+}
+function rememberLastCats(list) {
+  const kept = (list || []).filter((item) => item && item.id);
+  try {
+    if (kept.length) localStorage.setItem(LAST_CATS_KEY, JSON.stringify(kept));
+    else localStorage.removeItem(LAST_CATS_KEY);
+  } catch (_) { /* 隐私模式忽略 */ }
+}
+function paintTogglePetButton() {
+  const button = $('btn-toggle-pet');
+  if (!button) return;
+  const canRecall = loadOnScreen().length === 0 && loadLastCats().length > 0;
+  button.textContent = canRecall ? '召唤上次' : '召唤主猫';
+  button.dataset.mode = canRecall ? 'recall' : 'active';
 }
 function isOnScreen(catId) {
   return loadOnScreen().some((item) => item.id === catId);
@@ -169,6 +191,7 @@ async function refresh() {
     paintSceneButtons();
     paintAutostart();
     paintPeekButton();
+    paintTogglePetButton();
     renderEndpoint();
     setText('footer', `原生后端已就绪 · 页面模式 ${pageMode()} · ${state.cats?.cats?.length || 0} 只猫咪 · ${loadOnScreen().length} 只上屏`);
   } catch (error) {
@@ -211,6 +234,7 @@ function renderCats() {
     const canvas = $('active-cat').querySelector('canvas');
     drawCatAvatar(canvas.getContext('2d'), current, 72);
   }
+  paintTogglePetButton();
 }
 
 function renderEndpoint() {
@@ -257,7 +281,9 @@ async function toggleCatScreen(catId) {
   try {
     if (entry) {
       await closePetWindow(entry.engine, catId);
-      saveOnScreen(list.filter((item) => item.id !== catId));
+      const kept = list.filter((item) => item.id !== catId);
+      if (!kept.length) rememberLastCats(list);
+      saveOnScreen(kept);
       setText('footer', '已收起一只猫。');
     } else {
       const cat = (state.cats?.cats || []).find((item) => item.id === catId);
@@ -309,7 +335,9 @@ $('set-autostart').addEventListener('change', async (event) => {
   try {
     if (!on) {
       // 先记住名单，再收起窗口：宿主把显式关闭的自定义窗口从恢复列表移除。
-      rememberAutostartCats(loadOnScreen());
+      const onScreen = loadOnScreen();
+      rememberAutostartCats(onScreen);
+      rememberLastCats(onScreen);
       await closePet();
       saveOnScreen([]);
       saveAutostart(false);
@@ -343,6 +371,26 @@ $('set-autostart').addEventListener('change', async (event) => {
 
 $('btn-toggle-pet').addEventListener('click', async () => {
   try {
+    // 收起过猫咪时优先按原名单恢复（含大肥鱼的 2D 引擎），否则召唤当前主猫。
+    const last = loadOnScreen().length ? [] : loadLastCats();
+    if (last.length) {
+      const snapshot = await call('kuro_state');
+      const cats = snapshot?.cats?.cats || [];
+      const restored = [];
+      for (const seed of last) {
+        const cat = cats.find((item) => item.id === seed.id);
+        if (!cat || restored.some((item) => item.id === cat.id)) continue;
+        await openPet(seed.engine || engineFor(cat), cat.id);
+        restored.push({ id: cat.id, engine: engineFor(cat) });
+      }
+      if (restored.length) {
+        saveOnScreen(restored);
+        markAutostartOn();
+        renderCats();
+        setText('footer', `已召唤上次收起的 ${restored.length} 只猫。`);
+        return;
+      }
+    }
     // 6 款猫走上游 3D 引擎；大肥鱼在上游走完整 2D 引擎，用独立窗口显示。
     const snapshot = await call('kuro_state');
     const engine = engineFor(snapshot?.activeCat);
@@ -358,6 +406,8 @@ $('btn-toggle-pet').addEventListener('click', async () => {
 });
 $('btn-close-pet').addEventListener('click', async () => {
   try {
+    // 收起前记住当前上屏猫咪，「召唤上次」据此原样恢复。
+    rememberLastCats(loadOnScreen());
     await closePet();
     saveOnScreen([]);
     saveAutostart(false);

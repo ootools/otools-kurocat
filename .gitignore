@@ -6,4 +6,5 @@ lib/*.dylib
 _shots/
 _upstream/
 node_modules/
+.workbuddy-ai/
 .DS_Store

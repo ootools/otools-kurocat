@@ -2,8 +2,8 @@
  * 3D 宠物窗口：用上游真实的 catEngine3d 渲染，OTools native 提供输入状态。
  */
 import {
-  applyTheme, arrangePeekWindows, call, closeSelfPet, createPetDrag, currentPet, hideSelfPet,
-  hostInvoke, loadPeekMode, onThemeChange, openPet, resetPetPositions, roamWindowStep,
+  applyTheme, arrangePeekWindows, call, closeSelfPet, createPetDrag, createSmartClick, currentPet,
+  hideSelfPet, hostInvoke, loadPeekMode, onThemeChange, openPet, resetPetPositions, roamWindowStep,
   savePeekMode, setAlwaysOnTop, setClickThrough, setPlatformOs, showPetMenuAt, toError,
   windowBounds, resetPetMenu, goPetMenuPage,
 } from './bridge.js';
@@ -20,6 +20,7 @@ const bubbleEl = document.getElementById('agent-bubble');
 
 let driver = null;
 let bubbles = null;
+let smartClick = null;
 let state = { cat: null, settings: {}, privacy: false };
 let inputSeq = 0;
 let actionSeq = 0;
@@ -99,7 +100,7 @@ async function refreshState() {
       privacy: !!next.hook?.privacy,
     };
     canvas.style.opacity = String(settings.opacity ?? 1);
-    setClickThrough(!!settings.clickThrough && !peekMode);
+    syncClickThrough();
     setAlwaysOnTop(settings.alwaysOnTop !== false);
     // 大肥鱼在上游没有 3D 版本，由 Panel 直接开独立 2D 引擎窗；
     // 这里只做兜底：万一被误开进 3D 窗，转去上游完整 2D 引擎窗口。
@@ -118,7 +119,12 @@ async function refreshState() {
     }
     // AI 编程伴侣气泡：上游原版 AgentCompanionController，状态来自 native 状态服务。
     if (bubbles && settings.showStatusBubble !== false) {
-      bubbles.sync(next.statuses || []);
+      // kuro_state.statuses 是 status::snapshot() 的快照对象 {statuses, lastEvent}；
+      // 直接把对象传给上游气泡的 for...of 会抛「{} is not iterable」。
+      const snapshots = Array.isArray(next.statuses)
+        ? next.statuses
+        : (next.statuses?.statuses || []);
+      bubbles.sync(snapshots);
     }
     if (!hookEnsured) {
       hookEnsured = true;
@@ -272,6 +278,20 @@ function applyAutoScene(on) {
   showTip(on ? '空闲自动轮换：开' : '空闲自动轮换：关', 1800);
 }
 
+/**
+ * 统一决定鼠标穿透策略：
+ * - 用户开了「整窗穿透」或处于贴边模式 → 走宿主整窗开关，停掉智能穿透；
+ * - 否则 → 关掉整窗穿透，启用智能穿透（透明区穿、猫身可点）。
+ * 两个开关必须互斥，否则宿主的整窗穿透会和 native 动态样式打架。
+ */
+function syncClickThrough() {
+  const wholeWindow = !!state.settings?.clickThrough || peekMode;
+  setClickThrough(wholeWindow);
+  if (!smartClick) return;
+  if (wholeWindow) smartClick.stop();
+  else smartClick.start();
+}
+
 /** 贴边收缩：只切引擎姿态；窗口摆位由调用方（Panel 或右键菜单）负责。 */
 function applyPeekMode(on, { moveWindow = false } = {}) {
   const next = Boolean(on);
@@ -280,7 +300,7 @@ function applyPeekMode(on, { moveWindow = false } = {}) {
   if (next) stopRoamWindow();
   driver?.setPeekEdge(next ? 'right' : 'none');
   // 贴边时必须能收到 pointermove，否则鼠标移过去猫不会冒出来。
-  setClickThrough(!!state.settings?.clickThrough && !next);
+  syncClickThrough();
   bubbles?.relayout();
   if (moveWindow) {
     if (next) void arrangePeekWindows('right');
@@ -483,6 +503,13 @@ menu.addEventListener('click', async (event) => {
 // ── 启动 ──────────────────────────────────────────────────────────────────
 try {
   driver = installPet3D(canvas);
+  // 智能穿透：采样猫身命中盒交给 native 钩子动态切窗口穿透。
+  // 非 Windows 平台 native 侧 enabled 恒为 false，start() 会静默降级不影响。
+  smartClick = createSmartClick({
+    title: PET.title,
+    canvas,
+    hitTest: (clientX, clientY) => !!driver?.hitTest?.(clientX, clientY),
+  });
   // 上游原版状态气泡：target 复用 driver 的动作与虚拟打字。
   bubbles = installAgentBubble({
     bubbleEl,

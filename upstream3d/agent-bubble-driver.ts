@@ -58,7 +58,7 @@ export interface BubbleDriverOptions {
 
 export interface BubbleDriver {
   /** 用最新 statuses 快照刷新气泡（前端轮询 kuro_state 后调用）。 */
-  sync(statuses: NativeStatus[]): void;
+  sync(statuses: NativeStatus[] | { statuses?: NativeStatus[] }): void;
   /** 用户真实输入时通知上游，避免虚拟打字打架。 */
   notifyRealUserInput(): void;
   /** 贴边模式切换后重算气泡锚点。 */
@@ -111,7 +111,11 @@ export function installAgentBubble(opts: BubbleDriverOptions): BubbleDriver {
   return {
     sync(statuses) {
       const next = new Map<string, NativeStatus>();
-      for (const s of statuses || []) {
+      // 兼容两种入参：直接传数组，或传 native status::snapshot() 的包装对象。
+      const list = Array.isArray(statuses)
+        ? statuses
+        : ((statuses as { statuses?: NativeStatus[] } | null)?.statuses || []);
+      for (const s of list || []) {
         if (!s || typeof s !== 'object') continue;
         const key = String(s.id || s.agent || 'AI');
         next.set(key, s);

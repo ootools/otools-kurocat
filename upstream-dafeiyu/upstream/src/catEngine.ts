@@ -1025,7 +1025,7 @@ export class KuroCatEngine {
   /** OTools 新增：猫粮碗 —— 低头一粒粒啃，碗里的粮随进度减少。 */
   private drawKibbleBowl2D(ctx: CanvasRenderingContext2D): void {
     ctx.save();
-    ctx.translate(this.treatTipX, this.treatTipY + 16);
+    ctx.translate(this.treatTipX, this.treatTipY + 26);
     ctx.scale(this.treatPopScale, this.treatPopScale);
     const bowlGrad = ctx.createLinearGradient(0, -8, 0, 18);
     bowlGrad.addColorStop(0, '#bcd8ec');
@@ -1034,16 +1034,16 @@ export class KuroCatEngine {
     ctx.strokeStyle = '#3e5f77';
     ctx.lineWidth = 1.4;
     ctx.beginPath();
-    ctx.moveTo(-30, -6);
-    ctx.lineTo(30, -6);
-    ctx.lineTo(22, 18);
-    ctx.quadraticCurveTo(0, 24, -22, 18);
+    ctx.moveTo(-38, -6);
+    ctx.lineTo(38, -6);
+    ctx.lineTo(28, 20);
+    ctx.quadraticCurveTo(0, 27, -28, 20);
     ctx.closePath();
     ctx.fill();
     ctx.stroke();
     ctx.fillStyle = '#e8f2f8';
     ctx.beginPath();
-    ctx.ellipse(0, -6, 30, 8, 0, 0, Math.PI * 2);
+    ctx.ellipse(0, -6, 38, 9, 0, 0, Math.PI * 2);
     ctx.fill();
     ctx.stroke();
     const remain = Math.max(0, Math.min(1, this.treatAmount));
@@ -1052,7 +1052,7 @@ export class KuroCatEngine {
       const a = (i / 7) * Math.PI * 2;
       ctx.fillStyle = i % 2 ? '#a9703d' : '#bd8248';
       ctx.beginPath();
-      ctx.ellipse(Math.cos(a) * 17, -7 + Math.sin(a) * 4, 4.2, 3.2, a, 0, Math.PI * 2);
+      ctx.ellipse(Math.cos(a) * 22, -7 + Math.sin(a) * 4, 5.0, 3.8, a, 0, Math.PI * 2);
       ctx.fill();
       ctx.strokeStyle = '#714a28';
       ctx.lineWidth = 0.7;

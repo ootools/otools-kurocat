@@ -39,7 +39,10 @@ export class SleepScene implements SceneExtension {
   private readonly zzzAge = [0, 0.45, 0.9];
   private readonly home = new THREE.Vector3();
   private readonly origin = new THREE.Vector3();
+  private readonly pawOut = new THREE.Vector3();
   private readonly gazeOut = new THREE.Vector3();
+  /** 引擎的 homePos 引用：必须改它才能真正驱动猫下沉/钻窝。 */
+  private homeRef: THREE.Vector3 | null = null;
   private attached = false;
   private pendingEnable = false;
   private enabled = false;
@@ -53,43 +56,48 @@ export class SleepScene implements SceneExtension {
   private turnFrom = 0;
   private turnTo = 0;
   private sleepTime = 0;
+  /** 是否借用了上游原版睡眠姿态；切走场景时要还回去。 */
+  private sleepForced = false;
 
   constructor() {
-    // 编织外壳：压扁的圆环，前半段更高，像一只敞口的猫窝。
-    const shellMat = new THREE.MeshBasicMaterial({ color: '#b58a5e' });
+    // 编织外壳：猫本体缩放 0.90、头高 ~1.4 世界单位，窝必须比它大一圈才装得下。
+    const shellMat = new THREE.MeshBasicMaterial({ color: '#b58a5e', side: THREE.DoubleSide });
     const rimMat = new THREE.MeshBasicMaterial({ color: '#8e6842' });
-    const shell = new THREE.Mesh(new THREE.TorusGeometry(0.72, 0.19, 12, 32), shellMat);
+    const shell = new THREE.Mesh(new THREE.TorusGeometry(1.18, 0.26, 12, 36), shellMat);
     shell.rotation.x = -Math.PI / 2;
-    shell.position.y = 0.17;
-    shell.scale.set(1, 0.75, 0.82);
+    shell.position.y = 0.28;
+    shell.scale.set(1, 0.82, 1);
     this.nest.add(shell);
 
-    // 前沿半环：挡住猫的下半身，看起来像是蜷在窝里露出头和耳朵。
+    // 前沿半环：挡住猫的下半身，看起来像是蜷在窝里只露出头和耳朵。
+    // CylinderGeometry 的 theta=0 在 +x 方向；要拿到朝向镜头（+z）的半圈，
+    // 必须 thetaStart=-PI/2、thetaLength=PI，否则挡的是右侧，猫照样整只站在窝前。
     const front = new THREE.Mesh(
-      new THREE.CylinderGeometry(0.70, 0.70, 0.24, 24, 1, true, 0, Math.PI),
+      new THREE.CylinderGeometry(1.16, 1.16, 0.62, 32, 1, true, -Math.PI / 2, Math.PI),
       shellMat,
     );
-    front.position.set(0, 0.12, 0.05);
+    front.position.y = 0.31;
     front.scale.z = 0.82;
     this.nest.add(front);
-    const lip = new THREE.Mesh(new THREE.TorusGeometry(0.69, 0.028, 8, 28), rimMat);
+    const lip = new THREE.Mesh(new THREE.TorusGeometry(1.16, 0.045, 8, 36, Math.PI), rimMat);
     lip.rotation.x = -Math.PI / 2;
-    lip.position.y = 0.25;
+    lip.rotation.z = -Math.PI / 2;
+    lip.position.y = 0.62;
     lip.scale.z = 0.82;
     this.nest.add(lip);
 
     const pillowMat = new THREE.MeshBasicMaterial({ color: '#e8d7bd' });
-    const pillow = new THREE.Mesh(new THREE.SphereGeometry(0.58, 20, 12), pillowMat);
-    pillow.scale.set(1, 0.17, 0.76);
-    pillow.position.y = 0.10;
+    const pillow = new THREE.Mesh(new THREE.SphereGeometry(0.92, 20, 12), pillowMat);
+    pillow.scale.set(1, 0.13, 0.78);
+    pillow.position.y = 0.18;
     this.pillow = pillow;
     this.nest.add(pillow);
 
-    // 小毯子：几条叠在窝边的浅色布片。
+    // 小毯子：几条叠在窝前沿的浅色布片。
     const blanketMat = new THREE.MeshBasicMaterial({ color: '#8fb0c8', side: THREE.DoubleSide });
     for (let i = 0; i < 3; i++) {
-      const fold = new THREE.Mesh(new THREE.BoxGeometry(0.34, 0.018, 0.22), blanketMat);
-      fold.position.set(-0.36 + i * 0.06, 0.14 + i * 0.012, 0.28);
+      const fold = new THREE.Mesh(new THREE.BoxGeometry(0.46, 0.022, 0.30), blanketMat);
+      fold.position.set(-0.58 + i * 0.08, 0.44 + i * 0.014, 0.86);
       fold.rotation.y = 0.2 + i * 0.15;
       this.blanket.add(fold);
     }
@@ -117,6 +125,8 @@ export class SleepScene implements SceneExtension {
       this.phaseTime = 0;
       for (const z of this.zzz) z.visible = false;
       this.home.y = 0;
+      // 切走场景时把引擎 homePos 归位，猫才不会陷在地板下。
+      this.homeRef?.copy(this.origin);
       return;
     }
     if (!was) {
@@ -150,6 +160,7 @@ export class SleepScene implements SceneExtension {
     this.turnTo = 0;
     this.home.copy(this.origin);
     for (const z of this.zzz) z.visible = false;
+    this.sleepForced = false;
   }
 
   private updateZzz(ctx: SceneExtensionContext): void {
@@ -162,9 +173,9 @@ export class SleepScene implements SceneExtension {
       if (this.zzzAge[i] > 3.2) this.zzzAge[i] -= 3.2;
       const u = this.zzzAge[i] / 3.2;
       z.position.set(
-        this.home.x + 0.30 + u * 0.16 + Math.sin(u * 5 + i) * 0.03,
-        0.80 + u * 0.62,
-        this.home.z + 0.10,
+        this.home.x + 0.42 + u * 0.20 + Math.sin(u * 5 + i) * 0.03,
+        1.35 + u * 0.66,
+        this.home.z + 0.16,
       );
       (z.material as THREE.LineBasicMaterial).opacity = 0.75 * Math.sin(Math.PI * u);
     }
@@ -173,6 +184,7 @@ export class SleepScene implements SceneExtension {
   public step(ctx: SceneExtensionContext): void {
     if (!this.attached) {
       this.attached = true;
+      this.homeRef = ctx.home;
       this.home.copy(ctx.home);
       this.origin.copy(ctx.home);
       this.nest.position.set(this.origin.x, 0, this.origin.z + 0.06);
@@ -183,11 +195,19 @@ export class SleepScene implements SceneExtension {
       }
       return;
     }
-    if (!this.enabled) return;
+    if (!this.enabled) {
+      if (this.sleepForced) {
+        ctx.setSleep?.(false);
+        this.sleepForced = false;
+      }
+      return;
+    }
 
     const inputHappened = this.lastInputTick >= 0 && ctx.inputTick !== this.lastInputTick;
     this.lastInputTick = ctx.inputTick;
     if (inputHappened && this.phase === 'sleep') {
+      ctx.setSleep?.(false);
+      this.sleepForced = false;
       this.phase = 'startle';
       this.phaseTime = 0;
       this.nextAt = ctx.idleSec + IDLE_TRIGGER_SEC;
@@ -203,11 +223,16 @@ export class SleepScene implements SceneExtension {
         }
         break;
       case 'nestle': {
-        const u = Math.min(1, this.phaseTime / 1.4);
-        // 慢慢往窝中心缩，同时略微下沉，像钻进去蜷起来。
-        this.home.x = THREE.MathUtils.lerp(this.origin.x, this.origin.x - 0.06, u);
-        this.home.y = -0.035 * u;
+        const u = Math.min(1, this.phaseTime / 1.8);
+        // 往窝中心缩并明显下沉：猫本体缩放 0.9，沉 0.38 后头还在窝沿之上，
+        // 身体和爪子被前半环挡住，才是「钻进窝里」而不是「站在窝前」。
+        this.home.x = THREE.MathUtils.lerp(this.origin.x, this.origin.x - 0.10, u);
+        this.home.y = -0.38 * u;
+        this.home.z = THREE.MathUtils.lerp(this.origin.z, this.origin.z - 0.10, u);
         if (u >= 1) {
+          // 借用上游原版闭眼/蜷缩姿态，不做自绘表情。
+          ctx.setSleep?.(true);
+          this.sleepForced = true;
           this.phase = 'sleep';
           this.phaseTime = 0;
           this.sleepTime = 0;
@@ -218,7 +243,7 @@ export class SleepScene implements SceneExtension {
       case 'sleep': {
         this.sleepTime += ctx.dt;
         // 呼吸起伏：慢而浅，偶尔翻个身（横向小幅挪动）。
-        const breath = Math.sin(ctx.elapsed * 1.7) * 0.014;
+        const breath = Math.sin(ctx.elapsed * 1.7) * 0.018;
         if (this.sleepTime >= this.nextTurn) {
           this.turnFrom = this.turnOffset;
           this.turnTo = (Math.random() * 2 - 1) * 0.09;
@@ -227,14 +252,15 @@ export class SleepScene implements SceneExtension {
         }
         const turning = Math.min(1, this.phaseTime / 1.6);
         this.turnOffset = THREE.MathUtils.lerp(this.turnFrom, this.turnTo, turning * turning * (3 - 2 * turning));
-        this.home.x = this.origin.x - 0.06 + this.turnOffset;
-        this.home.y = -0.035 + breath;
-        this.pillow.scale.y = 0.17 + breath * 0.35;
+        this.home.x = this.origin.x - 0.10 + this.turnOffset;
+        this.home.y = -0.38 + breath;
+        this.home.z = this.origin.z - 0.10;
+        this.pillow.scale.y = 0.13 + breath * 0.35;
         break;
       }
       case 'startle': {
         const u = Math.min(1, this.phaseTime / WAKE_SEC);
-        this.home.y = -0.035 + 0.13 * Math.sin(Math.PI * u);
+        this.home.y = -0.38 + 0.20 * Math.sin(Math.PI * u);
         if (u >= 1) {
           this.phase = 'sleep';
           this.phaseTime = 0;
@@ -244,17 +270,29 @@ export class SleepScene implements SceneExtension {
       }
     }
     this.updateZzz(ctx);
+    // 把算出的位置写回引擎 homePos：只改内部副本不会让猫真的下沉。
+    ctx.home.copy(this.home);
   }
 
-  /** 睡着时不给爪子目标，让上游用原版收爪/蜷缩姿态。 */
-  public pawTarget(): THREE.Vector3 | null {
-    return null;
+  /** 两只前爪收到胸前窝沿内，配合下沉做出蜷缩姿态。 */
+  public pawTarget(side: 'L' | 'R'): THREE.Vector3 | null {
+    if (!this.enabled || this.phase === 'wait') return null;
+    const dir = side === 'L' ? -1 : 1;
+    const tuck = this.phase === 'nestle'
+      ? Math.min(1, this.phaseTime / 1.8)
+      : this.phase === 'startle' ? 0.35 : 1;
+    this.pawOut.set(
+      this.home.x + dir * THREE.MathUtils.lerp(0.34, 0.18, tuck),
+      THREE.MathUtils.lerp(0.34, 0.30, tuck),
+      this.home.z + THREE.MathUtils.lerp(0.62, 0.34, tuck),
+    );
+    return this.pawOut;
   }
 
-  /** 睡着了不看鼠标，视线交给上游的默认闭眼行为。 */
+  /** 睡着时视线落在窝沿，不看鼠标。 */
   public gazeTarget(): THREE.Vector3 | null {
-    if (!this.enabled || this.phase !== 'sleep') return null;
-    this.gazeOut.set(this.home.x, 0.24, this.home.z + 0.35);
+    if (!this.enabled || this.phase === 'wait') return null;
+    this.gazeOut.set(this.home.x, 0.34, this.home.z + 0.45);
     return this.gazeOut;
   }
 }

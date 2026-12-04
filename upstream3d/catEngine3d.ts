@@ -65,6 +65,8 @@ export interface SceneExtensionContext {
   idleSec: number;
   /** 每次真实键鼠输入自增；场景用它检测「主人回来了」。 */
   inputTick: number;
+  /** 场景借用上游原版睡眠姿态（猫窝场景闭眼蜷缩/被惊醒睁眼）。 */
+  setSleep?(on: boolean): void;
 }
 
 export interface SceneExtension {
@@ -3105,10 +3107,15 @@ export class KuroCatEngine3D {
   private placeHeadAndCollar(): void {
     const wHead = this.spineWeight(HEAD_CY);
     const sHead = this.sinkWeight(HEAD_CY);
+    // 猫粮碗在桌面：随低头幅度把整个头往下送一截，嘴才真的够到碗口。
+    const kibbleDip = this.snackKind === 'kibble' && this.treatActive
+      && this.treatPhase !== 'idle' && this.treatPhase !== 'afterglow'
+      ? clamp((this.headRot.pitch - 0.10) / 0.45, 0, 1)
+      : 0;
     this.headMount.position.set(
       this.bend.x * wHead,
-      HEAD_CY * (1 - this.bend.squash * sHead),
-      this.bend.z * wHead,
+      HEAD_CY * (1 - this.bend.squash * sHead) - 0.22 * kibbleDip,
+      this.bend.z * wHead + 0.06 * kibbleDip,
     );
     this.headMount.rotation.set(this.headRot.pitch, this.headRot.yaw, this.headRot.roll, 'YXZ');
 
@@ -5712,27 +5719,29 @@ export class KuroCatEngine3D {
     fish.add(body, tail);
     fish.visible = false;
 
-    // 猫粮：小碗保持水平，几粒猫粮随剩余量逐粒消失。
+    // 猫粮：大口径矮碗放在桌面，几粒猫粮随剩余量逐粒消失。
+    // 碗口半径 0.24（原 0.16），碗高 0.10（原 0.072），整体更低更宽，猫要低头才够得到。
     const bowl = new THREE.Group();
-    const bowlBody = new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.115, 0.072, 20), bowlMat);
+    const bowlBody = new THREE.Mesh(new THREE.CylinderGeometry(0.24, 0.17, 0.10, 24), bowlMat);
     bowlBody.renderOrder = 31;
-    const bowlBase = new THREE.Mesh(new THREE.CylinderGeometry(0.115, 0.115, 0.012, 20), bowlMat);
-    bowlBase.position.y = -0.040;
+    const bowlBase = new THREE.Mesh(new THREE.CylinderGeometry(0.17, 0.17, 0.014, 24), bowlMat);
+    bowlBase.position.y = -0.055;
     bowlBase.renderOrder = 31;
-    const inner = new THREE.Mesh(new THREE.CircleGeometry(0.145, 20), bowlInnerMat);
+    const inner = new THREE.Mesh(new THREE.CircleGeometry(0.215, 24), bowlInnerMat);
     inner.rotation.x = -Math.PI / 2;
-    inner.position.y = 0.035;
+    inner.position.y = 0.049;
     inner.renderOrder = 32;
-    const rim = new THREE.Mesh(new THREE.TorusGeometry(0.158, 0.012, 8, 24), bowlInnerMat);
+    const rim = new THREE.Mesh(new THREE.TorusGeometry(0.235, 0.016, 8, 28), bowlInnerMat);
     rim.rotation.x = Math.PI / 2;
-    rim.position.y = 0.037;
+    rim.position.y = 0.052;
     rim.renderOrder = 33;
     bowl.add(bowlBody, bowlBase, inner, rim);
-    const kibbleGeo = new THREE.DodecahedronGeometry(0.022, 0);
-    for (let i = 0; i < 7; i += 1) {
+    const kibbleGeo = new THREE.DodecahedronGeometry(0.030, 0);
+    for (let i = 0; i < 9; i += 1) {
       const piece = new THREE.Mesh(kibbleGeo, kibbleMat);
-      const angle = (i / 7) * Math.PI * 2;
-      piece.position.set(Math.cos(angle) * 0.075, 0.045, Math.sin(angle) * 0.065);
+      const angle = (i / 9) * Math.PI * 2;
+      const ring = i % 3 === 0 ? 0.055 : 0.125;
+      piece.position.set(Math.cos(angle) * ring, 0.065, Math.sin(angle) * ring);
       piece.rotation.set(angle, angle * 0.7, 0);
       piece.renderOrder = 34;
       this.snackKibbles.push(piece);
@@ -5800,7 +5809,15 @@ export class KuroCatEngine3D {
     let squeezingNow = this.treatSqueezing;
     if (this.treatAutoDemo) {
       const autoSec = (performance.now() - this.treatAutoStartMs) / 1000;
-      if (this.treatPhase === 'afterglow') {
+      if (this.snackKind === 'kibble') {
+        // 猫粮碗固定在猫右前方的桌面上，不再跟着嘴走；猫必须转头低下去吃。
+        this.treatGoalPos.set(
+          this.homePos.x + 0.72,
+          0.06,
+          this.homePos.z + 0.82,
+        );
+        squeezingNow = this.treatPhase !== 'afterglow';
+      } else if (this.treatPhase === 'afterglow') {
         squeezingNow = false;
       } else if (autoSec < 0.85) {
         // Wave playfully outside the approach radius so tracking eyes & eager paw hops show cleanly
@@ -5855,7 +5872,10 @@ export class KuroCatEngine3D {
       this.treatGoalPos.x - this.treatMouthWorld.x,
       this.treatGoalPos.y - mouthTargetY,
     );
-    const nearMouth = distToMouth < 0.62;
+    // 猫粮不追嘴：碗摆到桌面固定位置后就算「到位」，进入低头咀嚼阶段。
+    const nearMouth = this.snackKind === 'kibble'
+      ? this.treatPos.distanceTo(this.treatGoalPos) < 0.22
+      : distToMouth < 0.62;
 
     if (this.treatPhase === 'afterglow') {
       if (t >= this.treatAfterglowUntil) {
@@ -5875,9 +5895,12 @@ export class KuroCatEngine3D {
       this.treatNearTime = 0;
       this.treatSwatUntil = -100;
       // Gently magnetize the puree tip right onto the pink licking tongue!
-      this.treatGoalPos.x = mix(this.treatGoalPos.x, this.treatMouthWorld.x + 0.01, 0.72);
-      this.treatGoalPos.y = mix(this.treatGoalPos.y, mouthTargetY, 0.76);
-      this.treatGoalPos.z = feedZ;
+      // 猫粮碗要留在桌面，不能被吸回嘴边。
+      if (this.snackKind !== 'kibble') {
+        this.treatGoalPos.x = mix(this.treatGoalPos.x, this.treatMouthWorld.x + 0.01, 0.72);
+        this.treatGoalPos.y = mix(this.treatGoalPos.y, mouthTargetY, 0.76);
+        this.treatGoalPos.z = feedZ;
+      }
 
       this.treatAmount = Math.max(0, this.treatAmount - dt * 0.235);
       this.treatLickPhase = (this.treatLickPhase + dt * 15.8) % (Math.PI * 200);
@@ -6032,9 +6055,9 @@ export class KuroCatEngine3D {
           this.snackFishTail.rotation.y = Math.sin(this.elapsed * 15) * 0.42 * chew;
         }
       } else {
-        // 抵消 treatGroup 的倾斜，碗口朝上；位置略低于嘴，猫低头啃碗里的粮。
+        // 抵消 treatGroup 的倾斜，碗口朝上；碗心就是 treatPos（桌面固定点），不再埋在猫头里。
         this.snackGroup.quaternion.copy(this.treatQuat).invert();
-        this.snackGroup.position.set(-0.02, -0.14, 0.02);
+        this.snackGroup.position.set(0, 0, 0);
         const remain = clamp(this.treatAmount, 0, 1);
         this.snackKibbles.forEach((piece, index) => {
           piece.visible = remain > (index + 0.35) / (this.snackKibbles.length + 0.5);
@@ -6249,6 +6272,10 @@ export class KuroCatEngine3D {
         dt,
         idleSec: Math.max(0, t - this.sceneLastInputAt),
         inputTick: this.sceneInputTick,
+        setSleep: (on: boolean) => {
+          if (on) this.triggerSleepDemo();
+          else this.triggerWakeDemo();
+        },
       });
     }
 
@@ -6668,7 +6695,10 @@ export class KuroCatEngine3D {
     this.desk.update(dt, this.leftMouseDown, this.rightMouseDown, deskHopY, this.privacyClose, mousing);
     this.desk.deskGroup.position.y = -peek * 1.65;
     // OTools 场景扩展可以把键鼠换成自己的桌面（如推杯子场景）。
-    this.desk.deskGroup.visible = peek < 0.85 && !this.sceneExtension?.hideDesk?.();
+    // 猫粮碗放在桌面低处，藏掉键盘鼠标免得碗被键盘插进去看不见（其它场景同理）。
+    const kibbleFeeding = this.snackKind === 'kibble' && this.treatActive
+      && this.treatPhase !== 'idle' && this.treatPhase !== 'afterglow';
+    this.desk.deskGroup.visible = peek < 0.85 && !kibbleFeeding && !this.sceneExtension?.hideDesk?.();
     this.catShadow.visible = this.chromaKeyBg === null && peek < 0.35;
 
     // 4) Spine lean, hunch, squash & breathing on continuous one-piece body (+ scruff lift & pendulum!)
@@ -6836,17 +6866,33 @@ export class KuroCatEngine3D {
       const lookY = Math.tanh(dy * 1.45);
       if (this.treatPhase === 'licking') {
         const bob = Math.sin(this.treatLickPhase) * 0.068;
-        targetYaw = clamp(lookX * 0.16, -0.22, 0.22);
-        targetPitch = 0.06 + bob;
-        targetRoll = Math.sin(this.treatLickPhase * 0.5) * 0.09;
-        targetGazeX = clamp(lookX * 0.6, -0.6, 0.6);
-        targetGazeY = -0.35;
+        if (this.snackKind === 'kibble') {
+          // 猫粮碗在桌面：明显低头 + 转向右前方，眼睛盯着碗里的粮。
+          targetYaw = clamp(lookX * 0.52, -0.52, 0.52);
+          targetPitch = 0.58 + bob * 0.5;
+          targetRoll = Math.sin(this.treatLickPhase * 0.5) * 0.05;
+          targetGazeX = clamp(lookX * 0.75, -0.75, 0.75);
+          targetGazeY = -0.85;
+        } else {
+          targetYaw = clamp(lookX * 0.16, -0.22, 0.22);
+          targetPitch = 0.06 + bob;
+          targetRoll = Math.sin(this.treatLickPhase * 0.5) * 0.09;
+          targetGazeX = clamp(lookX * 0.6, -0.6, 0.6);
+          targetGazeY = -0.35;
+        }
       } else if (this.treatPhase === 'afterglow') {
         targetYaw = Math.sin(this.treatLickPhase * 0.5) * 0.11;
         targetPitch = -0.05;
         targetRoll = Math.sin(this.treatLickPhase * 0.45) * 0.12;
         targetGazeX = 0;
         targetGazeY = 0;
+      } else if (this.snackKind === 'kibble') {
+        // 看见碗就开始往下探，别等到最后一口才低头。
+        targetYaw = clamp(lookX * 0.48, -0.48, 0.48);
+        targetPitch = clamp(0.22 - lookY * 0.10, 0.06, 0.44);
+        targetRoll = clamp(lookX * 0.10, -0.16, 0.16);
+        targetGazeX = clamp(lookX * 0.95, -1, 1);
+        targetGazeY = clamp(lookY * 0.95, -1, 1);
       } else {
         targetYaw = clamp(lookX * 0.34, -0.38, 0.38);
         targetPitch = clamp(-0.04 - lookY * 0.22, -0.28, 0.20);

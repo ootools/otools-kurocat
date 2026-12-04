@@ -147,8 +147,8 @@ mod imp {
         CallNextHookEx, DispatchMessageW, GetClassNameW, GetForegroundWindow, GetMessageW,
         GetWindowTextW, SetWindowsHookExW, TranslateMessage, UnhookWindowsHookEx, HC_ACTION, HHOOK,
         KBDLLHOOKSTRUCT, MSG, MSLLHOOKSTRUCT, WH_KEYBOARD_LL, WH_MOUSE_LL, WM_KEYDOWN,
-        WM_LBUTTONDOWN, WM_LBUTTONUP, WM_MBUTTONDOWN, WM_MBUTTONUP, WM_RBUTTONDOWN, WM_RBUTTONUP,
-        WM_SYSKEYDOWN, WM_XBUTTONDOWN, WM_XBUTTONUP,
+        WM_LBUTTONDOWN, WM_LBUTTONUP, WM_MBUTTONDOWN, WM_MBUTTONUP, WM_MOUSEMOVE, WM_RBUTTONDOWN,
+        WM_RBUTTONUP, WM_SYSKEYDOWN, WM_XBUTTONDOWN, WM_XBUTTONUP,
     };
 
     /// 只按窗口标题/类名关键字猜「密码框」，不读取控件内容、不读取字符。
@@ -222,8 +222,15 @@ mod imp {
 
     unsafe extern "system" fn mouse_proc(code: i32, wparam: WPARAM, lparam: LPARAM) -> LRESULT {
         if code >= HC_ACTION as i32 && lparam != 0 {
-            let _info = &*(lparam as *const MSLLHOOKSTRUCT);
-            let (kind, button, down) = match wparam as u32 {
+            let info = &*(lparam as *const MSLLHOOKSTRUCT);
+            let event = wparam as u32;
+            if event == WM_MOUSEMOVE {
+                // 智能穿透：光标在猫身命中盒内则窗口可点，否则穿透。
+                // 该调用内部 try_lock + 只在状态变化时改样式，不会阻塞系统输入。
+                crate::smart_click::on_mouse_move(info.pt.x, info.pt.y);
+                return CallNextHookEx(null_hook(), code, wparam, lparam);
+            }
+            let (kind, button, down) = match event {
                 WM_LBUTTONDOWN => ("mouse", 1, true),
                 WM_LBUTTONUP => ("mouse", 1, false),
                 WM_RBUTTONDOWN => ("mouse", 2, true),

@@ -17,7 +17,7 @@ const FINISH_SEC = 2.5;
 /** 障碍从远处到猫面前的距离与初始速度（世界单位/秒）。 */
 const SPAWN_Z = 3.4;
 const DESPAWN_Z = -0.5;
-const BASE_SPEED = 1.55;
+const BASE_SPEED = 2.35;
 /** 左右闪避的最大幅度与触发距离。 */
 const DODGE_RANGE = 0.82;
 const THREAT_X = 0.46;
@@ -126,6 +126,8 @@ export class SkiScene implements SceneExtension {
   private readonly obstacles: Obstacle[] = [];
   private readonly home = new THREE.Vector3();
   private readonly origin = new THREE.Vector3();
+  /** 引擎 homePos 引用：滑雪闪避必须写回它，猫身才会跟着左右挪。 */
+  private homeRef: THREE.Vector3 | null = null;
   private readonly targetX = new THREE.Vector3();
   private readonly pawOut = new THREE.Vector3();
   private readonly gazeOut = new THREE.Vector3();
@@ -198,6 +200,8 @@ export class SkiScene implements SceneExtension {
       this.phase = 'wait';
       this.phaseTime = 0;
       this.hideSpray();
+      // 切走场景时归位，猫不会留在闪避到的位置。
+      this.homeRef?.copy(this.origin);
       return;
     }
     if (!was) {
@@ -307,7 +311,7 @@ export class SkiScene implements SceneExtension {
       this.spawnObstacle();
       // 偶尔左右各来一个，中间留一条缝：躲法从「单边让开」变成「找缺口穿过去」。
       if (Math.random() < 0.3) this.spawnObstacle(true);
-      this.spawnIn = Math.max(0.38, 0.85 - this.runTime * 0.012) * (0.8 + Math.random() * 0.45);
+      this.spawnIn = Math.max(0.30, 0.72 - this.runTime * 0.014) * (0.8 + Math.random() * 0.45);
     }
     for (let i = this.obstacles.length - 1; i >= 0; i--) {
       const obstacle = this.obstacles[i];
@@ -372,6 +376,7 @@ export class SkiScene implements SceneExtension {
   public step(ctx: SceneExtensionContext): void {
     if (!this.attached) {
       this.attached = true;
+      this.homeRef = ctx.home;
       this.home.copy(ctx.home);
       this.origin.copy(ctx.home);
       this.placeProps();
@@ -407,8 +412,8 @@ export class SkiScene implements SceneExtension {
         break;
       case 'ski':
         this.runTime += ctx.dt;
-        // 越滑越快，最高 2.5 倍速。
-        this.speed = BASE_SPEED + Math.min(1.7, this.runTime * 0.075);
+      // 越滑越快，最高约 2 倍起步速度。
+      this.speed = BASE_SPEED + Math.min(2.2, this.runTime * 0.115);
         this.updateDodge();
         this.updateObstacles(ctx.dt);
         if (this.runTime >= RUN_SEC) {
@@ -441,6 +446,8 @@ export class SkiScene implements SceneExtension {
     }
     this.updateHome(ctx.dt, ctx);
     this.updateSpray(ctx.dt);
+    // 闪避/颠簸都要写回引擎 homePos，否则只有雪板和道具在动、猫不动。
+    ctx.home.copy(this.home);
   }
 
   /** 双爪左右张开保持平衡；撞倒时爪子向外摊开。 */

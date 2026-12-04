@@ -5,9 +5,9 @@
  * 这跟上游截图是同一套渲染代码；音效改走本地 WebAudio 合成（不再依赖 mp3）。
  */
 import {
-  applyTheme, arrangePeekWindows, call, closeSelfPet, createPetDrag, currentPet, hideSelfPet,
-  hostInvoke, loadPeekMode, onThemeChange, resetPetPositions, savePeekMode, setClickThrough,
-  setPlatformOs, showPetMenuAt, toError, windowBounds, resetPetMenu, goPetMenuPage,
+  applyTheme, arrangePeekWindows, call, closeSelfPet, createPetDrag, createSmartClick, currentPet,
+  hideSelfPet, hostInvoke, loadPeekMode, onThemeChange, resetPetPositions, savePeekMode,
+  setClickThrough, setPlatformOs, showPetMenuAt, toError, windowBounds, resetPetMenu, goPetMenuPage,
 } from './bridge.js';
 import { installDafeiyu } from './dafeiyu-engine.js';
 import { installAgentBubble } from './agent-bubble-engine.js';
@@ -20,6 +20,7 @@ const bubbleEl = document.getElementById('agent-bubble');
 
 let driver = null;
 let bubbles = null;
+let smartClick = null;
 let state = { cat: null, settings: {} };
 let inputSeq = 0;
 let actionSeq = 0;
@@ -81,13 +82,25 @@ async function togglePauseGuard() {
   } catch (_) { /* 忽略 */ }
 }
 
+/**
+ * 统一决定鼠标穿透策略：整窗穿透设置 / 贴边时走宿主开关，其余走智能穿透
+ * （透明区穿、猫身可点）。两者互斥，避免和 native 动态样式打架。
+ */
+function syncClickThrough() {
+  const wholeWindow = !!state.settings?.clickThrough || peekMode;
+  setClickThrough(wholeWindow);
+  if (!smartClick) return;
+  if (wholeWindow) smartClick.stop();
+  else smartClick.start();
+}
+
 /** 贴边收缩：上游 2D 引擎同样有 setPeekEdge，这里只切姿态，窗口摆位交给调用方。 */
 function applyPeekMode(on, { moveWindow = false } = {}) {
   const next = Boolean(on);
   if (peekMode === next && !moveWindow) return;
   peekMode = next;
   driver?.setPeekEdge(next ? 'right' : 'none');
-  setClickThrough(next ? false : !!state.settings?.clickThrough);
+  syncClickThrough();
   bubbles?.relayout();
   if (moveWindow) {
     if (next) void arrangePeekWindows('right');
@@ -132,13 +145,18 @@ async function refreshState() {
     const settings = next.cats?.settings || {};
     state = { cat: chosen, settings };
     canvas.style.opacity = String(settings.opacity ?? 1);
+    syncClickThrough();
     if (driver) {
       driver.applySettings(settings);
       driver.setPrivacy(!!next.hook?.privacy);
     }
     // AI 编程伴侣气泡：上游原版 AgentCompanionController。
     if (bubbles && settings.showStatusBubble !== false) {
-      bubbles.sync(next.statuses || []);
+      // status::snapshot() 返回 {statuses, lastEvent}，要取里面的数组。
+      const snapshots = Array.isArray(next.statuses)
+        ? next.statuses
+        : (next.statuses?.statuses || []);
+      bubbles.sync(snapshots);
     }
     if (!hookEnsured) {
       hookEnsured = true;
@@ -329,6 +347,12 @@ menu.addEventListener('click', async (event) => {
 // ── 启动 ──────────────────────────────────────────────────────────────────
 try {
   driver = installDafeiyu(canvas);
+  // 智能穿透：dafeiyu 的 hitTest 只在贴边时命中，常态用固定中心盒覆盖猫身。
+  smartClick = createSmartClick({
+    title: PET.title,
+    canvas,
+    fixedBox: [0.18, 0.20, 0.82, 0.82],
+  });
   // 上游原版状态气泡（大肥鱼 2D 引擎同样支持）。
   bubbles = installAgentBubble({
     bubbleEl,

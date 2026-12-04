@@ -2,8 +2,8 @@
 //!
 //! OTools 宿主没有注册 tauri-plugin-window，前端调 `plugin:window|start_dragging`
 //! 之类的 IPC 命令会直接返回 command not found。插件的 native 库与宿主同进程，
-//! 因此这里直接对自定义窗口的 HWND 发 Win32 消息；非 Windows 平台退化为 no-op，
-//! 前端仍可正常绘制猫咪，只是不能拖动。
+//! 因此这里直接操作自定义窗口：Windows 用 Win32 HWND，macOS 用 AppKit NSWindow
+//! （见 macos_window.rs），其它平台退化为 no-op，前端仍可正常绘制猫咪。
 
 use serde_json::{json, Value};
 use std::sync::Mutex;
@@ -12,9 +12,10 @@ use std::sync::Mutex;
 mod platform {
     use windows_sys::Win32::Foundation::{HWND, POINT, RECT};
     use windows_sys::Win32::UI::WindowsAndMessaging::{
-        EnumWindows, FindWindowW, GetCursorPos, GetSystemMetrics, GetWindowRect, GetWindowTextLengthW,
-        GetWindowTextW, IsWindowVisible, PostMessageW, SetWindowPos, ShowWindow, SW_HIDE,
-        SWP_NOACTIVATE, SWP_NOSIZE, SWP_NOZORDER, WM_CLOSE, SM_CXSCREEN, SM_CYSCREEN,
+        EnumWindows, FindWindowW, GetCursorPos, GetSystemMetrics, GetWindowLongPtrW,
+        GetWindowRect, GetWindowTextLengthW, GetWindowTextW, IsWindowVisible, PostMessageW,
+        SetWindowLongPtrW, SetWindowPos, ShowWindow, GWL_EXSTYLE, SW_HIDE, SWP_NOACTIVATE,
+        SWP_NOSIZE, SWP_NOZORDER, WM_CLOSE, WS_EX_TRANSPARENT, SM_CXSCREEN, SM_CYSCREEN,
     };
 
     pub fn find_window(title: &str) -> Option<usize> {
@@ -82,6 +83,25 @@ mod platform {
         unsafe { PostMessageW(hwnd as HWND, WM_CLOSE, 0, 0) };
     }
 
+    /// 切换窗口的鼠标穿透（WS_EX_TRANSPARENT）。只改这一位，保留置顶等其它样式。
+    /// 用于智能穿透：光标在猫身时去掉该位（可交互），在透明区时加上（穿透到底层）。
+    pub fn set_click_through(hwnd: usize, transparent: bool) {
+        unsafe {
+            let style = GetWindowLongPtrW(hwnd as HWND, GWL_EXSTYLE);
+            if style == 0 {
+                return;
+            }
+            let next = if transparent {
+                style | WS_EX_TRANSPARENT as isize
+            } else {
+                style & !(WS_EX_TRANSPARENT as isize)
+            };
+            if next != style {
+                SetWindowLongPtrW(hwnd as HWND, GWL_EXSTYLE, next);
+            }
+        }
+    }
+
     pub fn screen_size() -> (i32, i32) {
         unsafe { (GetSystemMetrics(SM_CXSCREEN), GetSystemMetrics(SM_CYSCREEN)) }
     }
@@ -145,7 +165,12 @@ mod platform {
     }
 }
 
-#[cfg(not(windows))]
+// macOS：插件 native 与宿主同进程，直接走 AppKit 的 NSWindow 找窗 + setFrameOrigin:。
+// 宿主没有注册 tauri-plugin-window，也没有「移动自定义插件窗口」命令，前端兜底必然失效。
+#[cfg(target_os = "macos")]
+use crate::macos_window as platform;
+
+#[cfg(not(any(windows, target_os = "macos")))]
 mod platform {
     pub fn find_window(_title: &str) -> Option<usize> {
         None
@@ -165,6 +190,7 @@ mod platform {
         true
     }
     pub fn close(_hwnd: usize) {}
+    pub fn set_click_through(_hwnd: usize, _transparent: bool) {}
     pub fn screen_size() -> (i32, i32) {
         (1920, 1080)
     }
@@ -379,6 +405,25 @@ pub fn bounds(title: &str) -> Result<Value, String> {
         "h": h,
         "screen": { "w": sw, "h": sh },
     }))
+}
+
+/// 智能穿透内部用：返回 (left, top, w, h)，找不到窗口时 w/h 为 0。
+pub(crate) fn bounds_of(title: &str) -> (i32, i32, i32, i32) {
+    match platform::find_window(title) {
+        Some(hwnd) => {
+            let (x, y) = platform::origin(hwnd);
+            let (w, h) = platform::size(hwnd);
+            (x, y, w, h)
+        }
+        None => (0, 0, 0, 0),
+    }
+}
+
+/// 智能穿透内部用：按窗口标题切换鼠标穿透样式。找不到窗口时静默跳过。
+pub(crate) fn set_click_through(title: &str, transparent: bool) {
+    if let Some(hwnd) = platform::find_window(title) {
+        platform::set_click_through(hwnd, transparent);
+    }
 }
 
 /// 查询光标相对宠物窗口的位置，供前端驱动上游引擎的 onWindowCursor（眼睛跟随）。

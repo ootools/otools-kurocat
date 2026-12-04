@@ -46153,10 +46153,11 @@ var KuroCatEngine3D = class {
   placeHeadAndCollar() {
     const wHead = this.spineWeight(HEAD_CY);
     const sHead = this.sinkWeight(HEAD_CY);
+    const kibbleDip = this.snackKind === "kibble" && this.treatActive && this.treatPhase !== "idle" && this.treatPhase !== "afterglow" ? clamp3((this.headRot.pitch - 0.1) / 0.45, 0, 1) : 0;
     this.headMount.position.set(
       this.bend.x * wHead,
-      HEAD_CY * (1 - this.bend.squash * sHead),
-      this.bend.z * wHead
+      HEAD_CY * (1 - this.bend.squash * sHead) - 0.22 * kibbleDip,
+      this.bend.z * wHead + 0.06 * kibbleDip
     );
     this.headMount.rotation.set(this.headRot.pitch, this.headRot.yaw, this.headRot.roll, "YXZ");
     if (!this.collarGroup.visible) return;
@@ -48313,25 +48314,26 @@ var KuroCatEngine3D = class {
     fish.add(body, tail);
     fish.visible = false;
     const bowl = new Group();
-    const bowlBody = new Mesh(new CylinderGeometry(0.16, 0.115, 0.072, 20), bowlMat);
+    const bowlBody = new Mesh(new CylinderGeometry(0.24, 0.17, 0.1, 24), bowlMat);
     bowlBody.renderOrder = 31;
-    const bowlBase = new Mesh(new CylinderGeometry(0.115, 0.115, 0.012, 20), bowlMat);
-    bowlBase.position.y = -0.04;
+    const bowlBase = new Mesh(new CylinderGeometry(0.17, 0.17, 0.014, 24), bowlMat);
+    bowlBase.position.y = -0.055;
     bowlBase.renderOrder = 31;
-    const inner = new Mesh(new CircleGeometry(0.145, 20), bowlInnerMat);
+    const inner = new Mesh(new CircleGeometry(0.215, 24), bowlInnerMat);
     inner.rotation.x = -Math.PI / 2;
-    inner.position.y = 0.035;
+    inner.position.y = 0.049;
     inner.renderOrder = 32;
-    const rim = new Mesh(new TorusGeometry(0.158, 0.012, 8, 24), bowlInnerMat);
+    const rim = new Mesh(new TorusGeometry(0.235, 0.016, 8, 28), bowlInnerMat);
     rim.rotation.x = Math.PI / 2;
-    rim.position.y = 0.037;
+    rim.position.y = 0.052;
     rim.renderOrder = 33;
     bowl.add(bowlBody, bowlBase, inner, rim);
-    const kibbleGeo = new DodecahedronGeometry(0.022, 0);
-    for (let i = 0; i < 7; i += 1) {
+    const kibbleGeo = new DodecahedronGeometry(0.03, 0);
+    for (let i = 0; i < 9; i += 1) {
       const piece = new Mesh(kibbleGeo, kibbleMat);
-      const angle = i / 7 * Math.PI * 2;
-      piece.position.set(Math.cos(angle) * 0.075, 0.045, Math.sin(angle) * 0.065);
+      const angle = i / 9 * Math.PI * 2;
+      const ring = i % 3 === 0 ? 0.055 : 0.125;
+      piece.position.set(Math.cos(angle) * ring, 0.065, Math.sin(angle) * ring);
       piece.rotation.set(angle, angle * 0.7, 0);
       piece.renderOrder = 34;
       this.snackKibbles.push(piece);
@@ -48389,7 +48391,14 @@ var KuroCatEngine3D = class {
     let squeezingNow = this.treatSqueezing;
     if (this.treatAutoDemo) {
       const autoSec = (performance.now() - this.treatAutoStartMs) / 1e3;
-      if (this.treatPhase === "afterglow") {
+      if (this.snackKind === "kibble") {
+        this.treatGoalPos.set(
+          this.homePos.x + 0.72,
+          0.06,
+          this.homePos.z + 0.82
+        );
+        squeezingNow = this.treatPhase !== "afterglow";
+      } else if (this.treatPhase === "afterglow") {
         squeezingNow = false;
       } else if (autoSec < 0.85) {
         const u = autoSec / 0.85;
@@ -48439,7 +48448,7 @@ var KuroCatEngine3D = class {
       this.treatGoalPos.x - this.treatMouthWorld.x,
       this.treatGoalPos.y - mouthTargetY
     );
-    const nearMouth = distToMouth < 0.62;
+    const nearMouth = this.snackKind === "kibble" ? this.treatPos.distanceTo(this.treatGoalPos) < 0.22 : distToMouth < 0.62;
     if (this.treatPhase === "afterglow") {
       if (t2 >= this.treatAfterglowUntil) {
         if (this.treatAutoDemo && this.snackKind === "none") {
@@ -48456,9 +48465,11 @@ var KuroCatEngine3D = class {
       this.treatPhase = "licking";
       this.treatNearTime = 0;
       this.treatSwatUntil = -100;
-      this.treatGoalPos.x = mix(this.treatGoalPos.x, this.treatMouthWorld.x + 0.01, 0.72);
-      this.treatGoalPos.y = mix(this.treatGoalPos.y, mouthTargetY, 0.76);
-      this.treatGoalPos.z = feedZ;
+      if (this.snackKind !== "kibble") {
+        this.treatGoalPos.x = mix(this.treatGoalPos.x, this.treatMouthWorld.x + 0.01, 0.72);
+        this.treatGoalPos.y = mix(this.treatGoalPos.y, mouthTargetY, 0.76);
+        this.treatGoalPos.z = feedZ;
+      }
       this.treatAmount = Math.max(0, this.treatAmount - dt * 0.235);
       this.treatLickPhase = (this.treatLickPhase + dt * 15.8) % (Math.PI * 200);
       const lickCycle = Math.floor(this.treatLickPhase / (Math.PI * 2));
@@ -48595,7 +48606,7 @@ var KuroCatEngine3D = class {
         }
       } else {
         this.snackGroup.quaternion.copy(this.treatQuat).invert();
-        this.snackGroup.position.set(-0.02, -0.14, 0.02);
+        this.snackGroup.position.set(0, 0, 0);
         const remain = clamp3(this.treatAmount, 0, 1);
         this.snackKibbles.forEach((piece, index) => {
           piece.visible = remain > (index + 0.35) / (this.snackKibbles.length + 0.5);
@@ -48769,7 +48780,11 @@ var KuroCatEngine3D = class {
         elapsed: t2,
         dt,
         idleSec: Math.max(0, t2 - this.sceneLastInputAt),
-        inputTick: this.sceneInputTick
+        inputTick: this.sceneInputTick,
+        setSleep: (on) => {
+          if (on) this.triggerSleepDemo();
+          else this.triggerWakeDemo();
+        }
       });
     }
     const az = this.sOrbitAz.step(this.orbitAzimuthTarget, dt) * Math.PI / 180;
@@ -49090,7 +49105,8 @@ var KuroCatEngine3D = class {
     }
     this.desk.update(dt, this.leftMouseDown, this.rightMouseDown, deskHopY, this.privacyClose, mousing);
     this.desk.deskGroup.position.y = -peek * 1.65;
-    this.desk.deskGroup.visible = peek < 0.85 && !this.sceneExtension?.hideDesk?.();
+    const kibbleFeeding = this.snackKind === "kibble" && this.treatActive && this.treatPhase !== "idle" && this.treatPhase !== "afterglow";
+    this.desk.deskGroup.visible = peek < 0.85 && !kibbleFeeding && !this.sceneExtension?.hideDesk?.();
     this.catShadow.visible = this.chromaKeyBg === null && peek < 0.35;
     const typingActive = t2 - this.lastKey < 0.65 || this.paws.L.down || this.paws.R.down;
     const striking = this.paws.L.down && (!this.paws.R.down || this.paws.L.t0 >= this.paws.R.t0) ? this.paws.L : this.paws.R.down ? this.paws.R : null;
@@ -49208,17 +49224,31 @@ var KuroCatEngine3D = class {
       const lookY = Math.tanh(dy * 1.45);
       if (this.treatPhase === "licking") {
         const bob = Math.sin(this.treatLickPhase) * 0.068;
-        targetYaw = clamp3(lookX * 0.16, -0.22, 0.22);
-        targetPitch = 0.06 + bob;
-        targetRoll = Math.sin(this.treatLickPhase * 0.5) * 0.09;
-        targetGazeX = clamp3(lookX * 0.6, -0.6, 0.6);
-        targetGazeY = -0.35;
+        if (this.snackKind === "kibble") {
+          targetYaw = clamp3(lookX * 0.52, -0.52, 0.52);
+          targetPitch = 0.58 + bob * 0.5;
+          targetRoll = Math.sin(this.treatLickPhase * 0.5) * 0.05;
+          targetGazeX = clamp3(lookX * 0.75, -0.75, 0.75);
+          targetGazeY = -0.85;
+        } else {
+          targetYaw = clamp3(lookX * 0.16, -0.22, 0.22);
+          targetPitch = 0.06 + bob;
+          targetRoll = Math.sin(this.treatLickPhase * 0.5) * 0.09;
+          targetGazeX = clamp3(lookX * 0.6, -0.6, 0.6);
+          targetGazeY = -0.35;
+        }
       } else if (this.treatPhase === "afterglow") {
         targetYaw = Math.sin(this.treatLickPhase * 0.5) * 0.11;
         targetPitch = -0.05;
         targetRoll = Math.sin(this.treatLickPhase * 0.45) * 0.12;
         targetGazeX = 0;
         targetGazeY = 0;
+      } else if (this.snackKind === "kibble") {
+        targetYaw = clamp3(lookX * 0.48, -0.48, 0.48);
+        targetPitch = clamp3(0.22 - lookY * 0.1, 0.06, 0.44);
+        targetRoll = clamp3(lookX * 0.1, -0.16, 0.16);
+        targetGazeX = clamp3(lookX * 0.95, -1, 1);
+        targetGazeY = clamp3(lookY * 0.95, -1, 1);
       } else {
         targetYaw = clamp3(lookX * 0.34, -0.38, 0.38);
         targetPitch = clamp3(-0.04 - lookY * 0.22, -0.28, 0.2);
@@ -51729,7 +51759,7 @@ var RUN_SEC = 26;
 var FINISH_SEC = 2.5;
 var SPAWN_Z = 3.4;
 var DESPAWN_Z = -0.5;
-var BASE_SPEED = 1.55;
+var BASE_SPEED = 2.35;
 var DODGE_RANGE = 0.82;
 var THREAT_X = 0.46;
 var THREAT_Z_NEAR = 2.6;
@@ -51821,6 +51851,8 @@ var SkiScene = class {
   obstacles = [];
   home = new Vector3();
   origin = new Vector3();
+  /** 引擎 homePos 引用：滑雪闪避必须写回它，猫身才会跟着左右挪。 */
+  homeRef = null;
   targetX = new Vector3();
   pawOut = new Vector3();
   gazeOut = new Vector3();
@@ -51890,6 +51922,7 @@ var SkiScene = class {
       this.phase = "wait";
       this.phaseTime = 0;
       this.hideSpray();
+      this.homeRef?.copy(this.origin);
       return;
     }
     if (!was) {
@@ -51986,7 +52019,7 @@ var SkiScene = class {
     if (this.spawnIn <= 0 && this.phase === "ski") {
       this.spawnObstacle();
       if (Math.random() < 0.3) this.spawnObstacle(true);
-      this.spawnIn = Math.max(0.38, 0.85 - this.runTime * 0.012) * (0.8 + Math.random() * 0.45);
+      this.spawnIn = Math.max(0.3, 0.72 - this.runTime * 0.014) * (0.8 + Math.random() * 0.45);
     }
     for (let i = this.obstacles.length - 1; i >= 0; i--) {
       const obstacle = this.obstacles[i];
@@ -52046,6 +52079,7 @@ var SkiScene = class {
   step(ctx) {
     if (!this.attached) {
       this.attached = true;
+      this.homeRef = ctx.home;
       this.home.copy(ctx.home);
       this.origin.copy(ctx.home);
       this.placeProps();
@@ -52079,7 +52113,7 @@ var SkiScene = class {
         break;
       case "ski":
         this.runTime += ctx.dt;
-        this.speed = BASE_SPEED + Math.min(1.7, this.runTime * 0.075);
+        this.speed = BASE_SPEED + Math.min(2.2, this.runTime * 0.115);
         this.updateDodge();
         this.updateObstacles(ctx.dt);
         if (this.runTime >= RUN_SEC) {
@@ -52112,6 +52146,7 @@ var SkiScene = class {
     }
     this.updateHome(ctx.dt, ctx);
     this.updateSpray(ctx.dt);
+    ctx.home.copy(this.home);
   }
   /** 双爪左右张开保持平衡；撞倒时爪子向外摊开。 */
   pawTarget(side) {
@@ -52567,7 +52602,10 @@ var SleepScene = class {
   zzzAge = [0, 0.45, 0.9];
   home = new Vector3();
   origin = new Vector3();
+  pawOut = new Vector3();
   gazeOut = new Vector3();
+  /** 引擎的 homePos 引用：必须改它才能真正驱动猫下沉/钻窝。 */
+  homeRef = null;
   attached = false;
   pendingEnable = false;
   enabled = false;
@@ -52580,36 +52618,39 @@ var SleepScene = class {
   turnFrom = 0;
   turnTo = 0;
   sleepTime = 0;
+  /** 是否借用了上游原版睡眠姿态；切走场景时要还回去。 */
+  sleepForced = false;
   constructor() {
-    const shellMat = new MeshBasicMaterial({ color: "#b58a5e" });
+    const shellMat = new MeshBasicMaterial({ color: "#b58a5e", side: DoubleSide });
     const rimMat = new MeshBasicMaterial({ color: "#8e6842" });
-    const shell = new Mesh(new TorusGeometry(0.72, 0.19, 12, 32), shellMat);
+    const shell = new Mesh(new TorusGeometry(1.18, 0.26, 12, 36), shellMat);
     shell.rotation.x = -Math.PI / 2;
-    shell.position.y = 0.17;
-    shell.scale.set(1, 0.75, 0.82);
+    shell.position.y = 0.28;
+    shell.scale.set(1, 0.82, 1);
     this.nest.add(shell);
     const front = new Mesh(
-      new CylinderGeometry(0.7, 0.7, 0.24, 24, 1, true, 0, Math.PI),
+      new CylinderGeometry(1.16, 1.16, 0.62, 32, 1, true, -Math.PI / 2, Math.PI),
       shellMat
     );
-    front.position.set(0, 0.12, 0.05);
+    front.position.y = 0.31;
     front.scale.z = 0.82;
     this.nest.add(front);
-    const lip = new Mesh(new TorusGeometry(0.69, 0.028, 8, 28), rimMat);
+    const lip = new Mesh(new TorusGeometry(1.16, 0.045, 8, 36, Math.PI), rimMat);
     lip.rotation.x = -Math.PI / 2;
-    lip.position.y = 0.25;
+    lip.rotation.z = -Math.PI / 2;
+    lip.position.y = 0.62;
     lip.scale.z = 0.82;
     this.nest.add(lip);
     const pillowMat = new MeshBasicMaterial({ color: "#e8d7bd" });
-    const pillow = new Mesh(new SphereGeometry(0.58, 20, 12), pillowMat);
-    pillow.scale.set(1, 0.17, 0.76);
-    pillow.position.y = 0.1;
+    const pillow = new Mesh(new SphereGeometry(0.92, 20, 12), pillowMat);
+    pillow.scale.set(1, 0.13, 0.78);
+    pillow.position.y = 0.18;
     this.pillow = pillow;
     this.nest.add(pillow);
     const blanketMat = new MeshBasicMaterial({ color: "#8fb0c8", side: DoubleSide });
     for (let i = 0; i < 3; i++) {
-      const fold = new Mesh(new BoxGeometry(0.34, 0.018, 0.22), blanketMat);
-      fold.position.set(-0.36 + i * 0.06, 0.14 + i * 0.012, 0.28);
+      const fold = new Mesh(new BoxGeometry(0.46, 0.022, 0.3), blanketMat);
+      fold.position.set(-0.58 + i * 0.08, 0.44 + i * 0.014, 0.86);
       fold.rotation.y = 0.2 + i * 0.15;
       this.blanket.add(fold);
     }
@@ -52634,6 +52675,7 @@ var SleepScene = class {
       this.phaseTime = 0;
       for (const z of this.zzz) z.visible = false;
       this.home.y = 0;
+      this.homeRef?.copy(this.origin);
       return;
     }
     if (!was) {
@@ -52662,6 +52704,7 @@ var SleepScene = class {
     this.turnTo = 0;
     this.home.copy(this.origin);
     for (const z of this.zzz) z.visible = false;
+    this.sleepForced = false;
   }
   updateZzz(ctx) {
     const visible = this.phase === "sleep";
@@ -52673,9 +52716,9 @@ var SleepScene = class {
       if (this.zzzAge[i] > 3.2) this.zzzAge[i] -= 3.2;
       const u = this.zzzAge[i] / 3.2;
       z.position.set(
-        this.home.x + 0.3 + u * 0.16 + Math.sin(u * 5 + i) * 0.03,
-        0.8 + u * 0.62,
-        this.home.z + 0.1
+        this.home.x + 0.42 + u * 0.2 + Math.sin(u * 5 + i) * 0.03,
+        1.35 + u * 0.66,
+        this.home.z + 0.16
       );
       z.material.opacity = 0.75 * Math.sin(Math.PI * u);
     }
@@ -52683,6 +52726,7 @@ var SleepScene = class {
   step(ctx) {
     if (!this.attached) {
       this.attached = true;
+      this.homeRef = ctx.home;
       this.home.copy(ctx.home);
       this.origin.copy(ctx.home);
       this.nest.position.set(this.origin.x, 0, this.origin.z + 0.06);
@@ -52693,10 +52737,18 @@ var SleepScene = class {
       }
       return;
     }
-    if (!this.enabled) return;
+    if (!this.enabled) {
+      if (this.sleepForced) {
+        ctx.setSleep?.(false);
+        this.sleepForced = false;
+      }
+      return;
+    }
     const inputHappened = this.lastInputTick >= 0 && ctx.inputTick !== this.lastInputTick;
     this.lastInputTick = ctx.inputTick;
     if (inputHappened && this.phase === "sleep") {
+      ctx.setSleep?.(false);
+      this.sleepForced = false;
       this.phase = "startle";
       this.phaseTime = 0;
       this.nextAt = ctx.idleSec + IDLE_TRIGGER_SEC7;
@@ -52711,10 +52763,13 @@ var SleepScene = class {
         }
         break;
       case "nestle": {
-        const u = Math.min(1, this.phaseTime / 1.4);
-        this.home.x = MathUtils.lerp(this.origin.x, this.origin.x - 0.06, u);
-        this.home.y = -0.035 * u;
+        const u = Math.min(1, this.phaseTime / 1.8);
+        this.home.x = MathUtils.lerp(this.origin.x, this.origin.x - 0.1, u);
+        this.home.y = -0.38 * u;
+        this.home.z = MathUtils.lerp(this.origin.z, this.origin.z - 0.1, u);
         if (u >= 1) {
+          ctx.setSleep?.(true);
+          this.sleepForced = true;
           this.phase = "sleep";
           this.phaseTime = 0;
           this.sleepTime = 0;
@@ -52724,7 +52779,7 @@ var SleepScene = class {
       }
       case "sleep": {
         this.sleepTime += ctx.dt;
-        const breath = Math.sin(ctx.elapsed * 1.7) * 0.014;
+        const breath = Math.sin(ctx.elapsed * 1.7) * 0.018;
         if (this.sleepTime >= this.nextTurn) {
           this.turnFrom = this.turnOffset;
           this.turnTo = (Math.random() * 2 - 1) * 0.09;
@@ -52733,14 +52788,15 @@ var SleepScene = class {
         }
         const turning = Math.min(1, this.phaseTime / 1.6);
         this.turnOffset = MathUtils.lerp(this.turnFrom, this.turnTo, turning * turning * (3 - 2 * turning));
-        this.home.x = this.origin.x - 0.06 + this.turnOffset;
-        this.home.y = -0.035 + breath;
-        this.pillow.scale.y = 0.17 + breath * 0.35;
+        this.home.x = this.origin.x - 0.1 + this.turnOffset;
+        this.home.y = -0.38 + breath;
+        this.home.z = this.origin.z - 0.1;
+        this.pillow.scale.y = 0.13 + breath * 0.35;
         break;
       }
       case "startle": {
         const u = Math.min(1, this.phaseTime / WAKE_SEC);
-        this.home.y = -0.035 + 0.13 * Math.sin(Math.PI * u);
+        this.home.y = -0.38 + 0.2 * Math.sin(Math.PI * u);
         if (u >= 1) {
           this.phase = "sleep";
           this.phaseTime = 0;
@@ -52750,15 +52806,24 @@ var SleepScene = class {
       }
     }
     this.updateZzz(ctx);
+    ctx.home.copy(this.home);
   }
-  /** 睡着时不给爪子目标，让上游用原版收爪/蜷缩姿态。 */
-  pawTarget() {
-    return null;
+  /** 两只前爪收到胸前窝沿内，配合下沉做出蜷缩姿态。 */
+  pawTarget(side) {
+    if (!this.enabled || this.phase === "wait") return null;
+    const dir = side === "L" ? -1 : 1;
+    const tuck = this.phase === "nestle" ? Math.min(1, this.phaseTime / 1.8) : this.phase === "startle" ? 0.35 : 1;
+    this.pawOut.set(
+      this.home.x + dir * MathUtils.lerp(0.34, 0.18, tuck),
+      MathUtils.lerp(0.34, 0.3, tuck),
+      this.home.z + MathUtils.lerp(0.62, 0.34, tuck)
+    );
+    return this.pawOut;
   }
-  /** 睡着了不看鼠标，视线交给上游的默认闭眼行为。 */
+  /** 睡着时视线落在窝沿，不看鼠标。 */
   gazeTarget() {
-    if (!this.enabled || this.phase !== "sleep") return null;
-    this.gazeOut.set(this.home.x, 0.24, this.home.z + 0.35);
+    if (!this.enabled || this.phase === "wait") return null;
+    this.gazeOut.set(this.home.x, 0.34, this.home.z + 0.45);
     return this.gazeOut;
   }
 };
@@ -52786,6 +52851,8 @@ var LaserScene = class {
   from = new Vector3();
   home = new Vector3();
   origin = new Vector3();
+  /** 引擎的 homePos 引用：只有写回它，猫才会真的跟着红点跑。 */
+  homeRef = null;
   pawOut = new Vector3();
   gazeOut = new Vector3();
   attached = false;
@@ -52836,6 +52903,7 @@ var LaserScene = class {
       this.phase = "wait";
       this.phaseTime = 0;
       this.home.y = 0;
+      this.homeRef?.copy(this.origin);
       return;
     }
     if (!was) {
@@ -52879,6 +52947,7 @@ var LaserScene = class {
   step(ctx) {
     if (!this.attached) {
       this.attached = true;
+      this.homeRef = ctx.home;
       this.home.copy(ctx.home);
       this.origin.copy(ctx.home);
       this.group.position.set(this.origin.x, 0, this.origin.z + 0.75);
@@ -52948,6 +53017,7 @@ var LaserScene = class {
     } else {
       this.home.y *= 0.85;
     }
+    ctx.home.copy(this.home);
   }
   /** 扑击时朝红点方向伸爪，平时轻微张开。 */
   pawTarget(side) {
@@ -52978,9 +53048,9 @@ var PERCH_VAR_SEC = 4;
 var DESCEND_SEC = 2.2;
 var FREEZE_SEC4 = 1.2;
 var CLIMB_TOP = 0.78;
-var TREE_DX = -0.4;
-var TREE_DZ = 0.52;
-var HUG_OFFSET = 0.24;
+var TREE_DX = -0.62;
+var TREE_DZ = 0.86;
+var HUG_OFFSET = 0.56;
 var CLIMB_STEPS = 3;
 function smooth6(u) {
   const x = Math.max(0, Math.min(1, u));
@@ -52992,36 +53062,40 @@ function mat2(color) {
 function makeTree() {
   const tree = new Group();
   const bark = mat2("#8a623c");
-  const trunkH = 1.72;
-  const trunk = new Mesh(new CylinderGeometry(0.115, 0.175, trunkH, 12), bark);
+  const trunkH = 2.3;
+  const trunk = new Mesh(new CylinderGeometry(0.14, 0.22, trunkH, 12), bark);
   trunk.position.y = trunkH / 2;
   tree.add(trunk);
   const ringMat = mat2("#6f4d2e");
-  for (let i = 0; i < 5; i++) {
+  for (let i = 0; i < 7; i++) {
     const y = 0.26 + i * 0.29;
-    const r = 0.16 - i * 9e-3;
+    const r = 0.21 - i * 9e-3;
     const ring = new Mesh(new TorusGeometry(r, 0.014, 6, 14), ringMat);
     ring.rotation.x = -Math.PI / 2;
     ring.position.y = y;
     tree.add(ring);
   }
   const branchMat = mat2("#7d5734");
-  const rightBranch = new Mesh(new CylinderGeometry(0.05, 0.08, 0.72, 8), branchMat);
-  rightBranch.position.set(0.28, 1.32, 0.02);
+  const perch = new Mesh(new CylinderGeometry(0.075, 0.095, 0.74, 8), branchMat);
+  perch.position.set(0.3, 0.86, 0.04);
+  perch.rotation.z = -Math.PI / 2;
+  tree.add(perch);
+  const rightBranch = new Mesh(new CylinderGeometry(0.05, 0.08, 0.78, 8), branchMat);
+  rightBranch.position.set(0.3, 1.72, 0.02);
   rightBranch.rotation.z = -Math.PI / 4.2;
   tree.add(rightBranch);
-  const leftBranch = new Mesh(new CylinderGeometry(0.045, 0.075, 0.66, 8), branchMat);
-  leftBranch.position.set(-0.26, 1.5, -0.04);
+  const leftBranch = new Mesh(new CylinderGeometry(0.045, 0.075, 0.72, 8), branchMat);
+  leftBranch.position.set(-0.3, 1.88, -0.04);
   leftBranch.rotation.z = Math.PI / 3.6;
   tree.add(leftBranch);
   const leafMats = [mat2("#3f9d5c"), mat2("#4fb06b"), mat2("#348a50")];
   const leafSpots = [
-    [-0.3, 1.66, 0.02, 0.26],
-    [-0.5, 1.8, -0.06, 0.22],
-    [-0.56, 1.78, -0.04, 0.25],
-    [-0.38, 1.98, 0.04, 0.2],
-    [-0.08, 2.06, 0, 0.28],
-    [0.1, 2, -0.06, 0.2]
+    [-0.34, 2.02, 0.02, 0.26],
+    [-0.56, 2.2, -0.06, 0.22],
+    [-0.62, 2.16, -0.04, 0.25],
+    [-0.42, 2.38, 0.04, 0.2],
+    [-0.1, 2.46, 0, 0.28],
+    [0.12, 2.36, -0.06, 0.2]
   ];
   leafSpots.forEach(([x, y, z, r], i) => {
     const leaf = new Mesh(
@@ -53054,6 +53128,8 @@ var TreeClimbScene = class {
   home = new Vector3();
   origin = new Vector3();
   treePos = new Vector3();
+  /** 引擎的 homePos 引用：场景必须改它才能真正驱动猫的位置。 */
+  homeRef = null;
   pawOut = new Vector3();
   gazeOut = new Vector3();
   attached = false;
@@ -53080,6 +53156,7 @@ var TreeClimbScene = class {
       this.group.visible = false;
       this.resetRound();
       this.home.y = 0;
+      this.homeRef?.copy(this.origin);
       return;
     }
     if (!was) {
@@ -53114,6 +53191,7 @@ var TreeClimbScene = class {
   step(ctx) {
     if (!this.attached) {
       this.attached = true;
+      this.homeRef = ctx.home;
       this.home.copy(ctx.home);
       this.origin.copy(ctx.home);
       this.treePos.set(this.origin.x + TREE_DX, 0, this.origin.z + TREE_DZ);
@@ -53145,7 +53223,7 @@ var TreeClimbScene = class {
       case "approach": {
         const u = smooth6(this.phaseTime / APPROACH_SEC);
         this.home.x = MathUtils.lerp(this.origin.x, hugX, u);
-        this.home.z = MathUtils.lerp(this.origin.z, this.treePos.z + 0.04, u);
+        this.home.z = MathUtils.lerp(this.origin.z, this.treePos.z - 0.08, u);
         this.home.y = 0;
         if (u >= 1) this.goClimb();
         break;
@@ -53159,7 +53237,7 @@ var TreeClimbScene = class {
         const rise = within < 0.72 ? smooth6(within / 0.72) / CLIMB_STEPS : 1 / CLIMB_STEPS;
         this.home.y = (base + Math.min(rise, 1 / CLIMB_STEPS)) * CLIMB_TOP;
         this.home.x = hugX + Math.sin(raw * Math.PI * 2) * 0.012;
-        this.home.z = this.treePos.z + 0.04 + Math.sin(raw * Math.PI * 4) * 0.015;
+        this.home.z = this.treePos.z - 0.08 + Math.sin(raw * Math.PI * 4) * 0.015;
         if (raw >= 1) {
           this.phase = "perch";
           this.phaseTime = 0;
@@ -53182,7 +53260,7 @@ var TreeClimbScene = class {
         const u = smooth6(this.phaseTime / DESCEND_SEC);
         this.home.y = CLIMB_TOP * (1 - u);
         this.home.x = MathUtils.lerp(hugX, this.origin.x, u);
-        this.home.z = MathUtils.lerp(this.treePos.z + 0.04, this.origin.z, u);
+        this.home.z = MathUtils.lerp(this.treePos.z - 0.08, this.origin.z, u);
         if (u >= 1) {
           this.phase = "wait";
           this.phaseTime = 0;
@@ -53202,6 +53280,7 @@ var TreeClimbScene = class {
         break;
       }
     }
+    ctx.home.copy(this.home);
   }
   /** 爬升/下树时左右爪交替扒树干；蹲树杈时前爪搭在枝上。 */
   pawTarget(side) {
@@ -53210,7 +53289,7 @@ var TreeClimbScene = class {
       const lead = this.climbStep % 2 === 0 ? "R" : "L";
       const reach = side === lead ? 0.1 : 0.02;
       this.pawOut.set(
-        this.treePos.x + 0.06 + reach,
+        this.treePos.x + 0.2 + reach,
         Math.max(0.2, this.home.y + 0.24),
         this.treePos.z + 0.1
       );
@@ -53218,7 +53297,7 @@ var TreeClimbScene = class {
     }
     if (this.phase === "perch") {
       this.pawOut.set(
-        this.treePos.x + 0.2,
+        this.treePos.x + 0.36,
         this.home.y + 0.1,
         this.treePos.z + 0.18
       );
