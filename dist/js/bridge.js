@@ -608,6 +608,17 @@ export function createSmartClick({ title, canvas, hitTest, fixedBox, getEnabled 
   const useHost = !!(api && typeof api.clickThrough === 'function' && typeof api.info === 'function');
   let infoCache = null;
   let infoAt = 0;
+  // 菜单打开期间必须让整个窗口可交互：光标在菜单上时已经离开猫身命中盒，
+  // 智能穿透会把窗口设成穿透，菜单就点不动、二级菜单也悬停不出来。
+  let suspended = false;
+
+  async function forceInteractive() {
+    if (useHost) {
+      await api.clickThrough(false).catch(() => {});
+      return;
+    }
+    await call('kuro_smart_click_enable', { enabled: false }).catch(() => {});
+  }
 
   async function tickHost() {
     const want = typeof getEnabled === 'function' ? !!getEnabled() : true;
@@ -660,7 +671,7 @@ export function createSmartClick({ title, canvas, hitTest, fixedBox, getEnabled 
 
   return {
     start() {
-      if (timer) return;
+      if (timer || suspended) return;
       lastPaint = '';
       enabled = false;
       void tick();
@@ -678,6 +689,24 @@ export function createSmartClick({ title, canvas, hitTest, fixedBox, getEnabled 
         return;
       }
       void call('kuro_smart_click_enable', { enabled: false }).catch(() => {});
+    },
+    /** 菜单/二级菜单打开期间挂起：停掉轮询并强制窗口可交互。 */
+    suspend() {
+      if (suspended) return;
+      suspended = true;
+      if (timer) {
+        clearInterval(timer);
+        timer = null;
+      }
+      enabled = false;
+      void forceInteractive();
+    },
+    resume() {
+      // 只清挂起标记，是否重新开启由调用方按当前设置走 syncClickThrough 决定。
+      suspended = false;
+    },
+    get suspended() {
+      return suspended;
     },
   };
 }

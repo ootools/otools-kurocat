@@ -580,6 +580,16 @@ try {
     canvas,
     hitTest: (clientX, clientY) => !!driver?.hitTest?.(clientX, clientY),
   });
+  // 菜单打开时挂起智能穿透：光标移到菜单上已经离开猫身命中盒，不挂起的话
+  // 窗口会被设成穿透，一级菜单点不动、二级菜单也悬停不出来。
+  new MutationObserver(() => {
+    if (menu.hidden) {
+      smartClick?.resume?.();
+      syncClickThrough();
+    } else {
+      smartClick?.suspend?.();
+    }
+  }).observe(menu, { attributes: true, attributeFilter: ['hidden'] });
   // 上游原版状态气泡：target 复用 driver 的动作与虚拟打字。
   bubbles = installAgentBubble({
     bubbleEl,
