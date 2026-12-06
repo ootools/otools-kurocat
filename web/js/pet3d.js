@@ -3,11 +3,11 @@
  */
 import {
   applyTheme, arrangePeekWindows, call, closeSelfPet, createPetDrag, createSmartClick, currentPet,
-  hideSelfPet, hostInvoke, loadPeekMode, onThemeChange, openPet, petWindowGeometry,
-  raiseWindow, resetPetPositions, roamWindowStep, setAlwaysOnTop, setClickThrough, setPeekMode,
+  effectivePeekMode, hideSelfPet, hostInvoke, onThemeChange, openPet, petWindowGeometry,
+  raiseWindow, resetPetPositions, roamWindowStep, setAlwaysOnTop, setCatPeekMode, setClickThrough,
   setPlatformOs, showPetMenuAt, showSelfPet, toError,
   windowBounds, resetPetMenu, goPetMenuPage,
-} from './bridge.js?v=5';
+} from './bridge.js?v=7';
 import { installPet3D } from './pet3d-engine.js';
 import { installAgentBubble } from './agent-bubble-engine.js';
 
@@ -48,6 +48,10 @@ const drag = createPetDrag({
     const skip = dragStartedPeeking;
     dragStartedPeeking = false;
     if (!skip) void autoPeekAtEdge();
+    else void arrangePeekWindows('right', {}, {
+      renderScale: state.settings?.scale,
+      excludeCats: [PET.catId],
+    });
   },
 });
 let hookEnsured = false;
@@ -113,17 +117,19 @@ async function refreshState() {
       }
       return;
     }
-    // 贴边状态只在第一次拿到设置时同步一次。
-    // 每次都同步会和「用户刚拖出贴边」打架：本地已关、设置还是旧值 → 又被贴回去，
-    // 表现就是猫在贴边/常态之间每 1.5s 闪一次。
+    // 逐猫贴边：覆盖优先，没设过才跟随全局。状态写回 native 后，其它猫窗下次
+    // 轮询就能看到；因为本地切换时已经把覆盖写进 native，不会再出现「拖出来又被
+    // 贴回去」的闪动（旧版只读全局才会打架）。
+    const wanted = effectivePeekMode(PET.catId, settings);
     if (!peekSynced) {
       peekSynced = true;
-      const wanted = Boolean(settings.peekMode);
-      if (wanted !== peekMode) applyPeekMode(wanted);
+      if (wanted !== peekMode) applyPeekMode(wanted, { persist: false });
       // 启动时若持久化状态是贴边，重新摆一次位：重启恢复的窗口坐标可能是旧版本
       // 算出来的（屏幕外/留一段缝），必须按当前落位逻辑重排，猫头才正好贴边。
       // persist:false 避免又把同样的状态写回去。
       if (wanted) setTimeout(() => applyPeekMode(true, { moveWindow: true, persist: false }), 260);
+    } else if (wanted !== peekMode) {
+      applyPeekMode(wanted, { moveWindow: true, persist: false });
     }
     if (driver) {
       driver.applySettings(settings);
@@ -351,8 +357,8 @@ function applyPeekMode(on, { moveWindow = false, persist = true } = {}) {
   peekLog(`applyPeekMode(${next}) peekMode=${peekMode} driver=${!!driver} moveWindow=${moveWindow}`);
   if (peekMode === next && !moveWindow) return;
   peekMode = next;
-  // 唯一写入口：状态写回 native 设置，别的窗口/下次启动都以此为准。
-  if (persist) void setPeekMode(next);
+  // 唯一写入口：写「本猫」的贴边覆盖；面板的全局开关由 Panel 单独写。
+  if (persist) void setCatPeekMode(PET.catId, next);
   if (next) stopRoamWindow();
   driver?.setPeekEdge(next ? 'right' : 'none');
   // 贴边时必须能收到 pointermove，否则鼠标移过去猫不会冒出来。
@@ -510,13 +516,13 @@ async function pollActions() {
         feed(action.action.slice(5));
       } else if (action.action === 'peek:on' || action.action === 'peek:off') {
         const on = action.action === 'peek:on';
-        peekLog(`action ${action.action} cat=${PET.catId} active=${state.cats?.active?.id}`);
+        peekLog(`action ${action.action} cat=${PET.catId} (独立贴边)`);
         applyPeekMode(on);
-        // 由「主猫」窗口负责摆位：面板拿到的窗口列表可能为空（权限/来源不一致），
-        // 宠物窗口自己列自己一定拿得到；只让主猫做，避免 N 只猫互相摆。
-        if (on && state.cat?.id && state.cat.id === state.cats?.active?.id) {
-          void arrangePeekWindows('right', {}, { renderScale: state.settings?.scale });
-        }
+        // 每只猫都能单独贴边/退出；重排时只摆仍在贴边的猫，退出后不留空档。
+        void arrangePeekWindows('right', {}, {
+          renderScale: state.settings?.scale,
+          ...(on ? { includeCats: [PET.catId] } : { excludeCats: [PET.catId] }),
+        });
       } else if (action.action.startsWith('interaction:start|')) {
         // 互动场景：主猫窗口跑场景并渲染幽灵猫，成员猫窗口收起自己
         const [, scene, host, members] = action.action.split('|');
@@ -659,9 +665,13 @@ menu.addEventListener('click', async (event) => {
     } else if (action.startsWith('mood:')) driver?.mood(action.slice(5));
     else if (action.startsWith('feed:')) feed(action.slice(5));
     else if (action === 'peek:toggle') {
+      // 右键菜单只影响本猫；applyPeekMode 已经把覆盖写进 native。
       const next = !peekMode;
       applyPeekMode(next, { moveWindow: true });
-      await call('kuro_set_settings', { patch: { peekMode: next } }).catch(() => {});
+      void arrangePeekWindows('right', {}, {
+        renderScale: state.settings?.scale,
+        ...(next ? { includeCats: [PET.catId] } : { excludeCats: [PET.catId] }),
+      });
     }
     else if (action === 'next') {
       const result = await call('kuro_state');
@@ -700,6 +710,9 @@ try {
     title: PET.title,
     canvas,
     hitTest: (clientX, clientY) => !!driver?.hitTest?.(clientX, clientY),
+    // 多猫贴边时命中盒会重叠：用逐点 hitTest 确认光标真的落在本猫身上，
+    // 并在进入时把本窗提到最前，点到的就是用户指向的那只猫。
+    preciseHit: true,
   });
   // 菜单打开时挂起智能穿透：光标移到菜单上已经离开猫身命中盒，不挂起的话
   // 窗口会被设成穿透，一级菜单点不动、二级菜单也悬停不出来。
@@ -729,7 +742,10 @@ try {
   // 启动先不贴边：等第一次 refreshState 拿到 native 设置再决定（peekSynced）
   await refreshState();
   // 新开的猫在贴边模式下也要立刻归位（Panel 早先排过，但那时这个窗口还不存在）。
-  if (peekMode) setTimeout(() => void arrangePeekWindows('right', {}, { renderScale: state.settings?.scale }), 180);
+  if (peekMode) setTimeout(() => void arrangePeekWindows('right', {}, {
+    renderScale: state.settings?.scale,
+    includeCats: [PET.catId],
+  }), 180);
   // 场景选择跟随 Panel（同 origin 的 localStorage 直接读，跨窗通过 storage 事件同步）。
   try {
     const savedAuto = localStorage.getItem('kurocat.autoScene.v1');
@@ -747,7 +763,8 @@ window.addEventListener('storage', (event) => {
   if (!driver) return;
   if (event.key === 'kurocat.scene.v1') applyScene(event.newValue || 'keyboard');
   if (event.key === 'kurocat.autoScene.v1') applyAutoScene(event.newValue !== '0');
-  if (event.key === 'kurocat.peek.v1') applyPeekMode(event.newValue === '1');
+  // 贴边不再走 localStorage：逐猫覆盖在 native，refreshState 1.5s 内同步，
+  // 避免面板全局事件把已单独退出的猫又贴回去。
 });
 setInterval(pollInput, 30);
 setInterval(updateFreeRoam, 80);

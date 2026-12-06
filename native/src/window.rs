@@ -326,9 +326,19 @@ fn compute_peek_placements(
 
 /// 贴边收缩：把所有猫窗的右边缘贴到屏幕右侧，并从下往上等距叠放。
 /// 上游引擎负责把猫渲染成侧趴、只露眼睛和爪子；这里只负责把透明窗口摆到位。
-pub fn peek_arrange(prefix: &str, edge: &str, render_scale: f64) -> Result<Value, String> {
+pub fn peek_arrange(
+    prefix: &str,
+    edge: &str,
+    render_scale: f64,
+    allowed_cats: Option<&[String]>,
+) -> Result<Value, String> {
     let mut windows: Vec<(usize, String, i32, i32)> = platform::find_by_prefix(prefix)
         .into_iter()
+        .filter(|(_, title)| {
+            let Some(allowed) = allowed_cats else { return true };
+            let cat_id = title.rsplit(" · ").next().unwrap_or("");
+            allowed.iter().any(|id| id == cat_id)
+        })
         .map(|(hwnd, title)| {
             let (w, h) = platform::size(hwnd);
             (hwnd, title, if w > 0 { w } else { 420 }, if h > 0 { h } else { 460 })

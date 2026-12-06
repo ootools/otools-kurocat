@@ -49,13 +49,19 @@ function paintAutostart() {
   const input = $('set-autostart');
   if (input) input.checked = loadAutostart();
 }
-/** 贴边按钮的真实状态：localStorage 与 native 设置都同步写，优先本地即时值。 */
+/**
+ * 面板按钮只表示「全局贴边」；单只猫的独立贴边存在 native 的 peekByCat 里，
+ * 不影响这个按钮。native 设置是唯一真源，localStorage 只做旧版本兜底。
+ */
 function peekButtonOn() {
+  if (state.settings && Object.prototype.hasOwnProperty.call(state.settings, 'peekMode')) {
+    return Boolean(state.settings.peekMode);
+  }
   try {
     const raw = localStorage.getItem(PEEK_KEY);
     if (raw !== null) return raw === '1';
   } catch (_) { /* 隐私模式忽略 */ }
-  return Boolean(state.settings?.peekMode);
+  return false;
 }
 function paintPeekButton() {
   const button = $('btn-peek');
@@ -449,7 +455,8 @@ $('btn-peek').addEventListener('click', async () => {
   state.settings.peekMode = next;
   paintPeekButton();
   try {
-    await call('kuro_trigger_action', { action: next ? 'peek:on' : 'peek:off' });
+    // 不再广播 peek:on/off：那会让每只猫把「全局」误写成自己的独立覆盖。
+    // 全局状态写进 native 后，各猫窗在 1.5s 内自行同步姿态。
     let detail = '';
     if (next) {
       const result = await arrangePeekWindows('right');

@@ -340,7 +340,7 @@ export async function arrangePetWindows() {
   };
 }
 
-/** 贴边开关的唯一写入口：写 native 设置（localStorage 只做老版本兼容）。 */
+/** 面板全局贴边开关：语义是「全部贴边 / 全部退出」，会清掉逐猫覆盖。 */
 export async function setPeekMode(on) {
   savePeekMode(on);
   // 同 webview 内的按钮/提示立刻刷新；跨 webview 由 storage 事件兜底。
@@ -348,6 +348,32 @@ export async function setPeekMode(on) {
     window.dispatchEvent(new CustomEvent('kurocat.peek.changed', { detail: { on: !!on } }));
   } catch (_) { /* 忽略 */ }
   return call('kuro_set_settings', { patch: { peekMode: !!on } }).catch(() => {});
+}
+
+/**
+ * 某只猫当前是否贴边：settings.peekByCat[catId] 优先，没设过跟随全局 peekMode。
+ * 逐猫贴边由每只猫自己的右键菜单控制，面板仍是「一键全部」。
+ */
+export function effectivePeekMode(catId, settings) {
+  const map = settings?.peekByCat || {};
+  const key = String(catId || '');
+  if (key && Object.prototype.hasOwnProperty.call(map, key)) return Boolean(map[key]);
+  return Boolean(settings?.peekMode);
+}
+
+/** 只切一只猫的贴边：原子写 native，避免多窗口并发整表覆盖。 */
+export async function setCatPeekMode(catId, on) {
+  try {
+    window.dispatchEvent(new CustomEvent('kurocat.peek.cat.changed', {
+      detail: { catId: String(catId || ''), on: !!on },
+    }));
+  } catch (_) { /* 忽略 */ }
+  return call('kuro_set_peek_cat', { catId: String(catId || ''), on: !!on }).catch(() => {});
+}
+
+/** 从宠物窗口 id 还原 catId：pet3d-<id> / pet-<id>。 */
+export function catIdFromWindowId(windowId) {
+  return String(windowId || '').replace(/^pet3d-|^pet-/, '');
 }
 
 /** 贴边收缩开关：Panel 与宠物窗同 origin，localStorage 即为共享状态。 */
@@ -410,20 +436,42 @@ async function localScale(api, fallback) {
  * @param {'right'|'left'} edge
  * @param {Record<string, number>} [insets] 每个窗口的「猫头内缩 CSS 点」覆盖值；
  *   2D 大肥鱼的内缩随设置 scale 变化，由它自己的引擎实时算出来传进来。
- * @param {{ renderScale?: number }} [options] 用户设置的渲染缩放，决定整列的垂直间距。
+ * @param {{ renderScale?: number, includeCats?: string[], excludeCats?: string[] }} [options]
+ *   renderScale 决定整列垂直间距；include/exclude 用于状态刚切换、native 快照还没
+ *   落盘时强制把本猫算进/算出贴边列，避免重排漏掉刚贴的猫或留下刚退出的空档。
  */
 export async function arrangePeekWindows(edge = 'right', insets = {}, options = {}) {
+  // 只摆「当前确实贴边」的猫：逐猫覆盖优先，没设过的跟随全局开关。
+  const state = await call('kuro_state').catch(() => null);
+  // kuro_state 的 settings 嵌在 cats 快照里（store::snapshot() 返回
+  // {cats, active, settings}），顶层没有 settings。旧代码读 state.settings
+  // 永远拿到空对象 → 逐猫覆盖全部失效、finalCats 为空 → 从不落位。
+  const settings = state?.cats?.settings || state?.settings || {};
+  const allWindows = (await listWindows().catch(() => []))
+    .filter((item) => String(item?.windowId || '').startsWith('pet'));
+  const forcedIn = Array.isArray(options?.includeCats) ? options.includeCats : [];
+  const forcedOut = Array.isArray(options?.excludeCats) ? options.excludeCats : [];
+  const allowedCats = allWindows
+    .map((item) => catIdFromWindowId(item.windowId))
+    .filter((catId) => effectivePeekMode(catId, settings));
+  for (const id of forcedIn) {
+    if (id && allWindows.some((item) => catIdFromWindowId(item.windowId) === id)
+      && !allowedCats.includes(id)) allowedCats.push(id);
+  }
+  const finalCats = allowedCats.filter((id) => !forcedOut.includes(id));
+  if (!finalCats.length) return { arranged: 0, windows: [], cats: [] };
+
   // 优先走插件 native（Windows 用 Win32 直接摆位，最可靠）。
   try {
-    const result = await call('kuro_window_peek_arrange', { edge });
-    if (result?.arranged) return result;
+    const result = await call('kuro_window_peek_arrange', { edge, allowedCats: finalCats });
+    if (result?.arranged) return { ...result, cats: finalCats };
   } catch (_) { /* 落到宿主窗口命令 */ }
 
   const api = hostWindow();
-  if (!api) return { arranged: 0, windows: [] };
-  const list = (await listWindows().catch(() => []))
-    .filter((item) => String(item?.windowId || '').startsWith('pet'));
-  if (!list.length) return { arranged: 0, windows: [] };
+  if (!api) return { arranged: 0, windows: [], cats: finalCats };
+  const list = allWindows.filter((item) =>
+    finalCats.includes(catIdFromWindowId(item.windowId)));
+  if (!list.length) return { arranged: 0, windows: [], cats: finalCats };
 
   // 屏幕/窗口尺寸用宿主回报的**物理像素**（otools_host_screen_info / window_info
   // 都是物理像素，本机 2940x1912、窗口 840x922）。但 otools.window.move 传统上
@@ -551,6 +599,7 @@ export async function arrangePeekWindows(edge = 'right', insets = {}, options = 
     renderScale,
     screen: { w: screenW, h: screenH },
     windows: placed,
+    cats: finalCats,
     failures,
   };
 }
@@ -821,10 +870,11 @@ export function goPetMenuPage(menu, pageName) {
  *
  * 当用户显式开启「整窗穿透」时应 stop()（注销注册），让宿主 clickThrough 接管。
  */
-export function createSmartClick({ title, canvas, hitTest, fixedBox, getEnabled }) {
+export function createSmartClick({ title, canvas, hitTest, fixedBox, getEnabled, preciseHit = false }) {
   let timer = null;
   let enabled = false;
   let lastPaint = '';
+  let wasInside = false;
 
   /** 在窗口内按网格采样猫身命中区，返回归一化 [x0,y0,x1,y1]，没有命中返回 null。 */
   function sampleBox() {
@@ -916,7 +966,19 @@ export function createSmartClick({ title, canvas, hitTest, fixedBox, getEnabled 
     const top = position.y + box[1] * size.height;
     const right = position.x + box[2] * size.width;
     const bottom = position.y + box[3] * size.height;
-    const inside = cursor.x >= left && cursor.x <= right && cursor.y >= top && cursor.y <= bottom;
+    let inside = cursor.x >= left && cursor.x <= right && cursor.y >= top && cursor.y <= bottom;
+    // 多猫贴边时命中盒会重叠：3D 猫有逐点 hitTest，用它确认光标真的落在本猫身上，
+    // 否则多个窗口同时可点，z 序高的透明窗会抢走本该给另一只猫的点击。
+    if (inside && preciseHit && typeof hitTest === 'function' && canvas) {
+      const factor = Number(infoCache?.scaleFactor) || 1;
+      const rect = canvas.getBoundingClientRect();
+      const clientX = rect.left + (cursor.x - position.x) / factor;
+      const clientY = rect.top + (cursor.y - position.y) / factor;
+      inside = !!hitTest(clientX, clientY);
+    }
+    // 光标进入本猫时把本窗提到同层最前：点击就落在用户正在指向的那只猫上。
+    if (inside && !wasInside) void raiseWindow();
+    wasInside = inside;
     await applyThrough(!inside, inside ? 'cursor-on-cat' : 'cursor-outside');
   }
 
@@ -947,6 +1009,7 @@ export function createSmartClick({ title, canvas, hitTest, fixedBox, getEnabled 
       lastPaint = '';
       enabled = false;
       lastThrough = null;
+      wasInside = false;
       void tick();
       timer = setInterval(() => void tick(), useHost ? 150 : 120);
     },
@@ -956,6 +1019,7 @@ export function createSmartClick({ title, canvas, hitTest, fixedBox, getEnabled 
         timer = null;
       }
       enabled = false;
+      wasInside = false;
       // 清缓存：下次 start() 时第一次 tick 必定重新应用穿透状态。
       lastThrough = null;
       // ⚠️ 不要在这里碰 clickThrough！stop() 只在用户开启「整窗穿透」时被调用，
@@ -972,6 +1036,7 @@ export function createSmartClick({ title, canvas, hitTest, fixedBox, getEnabled 
         timer = null;
       }
       enabled = false;
+      wasInside = false;
       void forceInteractive();
     },
     resume() {

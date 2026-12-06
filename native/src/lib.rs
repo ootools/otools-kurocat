@@ -79,6 +79,20 @@ pub fn dispatch(method: &str, payload: Value) -> Value {
             Ok(value) => ok(value),
             Err(e) => err(e),
         },
+        "kuro_set_peek_cat" => {
+            let cat_id = string_arg(&payload, "catId");
+            let on = payload_field(&payload, "on")
+                .and_then(Value::as_bool)
+                .unwrap_or(false);
+            match store::set_peek_cat(&cat_id, on) {
+                Ok(value) => ok(value),
+                Err(e) => err(e),
+            }
+        }
+        "kuro_peek_cat" => ok(json!({
+            "catId": string_arg(&payload, "catId"),
+            "on": store::peek_for(&string_arg(&payload, "catId")),
+        })),
         "kuro_upsert_cat" => {
             let activate = payload_field(&payload, "activate")
                 .and_then(Value::as_bool)
@@ -225,7 +239,18 @@ pub fn dispatch(method: &str, payload: Value) -> Value {
                 .get("scale")
                 .and_then(Value::as_f64)
                 .unwrap_or(1.0);
-            match window::peek_arrange(window::PET_TITLE_PREFIX, &edge, render_scale) {
+            let allowed: Vec<String> = payload_field(&payload, "allowedCats")
+                .and_then(Value::as_array)
+                .map(|items| {
+                    items
+                        .iter()
+                        .filter_map(Value::as_str)
+                        .map(str::to_string)
+                        .collect()
+                })
+                .unwrap_or_default();
+            let allowed_ref = if allowed.is_empty() { None } else { Some(allowed.as_slice()) };
+            match window::peek_arrange(window::PET_TITLE_PREFIX, &edge, render_scale, allowed_ref) {
                 Ok(value) => ok(value),
                 Err(e) => err(e),
             }
@@ -346,6 +371,8 @@ mod tests {
             "kuro_poll_input",
             "kuro_poll_actions",
             "kuro_set_settings",
+            "kuro_set_peek_cat",
+            "kuro_peek_cat",
             "kuro_upsert_cat",
             "kuro_patch_cat",
             "kuro_delete_cat",

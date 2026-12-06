@@ -203,6 +203,10 @@ pub struct Settings {
     /// localStorage 不保证可用且失败是静默的，panel 和宠物窗会各读各的。
     #[serde(alias = "peek_mode")]
     pub peek_mode: bool,
+    /// 每只猫独立的贴边覆盖：key = catId，value = 是否贴边。
+    /// 没有覆盖的猫沿用全局 peek_mode；面板改全局开关时清空覆盖，恢复「全部一起」。
+    #[serde(alias = "peek_by_cat")]
+    pub peek_by_cat: std::collections::HashMap<String, bool>,
     /// 多猫上屏时同一次按键最多几只猫发声（默认 1，避免 N 只猫同时响）。
     #[serde(alias = "key_sound_plays")]
     pub key_sound_plays: u32,
@@ -247,6 +251,7 @@ impl Default for Settings {
             privacy_guard: true,
             typing_sound: false,
             peek_mode: false,
+            peek_by_cat: std::collections::HashMap::new(),
             key_sound_plays: 1,
             idle_purr: false,
             volume: 1.0,
@@ -259,6 +264,14 @@ impl Default for Settings {
 }
 
 impl Settings {
+    /// 逐猫覆盖优先，没设过才跟随全局（纯函数，便于单测）。
+    pub fn peek_for(&self, cat_id: &str) -> bool {
+        self.peek_by_cat
+            .get(cat_id)
+            .copied()
+            .unwrap_or(self.peek_mode)
+    }
+
     fn normalize(&mut self) {
         self.scale = self.scale.clamp(0.5, 1.8);
         self.opacity = self.opacity.clamp(0.2, 1.0);
@@ -711,6 +724,28 @@ pub fn settings() -> Value {
     serde_json::to_value(&guard.settings).unwrap_or_else(|_| json!({}))
 }
 
+/// 某只猫当前是否贴边：逐猫覆盖优先，没设过就跟随全局。
+pub fn peek_for(cat_id: &str) -> bool {
+    let guard = store().lock().unwrap_or_else(|e| e.into_inner());
+    guard.settings.peek_for(cat_id)
+}
+
+/// 只切一只猫的贴边状态，原子写回 settings.json（多窗口并发不会互相覆盖）。
+pub fn set_peek_cat(cat_id: &str, on: bool) -> Result<Value, String> {
+    if cat_id.is_empty() {
+        return Err("catId is required".to_string());
+    }
+    let mut guard = store().lock().map_err(|e| e.to_string())?;
+    guard.settings.peek_by_cat.insert(cat_id.to_string(), on);
+    save_settings(&guard)?;
+    Ok(serde_json::to_value(&guard.settings).unwrap_or_default())
+}
+
+/// 只有「单独改全局开关」才清空逐猫覆盖；patch 里显式带了 peekByCat 就尊重它。
+fn should_clear_peek_overrides(patch: &serde_json::Map<String, Value>) -> bool {
+    patch.contains_key("peekMode") && !patch.contains_key("peekByCat")
+}
+
 pub fn update_settings(patch: Value) -> Result<Value, String> {
     let patch = patch
         .as_object()
@@ -742,6 +777,7 @@ pub fn update_settings(patch: Value) -> Result<Value, String> {
         "typingSound",
         "keySoundPlays",
         "peekMode",
+        "peekByCat",
         "idlePurr",
         "volume",
         "muted",
@@ -758,6 +794,13 @@ pub fn update_settings(patch: Value) -> Result<Value, String> {
         }
     }
     guard.settings = serde_json::from_value(value).map_err(|e| e.to_string())?;
+    // 面板的全局贴边开关语义是「全部贴边 / 全部退出」，改全局就作废逐猫覆盖，
+    // 否则用户点了「全部退出」后，之前单独贴边的猫会赖着不动。
+    // 但若同一 patch 显式给了 peekByCat（例如程序化恢复一份完整状态），应尊重它，
+    // 否则刚写进去的覆盖会被这里清掉。
+    if should_clear_peek_overrides(&patch) {
+        guard.settings.peek_by_cat.clear();
+    }
     guard.settings.normalize();
     save_settings(&guard)?;
     // 设置是唯一真源：改完立即同步到输入钩子，前端/MCP 不用记得再调 hook_pause。
@@ -860,6 +903,48 @@ mod tests {
         assert!(cats
             .iter()
             .any(|c| c.id == "builtin-dafeiyu" && c.accessory == "fish"));
+    }
+
+    #[test]
+    fn per_cat_peek_override_wins_then_follows_global() {
+        let mut settings = Settings::default();
+        assert!(!settings.peek_for("builtin-black"));
+
+        settings.peek_mode = true;
+        assert!(settings.peek_for("builtin-black"));
+        assert!(settings.peek_for("builtin-orange"));
+
+        settings.peek_by_cat.insert("builtin-orange".into(), false);
+        assert!(settings.peek_for("builtin-black"));
+        assert!(!settings.peek_for("builtin-orange"));
+
+        // 面板改全局时 native 会清空覆盖，所有猫重新跟随全局。
+        settings.peek_by_cat.clear();
+        settings.peek_mode = false;
+        assert!(!settings.peek_for("builtin-black"));
+        assert!(!settings.peek_for("builtin-orange"));
+    }
+
+    #[test]
+    fn global_peek_patch_clears_overrides_only_without_explicit_map() {
+        use serde_json::json;
+        let only_global = json!({ "peekMode": false })
+            .as_object()
+            .cloned()
+            .unwrap();
+        assert!(super::should_clear_peek_overrides(&only_global));
+
+        let with_map = json!({ "peekMode": false, "peekByCat": { "builtin-black": true } })
+            .as_object()
+            .cloned()
+            .unwrap();
+        assert!(!super::should_clear_peek_overrides(&with_map));
+
+        let only_map = json!({ "peekByCat": { "builtin-black": true } })
+            .as_object()
+            .cloned()
+            .unwrap();
+        assert!(!super::should_clear_peek_overrides(&only_map));
     }
 
     #[test]

@@ -6,10 +6,10 @@
  */
 import {
   applyTheme, arrangePeekWindows, arrangeSelfPeek, call, closeSelfPet, createPetDrag, createSmartClick, currentPet,
-  hideSelfPet, hostInvoke, loadPeekMode, onThemeChange, petWindowGeometry, raiseWindow, resetPetPositions,
-  setClickThrough, setPeekMode, setPlatformOs, showPetMenuAt, showSelfPet, toError, windowBounds,
+  effectivePeekMode, hideSelfPet, hostInvoke, onThemeChange, petWindowGeometry, raiseWindow, resetPetPositions,
+  setCatPeekMode, setClickThrough, setPlatformOs, showPetMenuAt, showSelfPet, toError, windowBounds,
   resetPetMenu, goPetMenuPage,
-} from './bridge.js?v=5';
+} from './bridge.js?v=7';
 import { installDafeiyu } from './dafeiyu-engine.js';
 import { installAgentBubble } from './agent-bubble-engine.js';
 
@@ -34,6 +34,7 @@ let inputSource = 'none';
 let ready = false;
 let treatSqueezing = false;
 let peekMode = false;
+let peekSynced = false;
 // 贴边时把猫拖出来即视为退出贴边：只切回常态姿态，窗口留在用户拖到的位置。
 // 从贴边状态开始的拖动，放手时不再吸附回去。
 let dragStartedPeeking = false;
@@ -43,7 +44,6 @@ const drag = createPetDrag({
   onDragStart: () => {
     if (!peekMode) return;
     dragStartedPeeking = true;
-    void setPeekMode(false);
     applyPeekMode(false);
     showTip('已退出贴边 · 猫咪恢复常态', 1800);
   },
@@ -51,6 +51,10 @@ const drag = createPetDrag({
     const skip = dragStartedPeeking;
     dragStartedPeeking = false;
     if (!skip) void autoPeekAtEdge();
+    else void arrangePeekWindows('right', {}, {
+      renderScale: Number(state.settings?.scale) || 1,
+      excludeCats: [PET.catId],
+    });
   },
 });
 
@@ -109,10 +113,13 @@ function syncClickThrough() {
  * scale 变、别的 webview 拿不到），所以这里两步走——先让 bridge 把其余 3D 猫
  * 摆好，再用本窗口引擎实测的 peek 内缩把自己贴到屏幕右缘。
  */
-async function arrangePeekFor2D() {
+async function arrangePeekFor2D(forceCats = []) {
   // 用设置里的缩放算整列间距，猫调大时 3D 猫之间仍只重叠一点点。
   const renderScale = Number(state.settings?.scale) || 1;
-  const result = await arrangePeekWindows('right', {}, { renderScale });
+  const result = await arrangePeekWindows('right', {}, {
+    renderScale,
+    includeCats: forceCats,
+  });
   try {
     driver?.setPeekEdge('right');
     // 缩小后 peekInsetCss() 会返回变小的新内缩，这里读到的就是缩小后的值，
@@ -130,16 +137,24 @@ async function arrangePeekFor2D() {
 }
 
 /** 贴边收缩：上游 2D 引擎同样有 setPeekEdge，这里只切姿态，窗口摆位交给调用方。 */
-function applyPeekMode(on, { moveWindow = false } = {}) {
+function applyPeekMode(on, { moveWindow = false, persist = true } = {}) {
   const next = Boolean(on);
   if (peekMode === next && !moveWindow) return;
   peekMode = next;
+  // 只写本猫的贴边覆盖；面板的全局开关由 Panel 写，两者互不打架。
+  if (persist) void setCatPeekMode(PET.catId, next);
   driver?.setPeekEdge(next ? 'right' : 'none');
   syncClickThrough();
   bubbles?.relayout();
   if (moveWindow) {
-    if (next) void arrangePeekFor2D();
-    else void resetPetPositions(PET.title);
+    if (next) void arrangePeekFor2D([PET.catId]);
+    else {
+      void resetPetPositions(PET.title);
+      void arrangePeekWindows('right', {}, {
+        renderScale: Number(state.settings?.scale) || 1,
+        excludeCats: [PET.catId],
+      });
+    }
     showTip(next ? '已贴到屏幕右边缘 · 鼠标移过来看看' : '已从屏幕边缘恢复', 2400);
   }
 }
@@ -213,7 +228,6 @@ async function autoPeekAtEdge() {
   const gap = Number(bounds.screen?.w) - (Number(bounds.x) + Number(bounds.w));
   // 只在拖动结束时调用一次；窗口右缘被拖出屏幕时 gap 为大负数，正是贴边意图。
   if (!Number.isFinite(gap) || gap > 96) return;
-  void setPeekMode(true);
   applyPeekMode(true, { moveWindow: true });
   showTip('已贴到屏幕右边缘 · 拖动猫咪可退出', 2400);
 }
@@ -244,6 +258,15 @@ async function refreshState() {
     canvas.style.opacity = String(settings.opacity ?? 1);
     syncClickThrough();
     applyMacosDisplayMode(settings.macosDisplayMode);
+    // 逐猫贴边：覆盖优先，没设过才跟随全局；本地切换已写 native，不会来回闪。
+    const wanted = effectivePeekMode(PET.catId, settings);
+    if (!peekSynced) {
+      peekSynced = true;
+      if (wanted !== peekMode) applyPeekMode(wanted, { persist: false });
+      if (wanted) setTimeout(() => void arrangePeekFor2D([PET.catId]), 180);
+    } else if (wanted !== peekMode) {
+      applyPeekMode(wanted, { moveWindow: true, persist: false });
+    }
     if (driver) {
       driver.applySettings(settings);
       driver.setPrivacy(!!next.hook?.privacy);
@@ -423,9 +446,8 @@ menu.addEventListener('click', async (event) => {
     if (action.startsWith('mood:')) driver?.mood(action.slice(5));
     else if (action.startsWith('feed:')) feed(action.slice(5));
     else if (action === 'peek:toggle') {
-      const next = !peekMode;
-      void setPeekMode(next);
-      applyPeekMode(next, { moveWindow: true });
+      // 右键菜单只影响本猫；applyPeekMode 已把覆盖写进 native。
+      applyPeekMode(!peekMode, { moveWindow: true });
     }
     else if (action === 'pause') await togglePauseGuard();
     else if (action === 'reset-pos') await resetPetPositions(PET.title);
@@ -469,16 +491,14 @@ try {
     onBubbleAppear: () => { void raiseWindow(); },
   });
   resize();
-  applyPeekMode(loadPeekMode());
+  // 贴边状态由 refreshState 从 native 读逐猫覆盖，不再用 localStorage 全局值。
   await refreshState();
-  if (peekMode) setTimeout(() => void arrangePeekFor2D(), 180);
+  if (peekMode) setTimeout(() => void arrangePeekFor2D([PET.catId]), 180);
 } catch (error) {
   showTip(`上游 2D 引擎加载失败：${error.message}`, 0);
 }
 onThemeChange(() => applyTheme());
-window.addEventListener('storage', (event) => {
-  if (event.key === 'kurocat.peek.v1') applyPeekMode(event.newValue === '1');
-});
+// 贴边不再走 localStorage：逐猫覆盖在 native，refreshState 1.5s 内同步。
 setInterval(pollInput, 40);
 setInterval(pollActions, 200);
 setInterval(pollCursor, 50);
