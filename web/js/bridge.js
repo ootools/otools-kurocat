@@ -353,6 +353,9 @@ export async function arrangePeekWindows(edge = 'right') {
   const screen = await api.screenInfo?.().catch(() => null);
   const screenW = Number(screen?.width) || 1920;
   const screenH = Number(screen?.height) || 1080;
+  // 屏幕与窗口尺寸都是物理像素，而 otools.window.move 默认吃逻辑坐标；
+  // 这里自己除一次 scaleFactor，老一点的宿主（只有 move 没有 physical 参数）也能用。
+  const scale = Number(screen?.scaleFactor) || 1;
   const items = [];
   for (const item of list) items.push({ ...item, ...(await windowSize(item.label)) });
   items.sort((a, b) => String(a.windowId).localeCompare(String(b.windowId)));
@@ -365,8 +368,7 @@ export async function arrangePeekWindows(edge = 'right') {
   for (const [index, item] of items.entries()) {
     const x = Math.max(0, screenW - item.width + 2);
     const y = Math.max(margin, screenH - margin - item.height - index * step);
-    await windowControl('set_position', { label: item.label, value: { Physical: { x, y } } })
-      .catch(() => {});
+    await api.move({ x: x / scale, y: y / scale }, item.label).catch(() => {});
     placed.push({ label: item.label, x, y, w: item.width, h: item.height });
   }
   return { arranged: placed.length, edge, step, screen: { w: screenW, h: screenH }, windows: placed };

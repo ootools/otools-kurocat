@@ -1,6 +1,6 @@
 {
   "name": "otools-kurocat",
-  "version": "0.5.0",
+  "version": "0.5.1",
   "private": true,
   "type": "module",
   "description": "KuroCat desktop pet ported as an OTools plugin (panel + custom window + native MCP backend)",
