@@ -9,9 +9,9 @@ import {
   effectivePeekMode, hideSelfPet, hostInvoke, onThemeChange, petWindowGeometry, raiseWindow, resetPetPositions,
   setCatPeekMode, setClickThrough, setPlatformOs, showPetMenuAt, showSelfPet, toError, windowBounds,
   resetPetMenu, goPetMenuPage,
-} from './bridge.js?v=7';
-import { installDafeiyu } from './dafeiyu-engine.js';
-import { installAgentBubble } from './agent-bubble-engine.js';
+} from './bridge.js?v=8';
+import { installDafeiyu } from './dafeiyu-engine.js?v=8';
+import { installAgentBubble } from './agent-bubble-engine.js?v=8';
 
 const PET = currentPet();
 const canvas = document.getElementById('cat');

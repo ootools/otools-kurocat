@@ -158,12 +158,10 @@ export function installAgentBubble(opts: BubbleDriverOptions): BubbleDriver {
       lastSnapshot = next;
 
       for (const [key, s] of next) {
-        // 气泡正文：动作 · 状态标题 · 细节；模型单独作为 source 的一部分显示在标签后，
-        // 让「Claude Code · claude-sonnet-4」这类信息一眼可见（上游原版 label 规则）。
-        const action = s.event ? ACTION_LABEL[s.event] || s.event : '';
-        // 动作标签和 title 同义时（如 tool_call +「调用工具」）只留一个，避免气泡过长。
-        const title = action && s.title && s.title.includes(action) ? '' : s.title;
-        const body = [action, title, s.detail].filter(Boolean).join(' · ').slice(0, 72);
+        // 气泡正文：native 的 detail 已按「具体动作 · 会话名 · fields」拼好并限长；
+        // agent/model 在 source 里显示、动作语气在 tone 里体现，这里不再把 action/title
+        // 重复拼一遍——否则 7.5px 字号下 2 行放不下、关键信息被 CSS 省略号截断。
+        const body = String(s.detail || s.title || '').slice(0, 68);
         const text = body;
         const agent = String(s.agent || 'AI');
         // dsh: 前缀的 session 被上游判为不透明 id → displayLabel 回退到 source；

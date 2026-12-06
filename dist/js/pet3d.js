@@ -7,9 +7,9 @@ import {
   raiseWindow, resetPetPositions, roamWindowStep, setAlwaysOnTop, setCatPeekMode, setClickThrough,
   setPlatformOs, showPetMenuAt, showSelfPet, toError,
   windowBounds, resetPetMenu, goPetMenuPage,
-} from './bridge.js?v=7';
-import { installPet3D } from './pet3d-engine.js';
-import { installAgentBubble } from './agent-bubble-engine.js';
+} from './bridge.js?v=8';
+import { installPet3D } from './pet3d-engine.js?v=8';
+import { installAgentBubble } from './agent-bubble-engine.js?v=8';
 
 // 多猫模式：URL ?cat=<id> 决定本窗口渲染谁；不带 cat 的历史窗口跟随全局 activeCat。
 const PET = currentPet();

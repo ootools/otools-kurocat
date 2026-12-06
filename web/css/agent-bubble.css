@@ -39,7 +39,9 @@
   display: inline-flex;
   align-items: baseline;
   gap: 6px;
-  max-width: 200px;
+  /* 具体动作信息（Read file xxx.ts 等）较长，2 行 200px 会被省略号截断看不到
+     关键内容；放宽到 260px（仍明显窄于 420px 窗口、不挡猫），配合 2 行折行。 */
+  max-width: 260px;
   padding: 3px 8px;
   border-radius: 12px;
   background: rgba(20, 22, 28, 0.88);

@@ -1880,7 +1880,7 @@ function computeAgentBubbleAnchor(input) {
   const layout = input.keyboardLayout;
   let headTopFrac;
   if (input.peekEdge === "left" || input.peekEdge === "right") {
-    headTopFrac = isDafeiyu ? 0.285 : 0.275;
+    headTopFrac = isDafeiyu ? 0.34 : 0.455;
   } else if (isDafeiyu) {
     headTopFrac = layout === "108" ? 0.195 : layout === "98" ? 0.205 : 0.215;
   } else if (input.is3D) {
@@ -2128,7 +2128,7 @@ var AgentCompanionController = class _AgentCompanionController {
         if (target.triggerHappyDemo) {
           target.triggerHappyDemo(is3d ? 2.8 : 2800);
         } else {
-          target.triggerCuriousDemo(is3d ? 2.4 : 2400);
+          target.triggerCuriousDemo?.(is3d ? 2.4 : 2400);
         }
         break;
       case "angry":
@@ -2148,7 +2148,7 @@ var AgentCompanionController = class _AgentCompanionController {
         target.triggerDizzyDemo?.(is3d ? 3.8 : 3800);
         break;
       case "curious":
-        target.triggerCuriousDemo(is3d ? 3.5 : 3500);
+        target.triggerCuriousDemo?.(is3d ? 3.5 : 3500);
         break;
       case "sleep":
         target.triggerSleepDemo();
@@ -2157,7 +2157,7 @@ var AgentCompanionController = class _AgentCompanionController {
         if (target.triggerWakeDemo) {
           target.triggerWakeDemo();
         } else {
-          target.triggerCuriousDemo(is3d ? 1.5 : 1500);
+          target.triggerCuriousDemo?.(is3d ? 1.5 : 1500);
         }
         break;
       case "tail_pat":
@@ -2477,18 +2477,6 @@ var AgentCompanionController = class _AgentCompanionController {
 };
 
 // upstream3d/agent-bubble-driver.ts
-var ACTION_LABEL = {
-  thinking: "\u601D\u8003",
-  tool_call: "\u5DE5\u5177",
-  turn_complete: "\u5B8C\u6210",
-  turn_retrying: "\u91CD\u8BD5",
-  permission_request: "\u6388\u6743",
-  permission_resolved: "\u6388\u6743\u5B8C\u6210",
-  question_request: "\u63D0\u95EE",
-  session_started: "\u5F00\u5DE5",
-  error: "\u51FA\u9519",
-  user_prompt_sent: "\u63A5\u6536\u4EFB\u52A1"
-};
 function normalizeState(state) {
   switch (state) {
     case "thinking":
@@ -2557,9 +2545,7 @@ function installAgentBubble(opts) {
       }
       lastSnapshot = next;
       for (const [key, s] of next) {
-        const action = s.event ? ACTION_LABEL[s.event] || s.event : "";
-        const title = action && s.title && s.title.includes(action) ? "" : s.title;
-        const body = [action, title, s.detail].filter(Boolean).join(" \xB7 ").slice(0, 72);
+        const body = String(s.detail || s.title || "").slice(0, 68);
         const text = body;
         const agent = String(s.agent || "AI");
         const source = s.model ? `${agent} \xB7 ${s.model}` : agent;

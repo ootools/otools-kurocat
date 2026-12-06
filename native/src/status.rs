@@ -458,7 +458,9 @@ pub fn ingest(payload: &Value) -> bool {
         event: raw_event.to_string(),
         state: state.into(),
         title: title.chars().take(60).collect(),
-        detail: rich_detail.chars().take(160).collect(),
+        // detail 已是「具体动作 · 会话名 · fields」；气泡 7.5px 字号 2 行约能放
+        // 60+ 字符，限长 66 避免 CSS 省略号把关键信息（开头的动作）截掉。
+        detail: rich_detail.chars().take(66).collect(),
         ts: crate::store::now_ms(),
         owner: None,
     };

@@ -53794,9 +53794,19 @@ var Pet3DDriver = class {
       chin: () => this.engine.applyRemotePet("chin"),
       dizzy: () => this.engine.triggerDizzyDemo(),
       sleep: () => this.engine.triggerSleepDemo(),
-      wake: () => this.engine.triggerWakeDemo()
+      wake: () => this.engine.triggerWakeDemo(),
+      curious: () => this.triggerCuriousDemo()
     };
     (demos[name] || demos.happy)();
+  }
+  /**
+   * 编程伴侣气泡的「好奇」动作。agent-bubble-engine / petInteraction 会直接调
+   * target.triggerCuriousDemo，旧版 Pet3DDriver 只有 2D driver 补了转发，3D 侧
+   * 缺失导致每次气泡触发都报 "target?.triggerCuriousDemo is not a function"。
+   * 3D 引擎参数是秒（durSec），气泡引擎对 3D 也传秒，这里直接透传。
+   */
+  triggerCuriousDemo(durSec = 3.6) {
+    this.engine.triggerCuriousDemo(durSec);
   }
   /** 场景切换：'keyboard' 为上游默认，'cupPush' 为插件原创的空闲偷推杯子。 */
   switchScene(name) {

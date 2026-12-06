@@ -114,7 +114,10 @@ export function computeAgentBubbleAnchor(input: AgentBubbleAnchorInput): AgentBu
 
   let headTopFrac: number;
   if (input.peekEdge === 'left' || input.peekEdge === 'right') {
-    headTopFrac = isDafeiyu ? 0.285 : 0.275;
+    // 贴边姿态猫侧趴、猫头比正常姿态低很多：实测 3D 猫头顶 y≈220/461(0.477)，
+    // 2D 大肥鱼 y≈157/441(0.356)。气泡底锚必须跟着下移，否则气泡飘在猫头上方
+    // 一百多像素、和猫完全脱节（旧值 0.275/0.285 是正常姿态的比例）。
+    headTopFrac = isDafeiyu ? 0.34 : 0.455;
   } else if (isDafeiyu) {
     headTopFrac = layout === '108' ? 0.195 : layout === '98' ? 0.205 : 0.215;
   } else if (input.is3D) {
@@ -405,7 +408,7 @@ export class AgentCompanionController {
         if (target.triggerHappyDemo) {
           target.triggerHappyDemo(is3d ? 2.8 : 2800);
         } else {
-          target.triggerCuriousDemo(is3d ? 2.4 : 2400);
+          target.triggerCuriousDemo?.(is3d ? 2.4 : 2400);
         }
         break;
       case 'angry':
@@ -425,7 +428,7 @@ export class AgentCompanionController {
         target.triggerDizzyDemo?.(is3d ? 3.8 : 3800);
         break;
       case 'curious':
-        target.triggerCuriousDemo(is3d ? 3.5 : 3500);
+        target.triggerCuriousDemo?.(is3d ? 3.5 : 3500);
         break;
       case 'sleep':
         target.triggerSleepDemo();
@@ -434,7 +437,7 @@ export class AgentCompanionController {
         if (target.triggerWakeDemo) {
           target.triggerWakeDemo();
         } else {
-          target.triggerCuriousDemo(is3d ? 1.5 : 1500);
+          target.triggerCuriousDemo?.(is3d ? 1.5 : 1500);
         }
         break;
       case 'tail_pat':
