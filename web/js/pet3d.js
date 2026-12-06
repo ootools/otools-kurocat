@@ -317,7 +317,8 @@ function applyPeekMode(on, { moveWindow = false } = {}) {
 // peek：桌面原样，检测到全屏程序就临时贴边，退出全屏再恢复。
 let displayMode = 'all';
 let fullscreenTimer = null;
-let peekFromFullscreen = false;
+let fullscreenActive = false;
+let hiddenByFullscreen = false;
 
 function stopFullscreenWatch() {
   if (fullscreenTimer) {
@@ -326,18 +327,40 @@ function stopFullscreenWatch() {
   }
 }
 
+/**
+ * 三档显示策略的执行器。
+ *
+ * - all：什么都不做（宿主默认让浮层跟随所有 Space，含全屏程序之上）
+ * - desktop：切到全屏程序就藏起来，回到桌面再放出来
+ * - peek：切到全屏程序就临时贴边，退出全屏恢复
+ *
+ * `desktop` 不能只靠 NSWindowCollectionBehavior：浮层是 NSPanel + floating level，
+ * 去掉 FullScreenAuxiliary 之后 macOS 仍然可能把它留在全屏 Space 上。所以
+ * collectionBehavior 只是第一层，真正的开关是「检测到全屏就 hide」。
+ */
+async function tickFullscreen() {
+  const api = window.otools?.window;
+  if (!api?.fullscreenActive) return;
+  const active = await api.fullscreenActive().catch(() => null);
+  if (active === null || active === fullscreenActive) return;
+  fullscreenActive = active;
+
+  if (displayMode === 'peek') {
+    applyPeekMode(active, { moveWindow: true });
+    return;
+  }
+  if (displayMode === 'desktop') {
+    if (active === hiddenByFullscreen) return;
+    hiddenByFullscreen = active;
+    if (active) await hideSelfPet().catch(() => {});
+    else await showSelfPet().catch(() => {});
+  }
+}
+
 function startFullscreenWatch() {
   if (fullscreenTimer) return;
-  const tick = async () => {
-    const api = window.otools?.window;
-    if (!api?.fullscreenActive) return;
-    const active = await api.fullscreenActive().catch(() => false);
-    if (active === peekFromFullscreen) return;
-    peekFromFullscreen = active;
-    applyPeekMode(active, { moveWindow: true });
-  };
-  void tick();
-  fullscreenTimer = setInterval(tick, 2000);
+  void tickFullscreen();
+  fullscreenTimer = setInterval(() => void tickFullscreen(), 1500);
 }
 
 function applyMacosDisplayMode(value) {
@@ -345,15 +368,22 @@ function applyMacosDisplayMode(value) {
   if (displayMode === next) return;
   const previous = displayMode;
   displayMode = next;
-  // 跨 Space 行为交给宿主（改 NSWindowCollectionBehavior）
-  window.otools?.window?.spaceBehavior?.(next === 'desktop' ? 'desktop' : 'all')
-    .catch(() => {});
-  if (next !== 'peek') {
+
+  // 第一层：跨 Space 行为（宿主改 NSWindowCollectionBehavior）
+  const api = window.otools?.window;
+  if (api?.spaceBehavior) {
+    api.spaceBehavior(next === 'desktop' ? 'desktop' : 'all').catch(() => {});
+  }
+
+  // 第二层：按全屏状态实际藏/贴边
+  if (next === 'all') {
     stopFullscreenWatch();
-    if (previous === 'peek' && peekFromFullscreen) {
-      peekFromFullscreen = false;
-      applyPeekMode(false, { moveWindow: true });
+    if (previous === 'peek' && fullscreenActive) applyPeekMode(false, { moveWindow: true });
+    if (previous === 'desktop' && hiddenByFullscreen) {
+      hiddenByFullscreen = false;
+      void showSelfPet().catch(() => {});
     }
+    fullscreenActive = false;
     return;
   }
   startFullscreenWatch();
