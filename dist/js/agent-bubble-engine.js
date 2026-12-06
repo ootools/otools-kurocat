@@ -2505,15 +2505,17 @@ function installAgentBubble(opts) {
   const relayout = () => {
     const el = opts.bubbleEl;
     if (!el) return;
+    const peekEdge = opts.peekEdge?.() || "none";
     const anchor = computeAgentBubbleAnchor({
       stageHeight: opts.stageHeight(),
-      peekEdge: opts.peekEdge?.() || "none",
+      peekEdge,
       is3D: Boolean(opts.is3D()),
       keyboardLayout: opts.keyboardLayout?.() || "65",
       headphonesOn: Boolean(opts.headphonesOn?.()),
       catBreed: opts.catBreed?.() || "black"
     });
     el.style.setProperty("--agent-bubble-bottom", `${anchor.desiredBottomPx}px`);
+    el.setAttribute("data-peek", peekEdge === "left" || peekEdge === "right" ? peekEdge : "none");
   };
   const controller = new AgentCompanionController({
     bubbleEl: opts.bubbleEl,

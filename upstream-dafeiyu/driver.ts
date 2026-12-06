@@ -172,6 +172,32 @@ export class DafeiyuDriver {
     return this.engine.getPeekEdge();
   }
 
+  /**
+   * peek 时猫头中心距画布右缘的 CSS 像素，供宿主贴边落位补偿。
+   * 2D 内缩 = edgeInset(逻辑单位) × uniformScale / dpr，而 uniformScale 随
+   * 设置里的 scale 变化，所以必须实时问引擎，不能用固定值。
+   */
+  public peekInsetCss(): number {
+    const e = this.engine as unknown as {
+      canvas?: HTMLCanvasElement;
+      catBreed: string;
+      catTopY: number;
+      catHeight: number;
+      catCenterX: number;
+      getDafeiyuPivotX?: () => number;
+      logicalToCssPoint?: (lx: number, ly: number) => { x: number; y: number } | null;
+    };
+    const canvas = e.canvas;
+    if (!canvas || !e.logicalToCssPoint) return 0;
+    const isDafeiyu = e.catBreed === "dafeiyu";
+    const pivotX = isDafeiyu ? (e.getDafeiyuPivotX?.() ?? 196) : e.catCenterX;
+    const pivotY = isDafeiyu ? 176 : e.catTopY + 0.24 * e.catHeight;
+    const head = e.logicalToCssPoint(pivotX, pivotY);
+    if (!head) return 0;
+    const widthCss = canvas.getBoundingClientRect?.().width || canvas.clientWidth || window.innerWidth;
+    return Math.max(0, widthCss - head.x);
+  }
+
   public stopTreat(): void {
     this.engine.stopTreatMode();
   }

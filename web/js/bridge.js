@@ -384,7 +384,12 @@ async function localScale(api, fallback) {
   return fallback || 1;
 }
 
-export async function arrangePeekWindows(edge = 'right') {
+/**
+ * @param {'right'|'left'} edge
+ * @param {Record<string, number>} [insets] 每个窗口的「猫头内缩 CSS 点」覆盖值；
+ *   2D 大肥鱼的内缩随设置 scale 变化，由它自己的引擎实时算出来传进来。
+ */
+export async function arrangePeekWindows(edge = 'right', insets = {}) {
   // 优先走插件 native（Windows 用 Win32 直接摆位，最可靠）。
   try {
     const result = await call('kuro_window_peek_arrange', { edge });
@@ -458,8 +463,22 @@ export async function arrangePeekWindows(edge = 'right') {
   const placed = [];
   const failures = [];
   for (const [index, item] of items.entries()) {
+    // 2D 大肥鱼的 peek 内缩与 3D 不同、且随设置 scale 变化；各 webview 上下文独立，
+    // 主排布拿不到它引擎的实测值。它由自己页面用 arrangeSelfPeek() 按实测内缩贴边，
+    // 这里跳过，避免默认 71 点补偿把它推出屏幕、或被其它猫的 arrange 反复覆盖。
+    if (String(item.windowId || '').includes('dafeiyu')) {
+      placed.push({ label: item.label, x: -1, y: -1, w: item.width, h: item.height, skipped: 'self-peek' });
+      continue;
+    }
     // 窗口右缘要越过屏幕「引擎内缩量」，猫头才真正贴到屏幕右缘。
-    const overshoot = Math.round(PEEK_HEAD_INSET_CSS * scale) + 2;
+    // 每个窗口可带自己的内缩值（2D 大肥鱼随 scale 变），默认用 3D 的 71 点。
+    const insetKey = Object.keys(insets || {}).find(
+      (key) => key === item.label || key === item.windowId || String(item.label).endsWith(key),
+    );
+    const insetCss = insetKey && Number.isFinite(insets[insetKey])
+      ? insets[insetKey]
+      : PEEK_HEAD_INSET_CSS;
+    const overshoot = Math.round(insetCss * scale) + 2;
     const px = Math.max(0, screenW - item.width + overshoot);
     const py = Math.max(margin, screenH - margin - item.height - index * step);
     // ⚠️ move 一律传逻辑坐标：宿主老版本不认 physical，传物理像素会把窗口
@@ -498,6 +517,43 @@ export async function arrangePeekWindows(edge = 'right') {
     windows: placed,
     failures,
   };
+}
+
+/**
+ * 让「当前窗口」按自己的引擎实测内缩贴到屏幕右缘。
+ * 2D 大肥鱼的 peek 内缩随设置 scale 变化，且各 webview 上下文独立，主摆位
+ * arrangePeekWindows 无法知道它，所以由大肥鱼页用自己引擎的 peekInsetCss()
+ * 调本函数贴边。坐标约定与 arrangePeekWindows 一致：算用物理、move 传逻辑。
+ */
+export async function arrangeSelfPeek(insetCss = PEEK_HEAD_INSET_CSS, extraDownPx = 0) {
+  const api = hostWindow();
+  if (!api?.info || !api?.move) return false;
+  const info = await api.info().catch(() => null);
+  if (!info?.position || !info?.size) return false;
+  const dpr = Number(window.devicePixelRatio) || 1;
+  const cssW = Number(window.screen?.availWidth || window.screen?.width) || 0;
+  const cssH = Number(window.screen?.availHeight || window.screen?.height) || 0;
+  const screen = api.screenInfo ? await api.screenInfo().catch(() => null) : null;
+  let screenW = Number(screen?.width) || 0;
+  let screenH = Number(screen?.height) || 0;
+  let scale = cssW > 0 && screenW > 0 ? screenW / cssW : dpr;
+  if (!(scale > 0.5 && scale < 4)) scale = dpr;
+  if (!(screenW > 300)) screenW = Math.round(cssW * dpr);
+  if (!(screenH > 300)) screenH = Math.round(cssH * dpr);
+  const overshoot = Math.round(insetCss * scale) + 2;
+  const px = Math.max(0, screenW - info.size.width + overshoot);
+  // 基准 Y 固定为「屏幕底部对齐」（本窗口在贴边排布里是最底下那只），每次调用
+  // 都从同一基准算，避免 self-peek 被反复触发时 Y 越叠越低。
+  // extraDownPx（物理像素）：2D 猫头在窗口内比 3D 高约半个身位，底部对齐时会
+  // 盖住上方那只 3D 猫的脸，所以整体再下移一点把头错开；窗口下半透明，超出
+  // 屏幕底也看不见。
+  const baseTop = screenH - 8 - info.size.height;
+  const py = Math.max(0, baseTop + Math.max(0, extraDownPx));
+  peekLog(`self-peek insetCss=${insetCss} scale=${scale} screen=${screenW}x${screenH} `
+    + `win=${info.size.width}x${info.size.height} extraDown=${extraDownPx} `
+    + `-> logicalX=${px / scale} logicalY=${py / scale}`);
+  await api.move({ x: px / scale, y: py / scale });
+  return true;
 }
 
 /**

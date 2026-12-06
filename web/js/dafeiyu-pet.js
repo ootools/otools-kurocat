@@ -5,7 +5,7 @@
  * 这跟上游截图是同一套渲染代码；音效改走本地 WebAudio 合成（不再依赖 mp3）。
  */
 import {
-  applyTheme, arrangePeekWindows, call, closeSelfPet, createPetDrag, createSmartClick, currentPet,
+  applyTheme, arrangePeekWindows, arrangeSelfPeek, call, closeSelfPet, createPetDrag, createSmartClick, currentPet,
   hideSelfPet, hostInvoke, loadPeekMode, onThemeChange, petWindowGeometry, resetPetPositions,
   setClickThrough, setPeekMode, setPlatformOs, showPetMenuAt, toError, windowBounds,
   resetPetMenu, goPetMenuPage,
@@ -96,6 +96,27 @@ function syncClickThrough() {
   else smartClick.start();
 }
 
+/**
+ * 2D 大肥鱼贴边：主排布 arrangePeekWindows 会跳过 dafeiyu 窗口（它的内缩随
+ * scale 变、别的 webview 拿不到），所以这里两步走——先让 bridge 把其余 3D 猫
+ * 摆好，再用本窗口引擎实测的 peek 内缩把自己贴到屏幕右缘。
+ */
+async function arrangePeekFor2D() {
+  const result = await arrangePeekWindows('right');
+  try {
+    driver?.setPeekEdge('right');
+    const inset = Number(driver?.peekInsetCss?.());
+    if (Number.isFinite(inset) && inset > 0) {
+      // 2D 猫头在窗口内比 3D 猫偏高约半个身位，底部对齐会盖住上方那只猫的脸。
+      // 按窗口物理高度比例下移，把头错开（窗口下半透明，超出屏幕也看不见）。
+      const bounds = await petWindowGeometry().catch(() => null);
+      const extraDown = bounds?.h ? Math.round(bounds.h * 0.14) : 0;
+      await arrangeSelfPeek(inset, extraDown);
+    }
+  } catch (_) { /* 引擎没这个方法就保留主排布位置 */ }
+  return result;
+}
+
 /** 贴边收缩：上游 2D 引擎同样有 setPeekEdge，这里只切姿态，窗口摆位交给调用方。 */
 function applyPeekMode(on, { moveWindow = false } = {}) {
   const next = Boolean(on);
@@ -105,7 +126,7 @@ function applyPeekMode(on, { moveWindow = false } = {}) {
   syncClickThrough();
   bubbles?.relayout();
   if (moveWindow) {
-    if (next) void arrangePeekWindows('right');
+    if (next) void arrangePeekFor2D();
     else void resetPetPositions(PET.title);
     showTip(next ? '已贴到屏幕右边缘 · 鼠标移过来看看' : '已从屏幕边缘恢复', 2400);
   }
@@ -237,7 +258,8 @@ async function pollActions() {
         // 上游大肥鱼原版不吃 Churu，但插件新增的固体零食也能嚼。
         feed(action.action.slice(5));
       } else if (action.action === 'peek:on' || action.action === 'peek:off') {
-        applyPeekMode(action.action === 'peek:on');
+        // 主排布会跳过 dafeiyu 窗口，收到贴边广播必须自己贴边/复位。
+        applyPeekMode(action.action === 'peek:on', { moveWindow: true });
       } else if (action.action.startsWith('mood:')) {
         driver?.mood(action.action.slice(5));
       } else {
@@ -372,7 +394,7 @@ try {
   resize();
   applyPeekMode(loadPeekMode());
   await refreshState();
-  if (peekMode) setTimeout(() => void arrangePeekWindows('right'), 180);
+  if (peekMode) setTimeout(() => void arrangePeekFor2D(), 180);
 } catch (error) {
   showTip(`上游 2D 引擎加载失败：${error.message}`, 0);
 }

@@ -84,15 +84,19 @@ export function installAgentBubble(opts: BubbleDriverOptions): BubbleDriver {
   const relayout = () => {
     const el = opts.bubbleEl;
     if (!el) return;
+    const peekEdge = opts.peekEdge?.() || 'none';
     const anchor = computeAgentBubbleAnchor({
       stageHeight: opts.stageHeight(),
-      peekEdge: opts.peekEdge?.() || 'none',
+      peekEdge,
       is3D: Boolean(opts.is3D()),
       keyboardLayout: opts.keyboardLayout?.() || '65',
       headphonesOn: Boolean(opts.headphonesOn?.()),
       catBreed: opts.catBreed?.() || 'black',
     });
     el.style.setProperty('--agent-bubble-bottom', `${anchor.desiredBottomPx}px`);
+    // CSS 用 [data-peek] 决定气泡横向对齐：贴边时猫头在窗口右/左缘，气泡必须
+    // 跟着靠边（否则仍是默认居中，和猫头错位）。贴边姿态一变就要重新打标。
+    el.setAttribute('data-peek', peekEdge === 'left' || peekEdge === 'right' ? peekEdge : 'none');
   };
 
   const controller = new AgentCompanionController({
