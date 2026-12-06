@@ -118,7 +118,8 @@ async function autoPeekAtEdge() {
   if (!bounds) bounds = await windowBounds(PET.title).catch(() => null);
   if (!bounds?.available) return;
   const gap = Number(bounds.screen?.w) - (Number(bounds.x) + Number(bounds.w));
-  if (!Number.isFinite(gap) || gap > 96 || gap < -200) return;
+  // 只在拖动结束时调用一次；窗口右缘被拖出屏幕时 gap 为大负数，正是贴边意图。
+  if (!Number.isFinite(gap) || gap > 96) return;
   void setPeekMode(true);
   applyPeekMode(true, { moveWindow: true });
   showTip('已贴到屏幕右边缘 · 拖动猫咪可退出', 2400);

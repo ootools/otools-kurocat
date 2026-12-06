@@ -466,7 +466,11 @@ async function autoPeekAtEdge() {
   const gap = Number(bounds.screen?.w) - (Number(bounds.x) + Number(bounds.w));
   peekLog(`edge-check gap=${gap} win=${bounds.x},${bounds.y} ${bounds.w}x${bounds.h} `
     + `screen=${bounds.screen?.w}x${bounds.screen?.h}`);
-  if (!Number.isFinite(gap) || gap > 96 || gap < -200) return;
+  // gap = 屏幕右缘 - 窗口右缘：正数越大离边缘越远；负数表示窗口右缘已被拖出屏幕。
+  // 只在拖动结束时调用一次，不需要下限保护 —— 用户把猫拖到边缘时窗口往往已大幅
+  // 越过屏幕（实测 gap 到 -500 多），旧下限 -200 会把这些全过滤掉导致「不灵」。
+  // 贴边状态由函数开头 peekMode 挡住，不会反复触发。
+  if (!Number.isFinite(gap) || gap > 96) return;
   applyPeekMode(true, { moveWindow: true });
   showTip('已贴到屏幕右边缘 · 拖动猫咪可退出', 2400);
 }
