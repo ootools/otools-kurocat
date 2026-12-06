@@ -45,7 +45,7 @@
   background: rgba(20, 22, 28, 0.88);
   border: 1px solid rgba(255, 255, 255, 0.16);
   color: #f2f4f8;
-  font-size: 9.5px;
+  font-size: 7.5px;
   font-weight: 600;
   line-height: 1.3;
   white-space: normal;
@@ -98,7 +98,7 @@
   word-break: break-word;
 }
 
-/* 窄窗口下气泡最多折 2 行；字号统一 9.5px，宽度收窄，避免长消息挤成超宽单行或挡住猫。 */
+/* 窄窗口下气泡最多折 2 行；字号统一 7.5px，宽度收窄，避免长消息挤成超宽单行或挡住猫。 */
 @media (max-width: 340px) {
   .agent-bubble-stack {
     max-width: calc(var(--pet-stage-w, 100vw) - 12px);
@@ -108,7 +108,7 @@
   .agent-bubble {
     padding: 3px 8px;
     border-radius: 12px;
-    font-size: 9.5px;
+    font-size: 7.5px;
     line-height: 1.3;
     white-space: normal;
     text-align: center;
@@ -134,7 +134,7 @@
   .agent-bubble {
     padding: 3px 7px;
     border-radius: 10px;
-    font-size: 9.5px;
+    font-size: 7.5px;
     line-height: 1.26;
   }
 }
