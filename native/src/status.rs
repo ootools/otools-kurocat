@@ -421,18 +421,24 @@ pub fn ingest(payload: &Value) -> bool {
         (state, title, detail)
     };
 
-    // 会话标题优先于正文（更短更可读），fields 细节再追加。
+    // 正文（body）才是「具体信息」（如 Read file xxx.ts / 正在搜索 xxx）；
+    // conversation_title 只是会话名称。旧逻辑让会话标题覆盖 body，导致气泡
+    // 永远只显示会话名、看不到 AI 当前在做什么，看起来像上游没发具体信息。
+    // 现在：正文优先，会话标题作为补充，fields 细节再追加。
     let conversation_title = payload["conversation_title"].as_str().unwrap_or("");
-    let base_detail = if conversation_title.is_empty() {
-        detail
-    } else {
-        conversation_title
-    };
     let mut rich_detail = String::new();
     if sub_session {
         rich_detail.push_str("[子会话] ");
     }
-    rich_detail.push_str(base_detail);
+    if !detail.is_empty() {
+        rich_detail.push_str(detail);
+    }
+    if !conversation_title.is_empty() {
+        if !rich_detail.is_empty() && rich_detail != conversation_title {
+            rich_detail.push_str(" · ");
+        }
+        rich_detail.push_str(conversation_title);
+    }
     if !field_detail.is_empty() {
         if !rich_detail.is_empty() {
             rich_detail.push_str(" · ");
@@ -688,9 +694,36 @@ mod tests {
         assert_eq!(item["event"], "tool_call");
         let detail = item["detail"].as_str().unwrap();
         assert!(detail.starts_with("[子会话]"), "detail: {detail}");
+        // body（具体动作）不能被会话标题覆盖：气泡必须显示 AI 在做什么。
+        assert!(detail.contains("Read file"), "detail: {detail}");
         assert!(detail.contains("修复登录 Bug"), "detail: {detail}");
         assert!(detail.contains("kind=read_file"), "detail: {detail}");
         assert!(detail.contains("status=running"), "detail: {detail}");
+        clear(agent);
+    }
+
+    #[test]
+    fn body_is_kept_before_conversation_title() {
+        let agent = "BodyDetailTest";
+        assert!(ingest(&json!({
+            "source": "codeg",
+            "event": "tool_call",
+            "agent_name": agent,
+            "conversation_title": "修复登录 Bug",
+            "body": "Read file src/auth/login.ts"
+        })));
+        let snap = snapshot();
+        let item = snap["statuses"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|item| item["agent"] == agent)
+            .expect("status should be present");
+        let detail = item["detail"].as_str().unwrap();
+        assert!(
+            detail.find("Read file").unwrap() < detail.find("修复登录 Bug").unwrap(),
+            "具体动作应排在会话名称之前，detail: {detail}"
+        );
         clear(agent);
     }
 
