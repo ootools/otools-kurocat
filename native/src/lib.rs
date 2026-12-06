@@ -220,7 +220,12 @@ pub fn dispatch(method: &str, payload: Value) -> Value {
         },
         "kuro_window_peek_arrange" => {
             let edge = string_arg(&payload, "edge");
-            match window::peek_arrange(window::PET_TITLE_PREFIX, &edge) {
+            // 贴边列的垂直间距跟随设置里的渲染缩放，猫放大时也不会叠太多。
+            let render_scale = store::settings()
+                .get("scale")
+                .and_then(Value::as_f64)
+                .unwrap_or(1.0);
+            match window::peek_arrange(window::PET_TITLE_PREFIX, &edge, render_scale) {
                 Ok(value) => ok(value),
                 Err(e) => err(e),
             }

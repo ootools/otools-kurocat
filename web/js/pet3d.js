@@ -7,7 +7,7 @@ import {
   resetPetPositions, roamWindowStep, setAlwaysOnTop, setClickThrough, setPeekMode,
   setPlatformOs, showPetMenuAt, showSelfPet, toError,
   windowBounds, resetPetMenu, goPetMenuPage,
-} from './bridge.js';
+} from './bridge.js?v=3';
 import { installPet3D } from './pet3d-engine.js';
 import { installAgentBubble } from './agent-bubble-engine.js';
 
@@ -352,7 +352,7 @@ function applyPeekMode(on, { moveWindow = false, persist = true } = {}) {
   bubbles?.relayout();
   if (moveWindow) {
     if (next) {
-      void arrangePeekWindows('right').then((result) => {
+      void arrangePeekWindows('right', {}, { renderScale: state.settings?.scale }).then((result) => {
         const w = result?.windows?.[0];
         const s = result?.screen;
         const detail = w && s ? ` · 屏幕 ${s.w}×${s.h} · 落位 ${w.x},${w.y} · 窗 ${w.w}×${w.h}` : '';
@@ -507,7 +507,7 @@ async function pollActions() {
         // 由「主猫」窗口负责摆位：面板拿到的窗口列表可能为空（权限/来源不一致），
         // 宠物窗口自己列自己一定拿得到；只让主猫做，避免 N 只猫互相摆。
         if (on && state.cat?.id && state.cat.id === state.cats?.active?.id) {
-          void arrangePeekWindows('right');
+          void arrangePeekWindows('right', {}, { renderScale: state.settings?.scale });
         }
       } else if (action.action.startsWith('interaction:start|')) {
         // 互动场景：主猫窗口跑场景并渲染幽灵猫，成员猫窗口收起自己
@@ -720,7 +720,7 @@ try {
   // 启动先不贴边：等第一次 refreshState 拿到 native 设置再决定（peekSynced）
   await refreshState();
   // 新开的猫在贴边模式下也要立刻归位（Panel 早先排过，但那时这个窗口还不存在）。
-  if (peekMode) setTimeout(() => void arrangePeekWindows('right'), 180);
+  if (peekMode) setTimeout(() => void arrangePeekWindows('right', {}, { renderScale: state.settings?.scale }), 180);
   // 场景选择跟随 Panel（同 origin 的 localStorage 直接读，跨窗通过 storage 事件同步）。
   try {
     const savedAuto = localStorage.getItem('kurocat.autoScene.v1');

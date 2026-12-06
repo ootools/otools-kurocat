@@ -285,20 +285,26 @@ pub fn arrange(prefix: &str) -> Result<Value, String> {
 }
 
 /// 纯几何计算：猫窗右缘贴屏、从下往上等距叠放。
+/// `render_scale` 是设置里用户的渲染缩放：猫越大列间距越大，重叠始终只是一点点。
 fn compute_peek_placements(
     windows: &[(usize, i32, i32)],
     screen_w: i32,
     screen_h: i32,
     edge: &str,
+    render_scale: f64,
 ) -> (Vec<Placement>, i32) {
     let margin = 8i32;
     let max_h = windows.iter().map(|(_, _, h)| *h).max().unwrap_or(460);
     let count = windows.len() as i32;
-    let step = if count > 1 {
-        ((screen_h - margin * 2 - max_h) / (count - 1)).clamp(76, 132)
+    // Windows 没有 Retina 缩放，CSS 点≈物理点，基准 120 直接用。
+    let safe_scale = if render_scale > 0.2 && render_scale < 3.0 { render_scale } else { 1.0 };
+    let desired_step = (120.0_f64 * safe_scale).round() as i32;
+    let fit_step = if count > 1 {
+        (screen_h - margin * 2 - max_h) / (count - 1)
     } else {
-        132
+        desired_step
     };
+    let step = desired_step.min(fit_step).max(24);
     let right_side = edge != "left";
     let placed = windows
         .iter()
@@ -320,7 +326,7 @@ fn compute_peek_placements(
 
 /// 贴边收缩：把所有猫窗的右边缘贴到屏幕右侧，并从下往上等距叠放。
 /// 上游引擎负责把猫渲染成侧趴、只露眼睛和爪子；这里只负责把透明窗口摆到位。
-pub fn peek_arrange(prefix: &str, edge: &str) -> Result<Value, String> {
+pub fn peek_arrange(prefix: &str, edge: &str, render_scale: f64) -> Result<Value, String> {
     let mut windows: Vec<(usize, String, i32, i32)> = platform::find_by_prefix(prefix)
         .into_iter()
         .map(|(hwnd, title)| {
@@ -339,7 +345,7 @@ pub fn peek_arrange(prefix: &str, edge: &str) -> Result<Value, String> {
         .iter()
         .map(|(hwnd, _, w, h)| (*hwnd, *w, *h))
         .collect();
-    let (placed, step) = compute_peek_placements(&sizes, screen_w, screen_h, edge);
+    let (placed, step) = compute_peek_placements(&sizes, screen_w, screen_h, edge, render_scale);
     let right_side = edge != "left";
 
     let placed_json: Vec<Value> = placed
@@ -589,20 +595,32 @@ mod tests {
     #[test]
     fn peek_arrangement_stacks_right_edge_bottom_up() {
         let windows = vec![(1usize, 420, 460), (2, 420, 460), (3, 420, 460)];
-        let (placed, step) = compute_peek_placements(&windows, 1920, 1080, "right");
-        assert_eq!(step, 132);
+        let (placed, step) = compute_peek_placements(&windows, 1920, 1080, "right", 1.0);
+        // 基准 120 < fit 302，用基准：猫只重叠一点点。
+        assert_eq!(step, 120);
         // 右边缘故意越界 2px，猫爪正好扒在屏幕边缘。
         assert_eq!(placed[0].x, 1502); // 1920-420+2
         assert_eq!(placed[0].y, 612);  // 1080-8-460
-        assert_eq!(placed[1].y, 480);
-        assert_eq!(placed[2].y, 348);
+        assert_eq!(placed[1].y, 492);
+        assert_eq!(placed[2].y, 372);
+    }
+
+    #[test]
+    fn peek_arrangement_step_follows_render_scale() {
+        let windows = vec![(1usize, 420, 460), (2, 420, 460)];
+        // 猫放大 1.6 倍：间距同比放大到 192，重叠比例保持不变。
+        let (_, big) = compute_peek_placements(&windows, 1920, 1080, "right", 1.6);
+        assert_eq!(big, 192);
+        // 猫缩小一半：间距收紧到 60，整列更紧凑。
+        let (_, small) = compute_peek_placements(&windows, 1920, 1080, "right", 0.5);
+        assert_eq!(small, 60);
     }
 
     #[test]
     fn peek_arrangement_compresses_step_on_short_screen() {
         let windows = vec![(1usize, 420, 460), (2, 420, 460), (3, 420, 460)];
-        let (placed, step) = compute_peek_placements(&windows, 1920, 700, "right");
-        // (700-16-460)/2 = 112，夹在 76..132 之间。
+        let (placed, step) = compute_peek_placements(&windows, 1920, 700, "right", 1.0);
+        // 屏幕矮，fit=(700-16-460)/2=112 < 170，让位于屏幕高度。
         assert_eq!(step, 112);
         assert_eq!(placed[0].y, 232);
         assert_eq!(placed[2].y, 8); // 232-224=8，不再往上溢出

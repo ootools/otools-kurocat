@@ -361,6 +361,16 @@ const PET_WINDOW_SIZE = { width: 420, height: 460 };
  */
 const PEEK_HEAD_INSET_CSS = 71;
 
+/**
+ * 贴边一列猫的基准垂直间距（CSS 点，设置 scale=1 时）。
+ * peek 姿态下猫头可见高度约 130~145 CSS 点（截图实测），120 ≈ 只重叠 15%
+ * （用户要的"一点点"）。
+ * 真正的 step = 基准 × 用户渲染缩放 × 屏幕物理/逻辑比，再受"整列装进屏幕"约束：
+ * 用户把猫调大(scale↑)时列间距同比放大，重叠比例保持不变；调小则更紧凑。
+ * 旧实现是固定 76~132 物理点的钳制，与 scale 无关 → 放大后半个身子叠在一起。
+ */
+const PEEK_STEP_BASE_CSS = 120;
+
 /** 贴边诊断日志：写到 ~/.otools/log/core/webview.log，出问题时能直接看数值。 */
 function peekLog(message) {
   try {
@@ -388,8 +398,9 @@ async function localScale(api, fallback) {
  * @param {'right'|'left'} edge
  * @param {Record<string, number>} [insets] 每个窗口的「猫头内缩 CSS 点」覆盖值；
  *   2D 大肥鱼的内缩随设置 scale 变化，由它自己的引擎实时算出来传进来。
+ * @param {{ renderScale?: number }} [options] 用户设置的渲染缩放，决定整列的垂直间距。
  */
-export async function arrangePeekWindows(edge = 'right', insets = {}) {
+export async function arrangePeekWindows(edge = 'right', insets = {}, options = {}) {
   // 优先走插件 native（Windows 用 Win32 直接摆位，最可靠）。
   try {
     const result = await call('kuro_window_peek_arrange', { edge });
@@ -457,9 +468,21 @@ export async function arrangePeekWindows(edge = 'right', insets = {}) {
     + `items=${JSON.stringify(items.map((i) => [i.windowId, i.width, i.height]))}`);
   const margin = 8;
   const maxH = Math.max(...items.map((item) => item.height), 460);
-  const step = items.length > 1
-    ? Math.min(132, Math.max(76, Math.floor((screenH - margin * 2 - maxH) / (items.length - 1))))
-    : 132;
+  // 重叠度跟随设置里的渲染缩放：猫调大时列间距同比放大，"只是一点点"重叠
+  // 不会被放大成半张脸叠在一起；调小则更紧凑。screenH/maxH 都是物理像素，
+  // 基准 CSS 值必须乘坐标 scale（物理/逻辑比）才是物理 step。
+  // 多猫装不下时让位于屏幕高度约束 fitStep，保证最上面那只还在屏幕里。
+  const renderScaleRaw = Number(options?.renderScale);
+  const renderScale = Number.isFinite(renderScaleRaw) && renderScaleRaw > 0.2 && renderScaleRaw < 3
+    ? renderScaleRaw
+    : 1;
+  const desiredStep = Math.round(PEEK_STEP_BASE_CSS * renderScale * scale);
+  const fitStep = items.length > 1
+    ? Math.floor((screenH - margin * 2 - maxH) / (items.length - 1))
+    : desiredStep;
+  const step = Math.max(24, Math.min(desiredStep, fitStep));
+  peekLog(`peek step=${step} renderScale=${renderScale} base=${PEEK_STEP_BASE_CSS} `
+    + `coordScale=${scale} desired=${desiredStep} fit=${fitStep} count=${items.length}`);
   const placed = [];
   const failures = [];
   for (const [index, item] of items.entries()) {
@@ -513,6 +536,7 @@ export async function arrangePeekWindows(edge = 'right', insets = {}) {
     edge,
     step,
     scale,
+    renderScale,
     screen: { w: screenW, h: screenH },
     windows: placed,
     failures,

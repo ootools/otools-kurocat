@@ -9,7 +9,7 @@ import {
   hideSelfPet, hostInvoke, loadPeekMode, onThemeChange, petWindowGeometry, resetPetPositions,
   setClickThrough, setPeekMode, setPlatformOs, showPetMenuAt, showSelfPet, toError, windowBounds,
   resetPetMenu, goPetMenuPage,
-} from './bridge.js';
+} from './bridge.js?v=3';
 import { installDafeiyu } from './dafeiyu-engine.js';
 import { installAgentBubble } from './agent-bubble-engine.js';
 
@@ -102,17 +102,19 @@ function syncClickThrough() {
  * 摆好，再用本窗口引擎实测的 peek 内缩把自己贴到屏幕右缘。
  */
 async function arrangePeekFor2D() {
-  const result = await arrangePeekWindows('right');
+  // 用设置里的缩放算整列间距，猫调大时 3D 猫之间仍只重叠一点点。
+  const renderScale = Number(state.settings?.scale) || 1;
+  const result = await arrangePeekWindows('right', {}, { renderScale });
   try {
     driver?.setPeekEdge('right');
     // 缩小后 peekInsetCss() 会返回变小的新内缩，这里读到的就是缩小后的值，
     // 补偿同步收敛，猫头露出更完整。
     const inset = Number(driver?.peekInsetCss?.());
     if (Number.isFinite(inset) && inset > 0) {
-      // 缩小后头变小，只需小幅下移就能错开上方那只 3D 猫的脸（比缩小前的
-      // 123px 少得多），既看得到眼睛又不明显偏离整列排列。
+      // 基准 0.09×窗高只错开上方 3D 猫的脸一点点；猫头随 renderScale 放大时
+      // 这个下移量也要同比放大，否则大肥鱼又会盖住黑猫。
       const bounds = await petWindowGeometry().catch(() => null);
-      const extraDown = bounds?.h ? Math.round(bounds.h * 0.09) : 0;
+      const extraDown = bounds?.h ? Math.round(bounds.h * 0.09 * renderScale) : 0;
       await arrangeSelfPeek(inset, extraDown);
     }
   } catch (_) { /* 引擎没这个方法就保留主排布位置 */ }
