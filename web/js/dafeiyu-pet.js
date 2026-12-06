@@ -6,8 +6,9 @@
  */
 import {
   applyTheme, arrangePeekWindows, call, closeSelfPet, createPetDrag, createSmartClick, currentPet,
-  hideSelfPet, hostInvoke, loadPeekMode, onThemeChange, resetPetPositions, savePeekMode,
-  setClickThrough, setPeekMode, setPlatformOs, showPetMenuAt, toError, windowBounds, resetPetMenu, goPetMenuPage,
+  hideSelfPet, hostInvoke, loadPeekMode, onThemeChange, petWindowGeometry, resetPetPositions,
+  setClickThrough, setPeekMode, setPlatformOs, showPetMenuAt, toError, windowBounds,
+  resetPetMenu, goPetMenuPage,
 } from './bridge.js';
 import { installDafeiyu } from './dafeiyu-engine.js';
 import { installAgentBubble } from './agent-bubble-engine.js';
@@ -87,7 +88,8 @@ async function togglePauseGuard() {
  * （透明区穿、猫身可点）。两者互斥，避免和 native 动态样式打架。
  */
 function syncClickThrough() {
-  const wholeWindow = !!state.settings?.clickThrough || peekMode;
+  // 贴边时保留智能穿透：整窗穿透会让鼠标进不去，猫冒不出来也拖不走。
+  const wholeWindow = !!state.settings?.clickThrough;
   setClickThrough(wholeWindow);
   if (!smartClick) return;
   if (wholeWindow) smartClick.stop();
@@ -112,10 +114,11 @@ function applyPeekMode(on, { moveWindow = false } = {}) {
 /** 拖到屏幕右边缘附近就自动贴边；与 Panel 共用一份全局状态。 */
 async function autoPeekAtEdge() {
   if (peekMode) return;
-  const bounds = await windowBounds(PET.title);
+  let bounds = await petWindowGeometry();
+  if (!bounds) bounds = await windowBounds(PET.title).catch(() => null);
   if (!bounds?.available) return;
   const gap = Number(bounds.screen?.w) - (Number(bounds.x) + Number(bounds.w));
-  if (!Number.isFinite(gap) || gap > 96) return;
+  if (!Number.isFinite(gap) || gap > 96 || gap < -200) return;
   void setPeekMode(true);
   applyPeekMode(true, { moveWindow: true });
   showTip('已贴到屏幕右边缘 · 拖动猫咪可退出', 2400);

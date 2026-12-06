@@ -331,6 +331,10 @@ export async function arrangePetWindows() {
 /** 贴边开关的唯一写入口：写 native 设置（localStorage 只做老版本兼容）。 */
 export async function setPeekMode(on) {
   savePeekMode(on);
+  // 同 webview 内的按钮/提示立刻刷新；跨 webview 由 storage 事件兜底。
+  try {
+    window.dispatchEvent(new CustomEvent('kurocat.peek.changed', { detail: { on: !!on } }));
+  } catch (_) { /* 忽略 */ }
   return call('kuro_set_settings', { patch: { peekMode: !!on } }).catch(() => {});
 }
 
@@ -385,36 +389,55 @@ export async function arrangePeekWindows(edge = 'right') {
   const list = (await listWindows().catch(() => []))
     .filter((item) => String(item?.windowId || '').startsWith('pet'));
   if (!list.length) return { arranged: 0, windows: [] };
-  const screen = await api.screenInfo?.().catch(() => null);
-  // 屏幕尺寸与缩放**以 webview 自己的 window.screen / devicePixelRatio 为准**。
-  // 宿主回报的 screenInfo 在 macOS 上会和实际窗口单位对不上（逻辑/物理混用），
-  // 一除就偏，窗口被摆到屏幕外，猫直接消失 —— 这是「Win 对、Mac 不对」的根因。
+
+  // 屏幕尺寸、窗口尺寸、落位坐标统一用**物理像素**：宿主
+  // otools_host_window_info / otools_host_screen_info 返回的就是物理像素，
+  // otools.window.move({physical:true}) 也按物理像素解释。
+  // 之前拿 webview 的 window.screen * devicePixelRatio 当屏幕宽，本机得到
+  // 2940x1682，而真实屏幕是 2560x1664 —— 窗口被推到屏幕外 380px，
+  // 猫就「离屏幕右边一段距离」甚至干脆看不见。这是 macOS 专属问题的根因。
+  // 问猫窗所在显示器的尺寸（Panel 可能开在另一块屏上）。
+  const hostScreen = await api.screenInfo?.(list[0].label).catch(() => null);
+  const hostW = Number(hostScreen?.width) || 0;
+  const hostH = Number(hostScreen?.height) || 0;
   const dpr = Number(window.devicePixelRatio) || 1;
-  const cssScreenW = Number(window.screen?.availWidth || window.screen?.width) || 0;
-  const cssScreenH = Number(window.screen?.availHeight || window.screen?.height) || 0;
-  const screenW = cssScreenW ? Math.round(cssScreenW * dpr) : (Number(screen?.width) || 2560);
-  const screenH = cssScreenH ? Math.round(cssScreenH * dpr) : (Number(screen?.height) || 1664);
-  // otools.window.move 默认吃逻辑坐标；缩放同样以 dpr 为准（窗口物理宽度 / CSS 宽度做交叉校验）。
-  const measuredScale = await localScale(api, dpr);
-  const scale = Math.abs(measuredScale - dpr) < 0.01 ? dpr : measuredScale;
+  let screenW = hostW;
+  let screenH = hostH;
+  let screenSource = 'host';
+  if (!(screenW > 300) || !(screenH > 300)) {
+    screenW = Math.round((Number(window.screen?.availWidth || window.screen?.width) || 0) * dpr);
+    screenH = Math.round((Number(window.screen?.availHeight || window.screen?.height) || 0) * dpr);
+    screenSource = 'webview-fallback';
+  }
+
   const items = [];
-  for (const item of list) items.push({ ...item, ...(await windowSize(item.label)) });
+  for (const item of list) {
+    const info = await api.info(item.label).catch(() => null);
+    items.push({
+      ...item,
+      width: Number(info?.size?.width) || 0,
+      height: Number(info?.size?.height) || 0,
+    });
+  }
   items.sort((a, b) => String(a.windowId).localeCompare(String(b.windowId)));
-  // 尺寸兜底：拿不到就用插件建窗时的固定尺寸（420×460 CSS）。
-  const fallbackW = Math.round(PET_WINDOW_SIZE.width * scale);
-  const fallbackH = Math.round(PET_WINDOW_SIZE.height * scale);
+  // 尺寸兜底：拿不到就用插件建窗时的固定尺寸（420×460 CSS × dpr）。
+  const fallbackW = Math.round(PET_WINDOW_SIZE.width * dpr);
+  const fallbackH = Math.round(PET_WINDOW_SIZE.height * dpr);
   for (const item of items) {
     if (!(item.width > 100)) item.width = fallbackW;
     if (!(item.height > 100)) item.height = fallbackH;
   }
-  // 单位自检：窗口比屏幕还宽说明屏幕尺寸是逻辑像素、窗口是物理像素，先统一到物理。
-  const widest = Math.max(...items.map((item) => item.width), 0);
-  if (widest > 0 && widest > screenW * 0.8) {
-    screenW = Math.round(screenW * scale);
-    screenH = Math.round(screenH * scale);
+  // 宿主 screenInfo 已是物理像素，不能再乘 scale；只有 webview 兜底时才做单位自检。
+  if (screenSource === 'webview-fallback') {
+    const measured = await localScale(api, dpr);
+    const widest = Math.max(...items.map((item) => item.width), 0);
+    if (widest > 0 && widest > screenW * 0.8) {
+      screenW = Math.round(screenW * measured);
+      screenH = Math.round(screenH * measured);
+    }
   }
-  peekLog(`screen=${screenW}x${screenH} scale=${scale} dpr=${window.devicePixelRatio} `
-    + `inner=${window.innerWidth}x${window.innerHeight} `
+  peekLog(`screen=${screenW}x${screenH} source=${screenSource} host=${hostW}x${hostH} `
+    + `dpr=${dpr} inner=${window.innerWidth}x${window.innerHeight} `
     + `items=${JSON.stringify(items.map((i) => [i.windowId, i.width, i.height]))}`);
   const margin = 8;
   const maxH = Math.max(...items.map((item) => item.height), 460);
@@ -424,24 +447,27 @@ export async function arrangePeekWindows(edge = 'right') {
   const placed = [];
   const failures = [];
   for (const [index, item] of items.entries()) {
+    // +2：让窗口右边缘略微越过屏幕，引擎把猫头收进画布 0.34 世界单位后刚好贴边。
     const x = Math.max(0, screenW - item.width + 2);
     const y = Math.max(margin, screenH - margin - item.height - index * step);
     try {
-      await api.move({ x: x / scale, y: y / scale }, item.label);
-      // 回读校正：万一单位还是对不上，第一次会偏，按实测右边缘再补一次
+      await api.move({ x, y, physical: true }, item.label);
+      // 回读校正：不同宿主的窗口边框处理略有差异，按实测右边缘再补一次。
       const info = await api.info(item.label).catch(() => null);
       if (info?.position && info?.size) {
         const drift = info.position.x + info.size.width - screenW;
-        if (Math.abs(drift) > 8 && Math.abs(drift) < screenW) {
-          await api.move({ x: (info.position.x - drift) / scale, y: y / scale }, item.label)
+        if (Math.abs(drift) > 8 && Math.abs(drift) < screenW / 2) {
+          const corrected = info.position.x - drift;
+          await api.move({ x: corrected, y: info.position.y, physical: true }, item.label)
             .catch(() => {});
-          peekLog(`corrected ${item.windowId} drift=${drift}`);
+          peekLog(`corrected ${item.windowId} drift=${drift} -> ${corrected}`);
         }
       }
     } catch (error) {
-      // 逻辑坐标失败时再试一次物理坐标（不同宿主对单位的处理不完全一致）
+      // 老宿主不认 physical，退回逻辑坐标。
+      const logicalScale = dpr || 1;
       try {
-        await api.move({ x, y, physical: true }, item.label);
+        await api.move({ x: x / logicalScale, y: y / logicalScale }, item.label);
       } catch (retry) {
         failures.push(`${item.windowId || item.label}: ${toError(retry).message}`);
       }
@@ -454,11 +480,47 @@ export async function arrangePeekWindows(edge = 'right') {
     arranged: placed.length,
     edge,
     step,
-    scale,
+    scale: dpr,
     screen: { w: screenW, h: screenH },
     windows: placed,
     failures,
   };
+}
+
+/**
+ * 当前窗口 + 屏幕的真实几何（物理像素）。
+ * 屏幕尺寸必须问宿主 screenInfo()：webview 的 window.screen * devicePixelRatio
+ * 在 macOS 上报的是另一套逻辑分辨率（本机 2940 而真实物理屏 2560），
+ * 会让「拖到屏幕边缘」永远差 380px 检测不到。
+ */
+export async function petWindowGeometry() {
+  const api = hostWindow();
+  if (api?.info) {
+    const info = await api.info().catch(() => null);
+    if (info?.position && info?.size) {
+      const dpr = Number(window.devicePixelRatio) || 1;
+      let screenW = 0;
+      let screenH = 0;
+      if (api.screenInfo) {
+        const screen = await api.screenInfo().catch(() => null);
+        screenW = Number(screen?.width) || 0;
+        screenH = Number(screen?.height) || 0;
+      }
+      if (!(screenW > 300) || !(screenH > 300)) {
+        screenW = Math.round((Number(window.screen?.availWidth || window.screen?.width) || 0) * dpr);
+        screenH = Math.round((Number(window.screen?.availHeight || window.screen?.height) || 0) * dpr);
+      }
+      return {
+        available: true,
+        x: info.position.x,
+        y: info.position.y,
+        w: info.size.width,
+        h: info.size.height,
+        screen: { w: screenW, h: screenH },
+      };
+    }
+  }
+  return null;
 }
 
 /** 读猫窗当前位置与主屏尺寸；native 不可用时返回 null（拖动吸附就跳过）。 */

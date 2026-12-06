@@ -3,8 +3,9 @@
  */
 import {
   applyTheme, arrangePeekWindows, call, closeSelfPet, createPetDrag, createSmartClick, currentPet,
-  hideSelfPet, hostInvoke, loadPeekMode, onThemeChange, openPet, resetPetPositions, roamWindowStep,
-  savePeekMode, setAlwaysOnTop, setClickThrough, setPeekMode, setPlatformOs, showPetMenuAt, showSelfPet, toError,
+  hideSelfPet, hostInvoke, loadPeekMode, onThemeChange, openPet, petWindowGeometry,
+  resetPetPositions, roamWindowStep, setAlwaysOnTop, setClickThrough, setPeekMode,
+  setPlatformOs, showPetMenuAt, showSelfPet, toError,
   windowBounds, resetPetMenu, goPetMenuPage,
 } from './bridge.js';
 import { installPet3D } from './pet3d-engine.js';
@@ -445,25 +446,10 @@ function applyMacosDisplayMode(value) {
 }
 
 /** 拖到屏幕右边缘附近就自动贴边；用 Panel 同一份全局状态，其它猫会跟着排过去。 */
-/** 当前窗口的几何（物理像素）。宿主命令优先 —— native 的 bounds 在 macOS 上是空实现。 */
+/** 当前窗口的几何（物理像素），统一走 bridge 的宿主测量，native 只做老宿主兜底。 */
 async function windowGeometry() {
-  const api = window.otools?.window;
-  if (api?.info) {
-    const info = await api.info().catch(() => null);
-    if (info?.position && info?.size) {
-      const dpr = Number(window.devicePixelRatio) || 1;
-      const screenW = Math.round((window.screen?.availWidth || window.screen?.width || 0) * dpr);
-      const screenH = Math.round((window.screen?.availHeight || window.screen?.height || 0) * dpr);
-      return {
-        available: true,
-        x: info.position.x,
-        y: info.position.y,
-        w: info.size.width,
-        h: info.size.height,
-        screen: { w: screenW, h: screenH },
-      };
-    }
-  }
+  const geometry = await petWindowGeometry();
+  if (geometry) return geometry;
   const bounds = await windowBounds(PET.title).catch(() => null);
   return bounds?.available ? bounds : null;
 }
@@ -473,7 +459,9 @@ async function autoPeekAtEdge() {
   const bounds = await windowGeometry();
   if (!bounds?.available) return;
   const gap = Number(bounds.screen?.w) - (Number(bounds.x) + Number(bounds.w));
-  if (!Number.isFinite(gap) || gap > 96) return;
+  peekLog(`edge-check gap=${gap} win=${bounds.x},${bounds.y} ${bounds.w}x${bounds.h} `
+    + `screen=${bounds.screen?.w}x${bounds.screen?.h}`);
+  if (!Number.isFinite(gap) || gap > 96 || gap < -200) return;
   applyPeekMode(true, { moveWindow: true });
   showTip('已贴到屏幕右边缘 · 拖动猫咪可退出', 2400);
 }

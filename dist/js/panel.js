@@ -3,8 +3,8 @@
  */
 import {
   aiAvailable, applyTheme, arrangePeekWindows, arrangePetWindows, call, closePet, closePetWindow,
-  copyText, listWindows, loadPeekMode, onThemeChange, openPet, pageMode, petWindowId,
-  resetPetPositions, savePeekMode, setPlatformOs, toError,
+  copyText, listWindows, loadPeekMode, onThemeChange, openPet, PEEK_KEY, pageMode, petWindowId,
+  resetPetPositions, setPeekMode, setPlatformOs, toError,
 } from './bridge.js';
 import { drawCatAvatar, preloadDafeiyu } from './cat-render.js';
 
@@ -49,12 +49,22 @@ function paintAutostart() {
   const input = $('set-autostart');
   if (input) input.checked = loadAutostart();
 }
+/** 贴边按钮的真实状态：localStorage 与 native 设置都同步写，优先本地即时值。 */
+function peekButtonOn() {
+  try {
+    const raw = localStorage.getItem(PEEK_KEY);
+    if (raw !== null) return raw === '1';
+  } catch (_) { /* 隐私模式忽略 */ }
+  return Boolean(state.settings?.peekMode);
+}
 function paintPeekButton() {
   const button = $('btn-peek');
   if (!button) return;
-  const on = Boolean(state.settings?.peekMode);
+  const on = peekButtonOn();
   button.textContent = on ? '↩️ 恢复猫咪' : '🐾 贴边收缩';
   button.classList.toggle('active', on);
+  button.dataset.on = on ? '1' : '0';
+  button.title = on ? '点击让猫咪从屏幕边缘回到桌面' : '点击把猫咪收缩到屏幕右边缘';
 }
 function loadScene() {
   try {
@@ -431,8 +441,12 @@ $('btn-arrange').addEventListener('click', async () => {
 });
 
 $('btn-peek').addEventListener('click', async () => {
-  const next = !state.settings?.peekMode;
-  await call('kuro_set_settings', { patch: { peekMode: next } }).catch(() => {});
+  const next = !peekButtonOn();
+  // setPeekMode 是唯一写入口：同时落 localStorage 与 native 设置，
+  // 别的猫窗和下次启动都会看到同一份状态。
+  await setPeekMode(next);
+  state.settings = state.settings || {};
+  state.settings.peekMode = next;
   paintPeekButton();
   try {
     await call('kuro_trigger_action', { action: next ? 'peek:on' : 'peek:off' });
@@ -769,7 +783,17 @@ $('btn-copy-tools').addEventListener('click', async () => {
 
 // 猫咪窗口里把贴边的猫拖出来会直接退出贴边，Panel 按钮跟着同步。
 window.addEventListener('storage', (event) => {
-  if (event.key === 'kurocat.peek.v1') paintPeekButton();
+  if (event.key === PEEK_KEY) {
+    state.settings = state.settings || {};
+    state.settings.peekMode = event.newValue === '1';
+    paintPeekButton();
+  }
+});
+// 有些宿主webview 不触发跨窗口 storage 事件；动作广播也刷新一次。
+window.addEventListener('kurocat.peek.changed', () => {
+  state.settings = state.settings || {};
+  state.settings.peekMode = loadPeekMode();
+  paintPeekButton();
 });
 
 // ── 启动 ─────────────────────────────────────────────────────────────────
