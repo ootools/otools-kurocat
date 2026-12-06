@@ -315,7 +315,10 @@ function applyAutoScene(on) {
  * 两个开关必须互斥，否则宿主的整窗穿透会和 native 动态样式打架。
  */
 function syncClickThrough() {
-  const wholeWindow = !!state.settings?.clickThrough || peekMode;
+  // 贴边**不能**整窗穿透：整窗穿透后窗口收不到任何鼠标事件，
+  // 猫既不会「被鼠标靠近唤出」，也没法拖出贴边状态。贴边只靠智能穿透就够了
+  // （猫身可点、透明区穿透）。
+  const wholeWindow = !!state.settings?.clickThrough;
   setClickThrough(wholeWindow);
   if (!smartClick) return;
   if (wholeWindow) smartClick.stop();
@@ -333,9 +336,17 @@ function applyPeekMode(on, { moveWindow = false } = {}) {
   syncClickThrough();
   bubbles?.relayout();
   if (moveWindow) {
-    if (next) void arrangePeekWindows('right');
-    else void resetPetPositions(PET.title);
-    showTip(next ? '已贴到屏幕右边缘 · 鼠标移过来看看' : '已从屏幕边缘恢复', 2400);
+    if (next) {
+      void arrangePeekWindows('right').then((result) => {
+        const w = result?.windows?.[0];
+        const s = result?.screen;
+        const detail = w && s ? ` · 屏幕 ${s.w}×${s.h} · 落位 ${w.x},${w.y} · 窗 ${w.w}×${w.h}` : '';
+        showTip(`已贴到屏幕右边缘${detail}`, 4200);
+      });
+    } else {
+      void resetPetPositions(PET.title);
+      showTip('已从屏幕边缘恢复', 2400);
+    }
   }
 }
 
@@ -452,7 +463,13 @@ async function pollActions() {
         // 猫条走上游原版 Churu；小鱼干/猫粮复用同一状态机但换成对应道具和动作。
         feed(action.action.slice(5));
       } else if (action.action === 'peek:on' || action.action === 'peek:off') {
-        applyPeekMode(action.action === 'peek:on');
+        const on = action.action === 'peek:on';
+        applyPeekMode(on);
+        // 由「主猫」窗口负责摆位：面板拿到的窗口列表可能为空（权限/来源不一致），
+        // 宠物窗口自己列自己一定拿得到；只让主猫做，避免 N 只猫互相摆。
+        if (on && state.cat?.id && state.cat.id === state.cats?.active?.id) {
+          void arrangePeekWindows('right');
+        }
       } else if (action.action.startsWith('interaction:start|')) {
         // 互动场景：主猫窗口跑场景并渲染幽灵猫，成员猫窗口收起自己
         const [, scene, host, members] = action.action.split('|');

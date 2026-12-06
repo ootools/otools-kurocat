@@ -436,10 +436,19 @@ $('btn-peek').addEventListener('click', async () => {
   paintPeekButton();
   try {
     await call('kuro_trigger_action', { action: next ? 'peek:on' : 'peek:off' });
-    if (next) await arrangePeekWindows('right');
-    else await resetPetPositions();
+    let detail = '';
+    if (next) {
+      const result = await arrangePeekWindows('right');
+      const w = result?.windows?.[0];
+      const sc = result?.screen;
+      detail = `（${result?.arranged || 0} 只，屏幕 ${sc?.w || '?'}×${sc?.h || '?'}`
+        + (w ? `，落位 ${w.x},${w.y}` : '') + '）';
+      if (result?.failures?.length) detail += ` 失败：${result.failures.join('; ')}`;
+    } else {
+      await resetPetPositions();
+    }
     setText('footer', next
-      ? '猫咪已贴到屏幕右边缘：侧趴偷看，鼠标移过去会冒出一点；多只从下往上排列。'
+      ? `猫咪已贴到屏幕右边缘${detail}`
       : '猫咪已从屏幕边缘恢复。');
   } catch (error) {
     setText('footer', `贴边切换失败：${toError(error).message}`);

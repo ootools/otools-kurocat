@@ -351,8 +351,11 @@ export async function arrangePeekWindows(edge = 'right') {
     .filter((item) => String(item?.windowId || '').startsWith('pet'));
   if (!list.length) return { arranged: 0, windows: [] };
   const screen = await api.screenInfo?.().catch(() => null);
-  const screenW = Number(screen?.width) || 1920;
-  const screenH = Number(screen?.height) || 1080;
+  // 宿主没给屏幕尺寸时用浏览器自己的（screen 是逻辑像素，乘 dpr 得物理像素），
+  // 别再退回 1920×1080 —— 那会把猫摆到屏幕中间。
+  const dpr = window.devicePixelRatio || 1;
+  const screenW = Number(screen?.width) || Math.round((window.screen?.width || 1920) * dpr);
+  const screenH = Number(screen?.height) || Math.round((window.screen?.height || 1080) * dpr);
   // 屏幕与窗口尺寸都是物理像素，而 otools.window.move 默认吃逻辑坐标；
   // 这里自己除一次 scaleFactor，老一点的宿主（只有 move 没有 physical 参数）也能用。
   const scale = Number(screen?.scaleFactor) || 1;
@@ -365,13 +368,31 @@ export async function arrangePeekWindows(edge = 'right') {
     ? Math.min(132, Math.max(76, Math.floor((screenH - margin * 2 - maxH) / (items.length - 1))))
     : 132;
   const placed = [];
+  const failures = [];
   for (const [index, item] of items.entries()) {
     const x = Math.max(0, screenW - item.width + 2);
     const y = Math.max(margin, screenH - margin - item.height - index * step);
-    await api.move({ x: x / scale, y: y / scale }, item.label).catch(() => {});
+    try {
+      await api.move({ x: x / scale, y: y / scale }, item.label);
+    } catch (error) {
+      // 逻辑坐标失败时再试一次物理坐标（不同宿主对单位的处理不完全一致）
+      try {
+        await api.move({ x, y, physical: true }, item.label);
+      } catch (retry) {
+        failures.push(`${item.windowId || item.label}: ${toError(retry).message}`);
+      }
+    }
     placed.push({ label: item.label, x, y, w: item.width, h: item.height });
   }
-  return { arranged: placed.length, edge, step, screen: { w: screenW, h: screenH }, windows: placed };
+  return {
+    arranged: placed.length,
+    edge,
+    step,
+    scale,
+    screen: { w: screenW, h: screenH },
+    windows: placed,
+    failures,
+  };
 }
 
 /** 读猫窗当前位置与主屏尺寸；native 不可用时返回 null（拖动吸附就跳过）。 */
