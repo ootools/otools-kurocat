@@ -186,6 +186,18 @@ export function setAlwaysOnTop(value) {
   return windowControl('set_always_on_top', { value: !!value }).catch(() => {});
 }
 
+/**
+ * 把本猫窗提到同层级最前面（不抢焦点、不改 level）。
+ * 用途：编程伴侣气泡只归一只猫显示，但所有猫窗都浮在同一层且彼此重叠，
+ * 后创建的猫窗会盖住气泡所在窗口 → 气泡被猫头挡住。气泡出现时调一次 raise。
+ * 老宿主没有该命令时静默降级（顶多气泡仍被挡，不影响其它功能）。
+ */
+export function raiseWindow() {
+  const api = hostWindow();
+  if (!api?.raise) return Promise.resolve(false);
+  return api.raise().then(() => true).catch(() => false);
+}
+
 // ── 窗口控制兼容层（apiVersion < 13）─────────────────────────────────────
 //
 // 老宿主没有 `otools.window`，这里保留原来的两套实现：native 的 window.rs 只有

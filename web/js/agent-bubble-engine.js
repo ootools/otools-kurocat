@@ -2525,6 +2525,14 @@ function installAgentBubble(opts) {
     isTypingBlocked: () => Boolean(opts.isTypingBlocked?.()),
     onLayoutChange: relayout
   });
+  if (opts.onBubbleAppear && typeof MutationObserver !== "undefined" && opts.bubbleEl) {
+    let wasHidden = opts.bubbleEl.classList.contains("hidden");
+    new MutationObserver(() => {
+      const hidden = opts.bubbleEl?.classList.contains("hidden") ?? true;
+      if (wasHidden && !hidden) opts.onBubbleAppear?.();
+      wasHidden = hidden;
+    }).observe(opts.bubbleEl, { attributes: true, attributeFilter: ["class"] });
+  }
   let lastSnapshot = /* @__PURE__ */ new Map();
   return {
     sync(statuses) {

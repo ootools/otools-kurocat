@@ -54,6 +54,8 @@ export interface BubbleDriverOptions {
   catBreed?: () => string;
   /** 贴边收缩时上游气泡锚点会换到猫头位置。 */
   peekEdge?: () => 'none' | 'left' | 'right';
+  /** 气泡从无到有时调用（用于把本猫窗提到其它猫窗之上，避免气泡被盖住）。 */
+  onBubbleAppear?: () => void;
 }
 
 export interface BubbleDriver {
@@ -107,6 +109,18 @@ export function installAgentBubble(opts: BubbleDriverOptions): BubbleDriver {
     isTypingBlocked: () => Boolean(opts.isTypingBlocked?.()),
     onLayoutChange: relayout,
   });
+
+  // 气泡从无到有时把本猫窗提到最前：气泡只归一只猫显示，但所有猫窗都浮在
+  // 同一层且彼此重叠，后创建的猫窗会盖住气泡所在窗口。用 DOM 观察 hidden class
+  // 而不是改上游控制器，保持渲染逻辑原样（class 变化在 renderGroupedBubbles 里）。
+  if (opts.onBubbleAppear && typeof MutationObserver !== 'undefined' && opts.bubbleEl) {
+    let wasHidden = opts.bubbleEl.classList.contains('hidden');
+    new MutationObserver(() => {
+      const hidden = opts.bubbleEl?.classList.contains('hidden') ?? true;
+      if (wasHidden && !hidden) opts.onBubbleAppear?.();
+      wasHidden = hidden;
+    }).observe(opts.bubbleEl, { attributes: true, attributeFilter: ['class'] });
+  }
 
   // 上游用 (session|source) 做会话 key；native 的 id 形如 "AI:<conversation>"。
   // 拆出纯会话 id 和 agent 名，交给上游原版的 resolveDisplayLabel 规则处理。

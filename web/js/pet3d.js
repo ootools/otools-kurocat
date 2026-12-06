@@ -4,10 +4,10 @@
 import {
   applyTheme, arrangePeekWindows, call, closeSelfPet, createPetDrag, createSmartClick, currentPet,
   hideSelfPet, hostInvoke, loadPeekMode, onThemeChange, openPet, petWindowGeometry,
-  resetPetPositions, roamWindowStep, setAlwaysOnTop, setClickThrough, setPeekMode,
+  raiseWindow, resetPetPositions, roamWindowStep, setAlwaysOnTop, setClickThrough, setPeekMode,
   setPlatformOs, showPetMenuAt, showSelfPet, toError,
   windowBounds, resetPetMenu, goPetMenuPage,
-} from './bridge.js?v=4';
+} from './bridge.js?v=5';
 import { installPet3D } from './pet3d-engine.js';
 import { installAgentBubble } from './agent-bubble-engine.js';
 
@@ -723,6 +723,7 @@ try {
     headphonesOn: () => Boolean(state.settings?.headphone),
     catBreed: () => String(state.cat?.id || ''),
     peekEdge: () => (peekMode ? 'right' : 'none'),
+    onBubbleAppear: () => { void raiseWindow(); },
   });
   resize();
   // 启动先不贴边：等第一次 refreshState 拿到 native 设置再决定（peekSynced）

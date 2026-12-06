@@ -6,10 +6,10 @@
  */
 import {
   applyTheme, arrangePeekWindows, arrangeSelfPeek, call, closeSelfPet, createPetDrag, createSmartClick, currentPet,
-  hideSelfPet, hostInvoke, loadPeekMode, onThemeChange, petWindowGeometry, resetPetPositions,
+  hideSelfPet, hostInvoke, loadPeekMode, onThemeChange, petWindowGeometry, raiseWindow, resetPetPositions,
   setClickThrough, setPeekMode, setPlatformOs, showPetMenuAt, showSelfPet, toError, windowBounds,
   resetPetMenu, goPetMenuPage,
-} from './bridge.js?v=4';
+} from './bridge.js?v=5';
 import { installDafeiyu } from './dafeiyu-engine.js';
 import { installAgentBubble } from './agent-bubble-engine.js';
 
@@ -466,6 +466,7 @@ try {
     headphonesOn: () => Boolean(state.settings?.headphone),
     catBreed: () => 'dafeiyu',
     peekEdge: () => (peekMode ? 'right' : 'none'),
+    onBubbleAppear: () => { void raiseWindow(); },
   });
   resize();
   applyPeekMode(loadPeekMode());
