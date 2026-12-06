@@ -353,6 +353,13 @@ export function savePeekMode(on) {
  */
 /** 宠物窗口的建窗尺寸（CSS 像素），拿不到真实尺寸时用它兜底。 */
 const PET_WINDOW_SIZE = { width: 420, height: 460 };
+/**
+ * 上游 3D 引擎 setPeekEdge('right') 会把猫头画在画布右缘**内侧**约 71 CSS 点
+ * （peek 逻辑里 wantHeadX = headBorderX - 0.34 世界单位，实测猫身最右距画布右缘 ~71 点）。
+ * 所以窗口贴到屏幕右缘还不够，得再往外推这个内缩量，猫头才真正落在屏幕边上。
+ * 用 CSS 点记录、落位时乘 scale，Retina / 非 Retina 屏都一致。
+ */
+const PEEK_HEAD_INSET_CSS = 71;
 
 /** 贴边诊断日志：写到 ~/.otools/log/core/webview.log，出问题时能直接看数值。 */
 function peekLog(message) {
@@ -390,17 +397,21 @@ export async function arrangePeekWindows(edge = 'right') {
     .filter((item) => String(item?.windowId || '').startsWith('pet'));
   if (!list.length) return { arranged: 0, windows: [] };
 
-  // 屏幕尺寸、窗口尺寸、落位坐标统一用**物理像素**：宿主
-  // otools_host_window_info / otools_host_screen_info 返回的就是物理像素，
-  // otools.window.move({physical:true}) 也按物理像素解释。
-  // 之前拿 webview 的 window.screen * devicePixelRatio 当屏幕宽，本机得到
-  // 2940x1682，而真实屏幕是 2560x1664 —— 窗口被推到屏幕外 380px，
-  // 猫就「离屏幕右边一段距离」甚至干脆看不见。这是 macOS 专属问题的根因。
+  // 屏幕/窗口尺寸用宿主回报的**物理像素**（otools_host_screen_info / window_info
+  // 都是物理像素，本机 2940x1912、窗口 840x922）。但 otools.window.move 传统上
+  // 只吃**逻辑坐标**：本机宿主 1.0.0 的 move 实现是 {label,x,y}（没有 physical），
+  // 直接把 2102 物理像素当逻辑点用 → 窗口落在 X=2102 点、屏幕却只有 1470 点宽，
+  // 猫直接消失。所以统一：算的时候用物理像素，调用 move 时除以 scale 换逻辑坐标。
+  // 新宿主的 move({physical:true}) 虽然支持，但为了兼容老宿主一律走逻辑坐标。
   // 问猫窗所在显示器的尺寸（Panel 可能开在另一块屏上）。
   const hostScreen = await api.screenInfo?.(list[0].label).catch(() => null);
   const hostW = Number(hostScreen?.width) || 0;
   const hostH = Number(hostScreen?.height) || 0;
   const dpr = Number(window.devicePixelRatio) || 1;
+  // 缩放以宿主 screenInfo 为准：物理屏宽 / webview 逻辑屏宽，比 dpr 更可靠。
+  const cssW = Number(window.screen?.availWidth || window.screen?.width) || 0;
+  const measured = hostW > 0 && cssW > 0 ? hostW / cssW : dpr;
+  const scale = measured > 0.5 && measured < 4 ? measured : dpr;
   let screenW = hostW;
   let screenH = hostH;
   let screenSource = 'host';
@@ -429,15 +440,15 @@ export async function arrangePeekWindows(edge = 'right') {
   }
   // 宿主 screenInfo 已是物理像素，不能再乘 scale；只有 webview 兜底时才做单位自检。
   if (screenSource === 'webview-fallback') {
-    const measured = await localScale(api, dpr);
+    const fallbackScale = await localScale(api, dpr);
     const widest = Math.max(...items.map((item) => item.width), 0);
     if (widest > 0 && widest > screenW * 0.8) {
-      screenW = Math.round(screenW * measured);
-      screenH = Math.round(screenH * measured);
+      screenW = Math.round(screenW * fallbackScale);
+      screenH = Math.round(screenH * fallbackScale);
     }
   }
   peekLog(`screen=${screenW}x${screenH} source=${screenSource} host=${hostW}x${hostH} `
-    + `dpr=${dpr} inner=${window.innerWidth}x${window.innerHeight} `
+    + `scale=${scale} dpr=${dpr} inner=${window.innerWidth}x${window.innerHeight} `
     + `items=${JSON.stringify(items.map((i) => [i.windowId, i.width, i.height]))}`);
   const margin = 8;
   const maxH = Math.max(...items.map((item) => item.height), 460);
@@ -447,40 +458,42 @@ export async function arrangePeekWindows(edge = 'right') {
   const placed = [];
   const failures = [];
   for (const [index, item] of items.entries()) {
-    // +2：让窗口右边缘略微越过屏幕，引擎把猫头收进画布 0.34 世界单位后刚好贴边。
-    const x = Math.max(0, screenW - item.width + 2);
-    const y = Math.max(margin, screenH - margin - item.height - index * step);
+    // 窗口右缘要越过屏幕「引擎内缩量」，猫头才真正贴到屏幕右缘。
+    const overshoot = Math.round(PEEK_HEAD_INSET_CSS * scale) + 2;
+    const px = Math.max(0, screenW - item.width + overshoot);
+    const py = Math.max(margin, screenH - margin - item.height - index * step);
+    // ⚠️ move 一律传逻辑坐标：宿主老版本不认 physical，传物理像素会把窗口
+    // 放到屏幕外（X=2102 点 > 屏宽 1470 点），猫直接消失。
+    const x = px / scale;
+    const y = py / scale;
     try {
-      await api.move({ x, y, physical: true }, item.label);
-      // 回读校正：不同宿主的窗口边框处理略有差异，按实测右边缘再补一次。
+      await api.move({ x, y }, item.label);
+      // 回读校正：目标是「窗口右缘 = 屏幕右缘 + overshoot」（overshoot 是引擎内缩补偿，
+      // 不能当成漂移抵消掉）。info 返回物理像素，drift 按物理算，再换算回逻辑坐标。
+      const targetRight = screenW + overshoot;
       const info = await api.info(item.label).catch(() => null);
       if (info?.position && info?.size) {
-        const drift = info.position.x + info.size.width - screenW;
+        const drift = info.position.x + info.size.width - targetRight;
         if (Math.abs(drift) > 8 && Math.abs(drift) < screenW / 2) {
-          const corrected = info.position.x - drift;
-          await api.move({ x: corrected, y: info.position.y, physical: true }, item.label)
+          const corrected = (info.position.x - drift) / scale;
+          await api.move({ x: corrected, y: info.position.y / scale }, item.label)
             .catch(() => {});
-          peekLog(`corrected ${item.windowId} drift=${drift} -> ${corrected}`);
+          peekLog(`corrected ${item.windowId} drift=${drift} -> ${corrected} logical`);
         }
       }
     } catch (error) {
-      // 老宿主不认 physical，退回逻辑坐标。
-      const logicalScale = dpr || 1;
-      try {
-        await api.move({ x: x / logicalScale, y: y / logicalScale }, item.label);
-      } catch (retry) {
-        failures.push(`${item.windowId || item.label}: ${toError(retry).message}`);
-      }
+      failures.push(`${item.windowId || item.label}: ${toError(error).message}`);
     }
-    placed.push({ label: item.label, x, y, w: item.width, h: item.height });
+    placed.push({ label: item.label, x: px, y: py, w: item.width, h: item.height });
   }
   peekLog(`placed=${JSON.stringify(placed.map((p) => [p.label, p.x, p.y]))} `
+    + `logical=${JSON.stringify(placed.map((p) => [p.label, Math.round(p.x / scale), Math.round(p.y / scale)]))} `
     + `failures=${failures.length ? failures.join('|') : 'none'}`);
   return {
     arranged: placed.length,
     edge,
     step,
-    scale: dpr,
+    scale,
     screen: { w: screenW, h: screenH },
     windows: placed,
     failures,

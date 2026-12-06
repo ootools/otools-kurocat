@@ -118,7 +118,12 @@ async function refreshState() {
     // 表现就是猫在贴边/常态之间每 1.5s 闪一次。
     if (!peekSynced) {
       peekSynced = true;
-      if (Boolean(settings.peekMode) !== peekMode) applyPeekMode(!!settings.peekMode);
+      const wanted = Boolean(settings.peekMode);
+      if (wanted !== peekMode) applyPeekMode(wanted);
+      // 启动时若持久化状态是贴边，重新摆一次位：重启恢复的窗口坐标可能是旧版本
+      // 算出来的（屏幕外/留一段缝），必须按当前落位逻辑重排，猫头才正好贴边。
+      // persist:false 避免又把同样的状态写回去。
+      if (wanted) setTimeout(() => applyPeekMode(true, { moveWindow: true, persist: false }), 260);
     }
     if (driver) {
       driver.applySettings(settings);
