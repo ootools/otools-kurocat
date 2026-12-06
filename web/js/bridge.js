@@ -328,6 +328,12 @@ export async function arrangePetWindows() {
   };
 }
 
+/** 贴边开关的唯一写入口：写 native 设置（localStorage 只做老版本兼容）。 */
+export async function setPeekMode(on) {
+  savePeekMode(on);
+  return call('kuro_set_settings', { patch: { peekMode: !!on } }).catch(() => {});
+}
+
 /** 贴边收缩开关：Panel 与宠物窗同 origin，localStorage 即为共享状态。 */
 export const PEEK_KEY = 'kurocat.peek.v1';
 export function loadPeekMode() {

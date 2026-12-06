@@ -4,7 +4,7 @@
 import {
   applyTheme, arrangePeekWindows, call, closeSelfPet, createPetDrag, createSmartClick, currentPet,
   hideSelfPet, hostInvoke, loadPeekMode, onThemeChange, openPet, resetPetPositions, roamWindowStep,
-  savePeekMode, setAlwaysOnTop, setClickThrough, setPlatformOs, showPetMenuAt, showSelfPet, toError,
+  savePeekMode, setAlwaysOnTop, setClickThrough, setPeekMode, setPlatformOs, showPetMenuAt, showSelfPet, toError,
   windowBounds, resetPetMenu, goPetMenuPage,
 } from './bridge.js';
 import { installPet3D } from './pet3d-engine.js';
@@ -40,7 +40,6 @@ const drag = createPetDrag({
   onDragStart: () => {
     if (!peekMode) return;
     dragStartedPeeking = true;
-    savePeekMode(false);
     applyPeekMode(false);
     showTip('已退出贴边 · 猫咪恢复常态', 1800);
   },
@@ -113,9 +112,13 @@ async function refreshState() {
       }
       return;
     }
-    // 贴边状态以 native 设置为准（localStorage 在插件自定义 scheme 下不可靠，
-    // panel 和宠物窗会各读各的，表现为「点了贴边没反应」）。
-    if (Boolean(settings.peekMode) !== peekMode) applyPeekMode(!!settings.peekMode);
+    // 贴边状态只在第一次拿到设置时同步一次。
+    // 每次都同步会和「用户刚拖出贴边」打架：本地已关、设置还是旧值 → 又被贴回去，
+    // 表现就是猫在贴边/常态之间每 1.5s 闪一次。
+    if (!peekSynced) {
+      peekSynced = true;
+      if (Boolean(settings.peekMode) !== peekMode) applyPeekMode(!!settings.peekMode);
+    }
     if (driver) {
       driver.applySettings(settings);
       driver.setCat(state.cat, false);
@@ -329,11 +332,13 @@ function syncClickThrough() {
 }
 
 /** 贴边收缩：只切引擎姿态；窗口摆位由调用方（Panel 或右键菜单）负责。 */
-function applyPeekMode(on, { moveWindow = false } = {}) {
+function applyPeekMode(on, { moveWindow = false, persist = true } = {}) {
   const next = Boolean(on);
   peekLog(`applyPeekMode(${next}) peekMode=${peekMode} driver=${!!driver} moveWindow=${moveWindow}`);
   if (peekMode === next && !moveWindow) return;
   peekMode = next;
+  // 唯一写入口：状态写回 native 设置，别的窗口/下次启动都以此为准。
+  if (persist) void setPeekMode(next);
   if (next) stopRoamWindow();
   driver?.setPeekEdge(next ? 'right' : 'none');
   // 贴边时必须能收到 pointermove，否则鼠标移过去猫不会冒出来。
@@ -362,6 +367,8 @@ function peekLog(message) {
     hostInvoke('tools_webview_log', { message: `[kurocat-peek] ${message}` }).catch(() => {});
   } catch (_) { /* 忽略 */ }
 }
+
+let peekSynced = false;
 
 let displayMode = 'all';
 let fullscreenTimer = null;
@@ -467,7 +474,6 @@ async function autoPeekAtEdge() {
   if (!bounds?.available) return;
   const gap = Number(bounds.screen?.w) - (Number(bounds.x) + Number(bounds.w));
   if (!Number.isFinite(gap) || gap > 96) return;
-  savePeekMode(true);
   applyPeekMode(true, { moveWindow: true });
   showTip('已贴到屏幕右边缘 · 拖动猫咪可退出', 2400);
 }
@@ -712,7 +718,7 @@ try {
     peekEdge: () => (peekMode ? 'right' : 'none'),
   });
   resize();
-  applyPeekMode(loadPeekMode());   // 老版本兼容；refreshState 会以 native 设置纠正
+  // 启动先不贴边：等第一次 refreshState 拿到 native 设置再决定（peekSynced）
   await refreshState();
   // 新开的猫在贴边模式下也要立刻归位（Panel 早先排过，但那时这个窗口还不存在）。
   if (peekMode) setTimeout(() => void arrangePeekWindows('right'), 180);

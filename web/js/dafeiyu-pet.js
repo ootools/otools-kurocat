@@ -7,7 +7,7 @@
 import {
   applyTheme, arrangePeekWindows, call, closeSelfPet, createPetDrag, createSmartClick, currentPet,
   hideSelfPet, hostInvoke, loadPeekMode, onThemeChange, resetPetPositions, savePeekMode,
-  setClickThrough, setPlatformOs, showPetMenuAt, toError, windowBounds, resetPetMenu, goPetMenuPage,
+  setClickThrough, setPeekMode, setPlatformOs, showPetMenuAt, toError, windowBounds, resetPetMenu, goPetMenuPage,
 } from './bridge.js';
 import { installDafeiyu } from './dafeiyu-engine.js';
 import { installAgentBubble } from './agent-bubble-engine.js';
@@ -42,7 +42,7 @@ const drag = createPetDrag({
   onDragStart: () => {
     if (!peekMode) return;
     dragStartedPeeking = true;
-    savePeekMode(false);
+    void setPeekMode(false);
     applyPeekMode(false);
     showTip('已退出贴边 · 猫咪恢复常态', 1800);
   },
@@ -116,7 +116,7 @@ async function autoPeekAtEdge() {
   if (!bounds?.available) return;
   const gap = Number(bounds.screen?.w) - (Number(bounds.x) + Number(bounds.w));
   if (!Number.isFinite(gap) || gap > 96) return;
-  savePeekMode(true);
+  void setPeekMode(true);
   applyPeekMode(true, { moveWindow: true });
   showTip('已贴到屏幕右边缘 · 拖动猫咪可退出', 2400);
 }
@@ -325,7 +325,7 @@ menu.addEventListener('click', async (event) => {
     else if (action.startsWith('feed:')) feed(action.slice(5));
     else if (action === 'peek:toggle') {
       const next = !peekMode;
-      savePeekMode(next);
+      void setPeekMode(next);
       applyPeekMode(next, { moveWindow: true });
     }
     else if (action === 'pause') await togglePauseGuard();
