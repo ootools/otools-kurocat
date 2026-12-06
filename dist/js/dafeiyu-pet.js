@@ -14,6 +14,9 @@ import { installDafeiyu } from './dafeiyu-engine.js';
 import { installAgentBubble } from './agent-bubble-engine.js';
 
 const PET = currentPet();
+// 贴边时大肥鱼的临时渲染比例：2D 头比 3D 大且侧躺，贴边会被屏幕右缘裁掉眼睛，
+// 缩小后整只猫更完整、也和其它猫按同一 step 排齐。0.85 是肉眼验证的平衡点。
+const PEEK_SCALE = 0.85;
 const canvas = document.getElementById('cat');
 const menu = document.getElementById('pet-menu');
 const tip = document.getElementById('tip');
@@ -105,12 +108,14 @@ async function arrangePeekFor2D() {
   const result = await arrangePeekWindows('right');
   try {
     driver?.setPeekEdge('right');
+    // 缩小后 peekInsetCss() 会返回变小的新内缩，这里读到的就是缩小后的值，
+    // 补偿同步收敛，猫头露出更完整。
     const inset = Number(driver?.peekInsetCss?.());
     if (Number.isFinite(inset) && inset > 0) {
-      // 2D 猫头在窗口内比 3D 猫偏高约半个身位，底部对齐会盖住上方那只猫的脸。
-      // 按窗口物理高度比例下移，把头错开（窗口下半透明，超出屏幕也看不见）。
+      // 缩小后头变小，只需小幅下移就能错开上方那只 3D 猫的脸（比缩小前的
+      // 123px 少得多），既看得到眼睛又不明显偏离整列排列。
       const bounds = await petWindowGeometry().catch(() => null);
-      const extraDown = bounds?.h ? Math.round(bounds.h * 0.14) : 0;
+      const extraDown = bounds?.h ? Math.round(bounds.h * 0.09) : 0;
       await arrangeSelfPeek(inset, extraDown);
     }
   } catch (_) { /* 引擎没这个方法就保留主排布位置 */ }
@@ -123,6 +128,10 @@ function applyPeekMode(on, { moveWindow = false } = {}) {
   if (peekMode === next && !moveWindow) return;
   peekMode = next;
   driver?.setPeekEdge(next ? 'right' : 'none');
+  // 贴边时缩小渲染比例：2D 头比 3D 大、侧躺后会被屏幕右缘裁掉眼睛。
+  // 缩小让整只猫（含眼睛）更完整落在可视区，同时与其它猫按同一 step 排齐。
+  // 退出贴边恢复用户设置的 scale。
+  driver?.setPeekScale?.(next ? PEEK_SCALE : null);
   syncClickThrough();
   bubbles?.relayout();
   if (moveWindow) {
@@ -173,6 +182,9 @@ async function refreshState() {
     syncClickThrough();
     if (driver) {
       driver.applySettings(settings);
+      // applySettings 会把 scale 重置成用户设置；贴边期间要重新压到缩小值，
+      // 否则每 1.5s 定时刷新就把贴边缩放冲掉。
+      if (peekMode) driver.setPeekScale?.(PEEK_SCALE);
       driver.setPrivacy(!!next.hook?.privacy);
     }
     // AI 编程伴侣气泡：上游原版 AgentCompanionController。

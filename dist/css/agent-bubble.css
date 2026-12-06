@@ -39,16 +39,16 @@
   display: inline-flex;
   align-items: baseline;
   gap: 6px;
-  max-width: 100%;
-  padding: 4px 10px;
-  border-radius: 999px;
+  max-width: 200px;
+  padding: 3px 8px;
+  border-radius: 12px;
   background: rgba(20, 22, 28, 0.88);
   border: 1px solid rgba(255, 255, 255, 0.16);
   color: #f2f4f8;
-  font-size: 11.5px;
+  font-size: 9.5px;
   font-weight: 600;
   line-height: 1.3;
-  white-space: nowrap;
+  white-space: normal;
   overflow: hidden;
   text-overflow: ellipsis;
   pointer-events: none;
@@ -90,12 +90,15 @@
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
-  white-space: nowrap;
+  white-space: normal;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow-wrap: anywhere;
+  word-break: break-word;
 }
 
-/* Issue #150 (Plan A): desktop windows narrower than 280px auto-expand a temporary transparent
-   horizontal + vertical bubble apron so AI task pills keep full crisp 11.5px typography and wrap
-   cleanly to 2-3 lines without shrinking to unreadable tiny text or shifting the cat. */
+/* 窄窗口下气泡最多折 2 行；字号统一 9.5px，宽度收窄，避免长消息挤成超宽单行或挡住猫。 */
 @media (max-width: 340px) {
   .agent-bubble-stack {
     max-width: calc(var(--pet-stage-w, 100vw) - 12px);
@@ -103,10 +106,10 @@
   }
 
   .agent-bubble {
-    padding: 4.5px 10px;
-    border-radius: 14px;
-    font-size: 11.5px;
-    line-height: 1.32;
+    padding: 3px 8px;
+    border-radius: 12px;
+    font-size: 9.5px;
+    line-height: 1.3;
     white-space: normal;
     text-align: center;
   }
@@ -115,7 +118,7 @@
     white-space: normal;
     display: -webkit-box;
     -webkit-box-orient: vertical;
-    -webkit-line-clamp: 3;
+    -webkit-line-clamp: 2;
     overflow-wrap: anywhere;
     word-break: break-word;
   }
@@ -129,9 +132,9 @@
   }
 
   .agent-bubble {
-    padding: 3.5px 8px;
-    border-radius: 12px;
-    font-size: 10.5px;
+    padding: 3px 7px;
+    border-radius: 10px;
+    font-size: 9.5px;
     line-height: 1.26;
   }
 }

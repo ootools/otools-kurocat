@@ -17651,6 +17651,15 @@ var DafeiyuDriver = class {
   resize() {
     this.engine.resize();
   }
+  /**
+   * 贴边临时缩放：2D 大肥鱼贴边时头会被屏幕右缘裁掉一部分（眼睛看不清），
+   * 缩小渲染比例能让整只猫（含头）更完整地落在可视区内。传 null 恢复用户设置。
+   */
+  setPeekScale(scale) {
+    const base = Number(this.settings.scale || 1);
+    const next = scale === null ? base : Math.max(0.2, Math.min(1.5, scale));
+    this.engine.setRenderScale(next);
+  }
   applySettings(settings) {
     this.settings = settings || {};
     this.engine.setRenderScale(Number(this.settings.scale || 1));
@@ -17723,6 +17732,13 @@ var DafeiyuDriver = class {
   tap(zone) {
     if (zone === "head" || zone === "chin") this.engine.applyRemotePet(zone);
     else this.engine.applyRemoteTap(zone === "tail" ? "tail" : "body");
+  }
+  /**
+   * 编程伴侣气泡在「好奇/思考」状态下会调用它。2D 引擎签名是毫秒，
+   * 气泡对 2D 传的正是毫秒值（is3d ? 秒 : 毫秒），这里直接转发。
+   */
+  triggerCuriousDemo(durationMs = 2600) {
+    this.engine.triggerCuriousDemo(durationMs);
   }
   mood(name) {
     const demos = {
