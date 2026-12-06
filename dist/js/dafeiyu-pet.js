@@ -9,7 +9,7 @@ import {
   hideSelfPet, hostInvoke, loadPeekMode, onThemeChange, petWindowGeometry, resetPetPositions,
   setClickThrough, setPeekMode, setPlatformOs, showPetMenuAt, showSelfPet, toError, windowBounds,
   resetPetMenu, goPetMenuPage,
-} from './bridge.js?v=3';
+} from './bridge.js?v=4';
 import { installDafeiyu } from './dafeiyu-engine.js';
 import { installAgentBubble } from './agent-bubble-engine.js';
 
@@ -88,12 +88,20 @@ async function togglePauseGuard() {
  * （透明区穿、猫身可点）。两者互斥，避免和 native 动态样式打架。
  */
 function syncClickThrough() {
-  // 贴边时保留智能穿透：整窗穿透会让鼠标进不去，猫冒不出来也拖不走。
   const wholeWindow = !!state.settings?.clickThrough;
-  setClickThrough(wholeWindow);
-  if (!smartClick) return;
-  if (wholeWindow) smartClick.stop();
-  else smartClick.start();
+  if (!smartClick) {
+    setClickThrough(wholeWindow);
+    return;
+  }
+  if (wholeWindow) {
+    setClickThrough(true);
+    smartClick.stop();
+  } else {
+    // 智能穿透：先显式整窗穿透，保证透明大窗口启动瞬间不挡别的软件；
+    // tick 检测光标落在猫身里才短暂切回可交互。
+    setClickThrough(true);
+    smartClick.start();
+  }
 }
 
 /**
@@ -438,11 +446,14 @@ menu.addEventListener('click', async (event) => {
 // ── 启动 ──────────────────────────────────────────────────────────────────
 try {
   driver = installDafeiyu(canvas);
-  // 智能穿透：dafeiyu 的 hitTest 只在贴边时命中，常态用固定中心盒覆盖猫身。
+  // 智能穿透：dafeiyu 的 hitTest 只在贴边时命中，常态用固定盒覆盖猫身。
+  // 盒随 renderScale 左右/上下移动：scale≥1 时猫居中偏左，scale=0.5 时偏右下。
+  // 旧盒 [0.18,0.20,0.82,0.82] 左边空拦一大片、底边又漏掉小 scale 时的猫脚；
+  // [0.28,0.18,0.83,0.86] 覆盖全范围又不浪费透明区，减少可交互面积。
   smartClick = createSmartClick({
     title: PET.title,
     canvas,
-    fixedBox: [0.18, 0.20, 0.82, 0.82],
+    fixedBox: [0.28, 0.18, 0.83, 0.86],
   });
   // 上游原版状态气泡（大肥鱼 2D 引擎同样支持）。
   bubbles = installAgentBubble({

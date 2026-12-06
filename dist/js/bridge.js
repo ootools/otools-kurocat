@@ -855,6 +855,8 @@ export function createSmartClick({ title, canvas, hitTest, fixedBox, getEnabled 
   let suspended = false;
 
   async function forceInteractive() {
+    // 菜单打开：整窗要可交互。同步缓存，否则后续 tick 会以为已经是 false 而跳过。
+    lastThrough = false;
     if (useHost) {
       await api.clickThrough(false).catch(() => {});
       return;
@@ -862,16 +864,28 @@ export function createSmartClick({ title, canvas, hitTest, fixedBox, getEnabled 
     await call('kuro_smart_click_enable', { enabled: false }).catch(() => {});
   }
 
+  // ⚠️ 智能穿透的黄金法则：任何"拿不准"的情况都必须穿透（clickThrough=true），
+  // 绝不整窗可交互。窗口 420×460（物理 840×922）远大于猫身，一旦误判成可交互，
+  // 整片透明区就会挡住下面所有软件的操作。猫暂时点不到 < 挡住用户的正常工作。
+  let lastThrough = null;
+  async function applyThrough(through, reason) {
+    if (lastThrough === through) return;
+    lastThrough = through;
+    peekLog(`smart-click through=${through} (${reason})`);
+    await api.clickThrough(through).catch(() => {});
+  }
+
   async function tickHost() {
     const want = typeof getEnabled === 'function' ? !!getEnabled() : true;
     enabled = want;
     if (!want) {
-      await api.clickThrough(false).catch(() => {});
+      await applyThrough(true, 'disabled');
       return;
     }
     const box = sampleBox();
     if (!box) {
-      await api.clickThrough(false).catch(() => {});
+      // 采样不到猫身（睡眠/隐私/场景切换/引擎未就绪）→ 穿透，不挡软件。
+      await applyThrough(true, 'no-cat-box');
       return;
     }
     if (!infoCache || Date.now() - infoAt > 1000) {
@@ -881,13 +895,17 @@ export function createSmartClick({ title, canvas, hitTest, fixedBox, getEnabled 
     const cursor = await hostInvoke('otools_host_cursor_position').catch(() => null);
     const position = infoCache?.position;
     const size = infoCache?.size;
-    if (!cursor || !position || !size) return;
+    if (!cursor || !position || !size) {
+      // 拿不到光标/几何时保持旧状态会卡在可交互态 → 兜底穿透。
+      await applyThrough(true, 'no-cursor-or-geometry');
+      return;
+    }
     const left = position.x + box[0] * size.width;
     const top = position.y + box[1] * size.height;
     const right = position.x + box[2] * size.width;
     const bottom = position.y + box[3] * size.height;
     const inside = cursor.x >= left && cursor.x <= right && cursor.y >= top && cursor.y <= bottom;
-    await api.clickThrough(!inside).catch(() => {});
+    await applyThrough(!inside, inside ? 'cursor-on-cat' : 'cursor-outside');
   }
 
   async function tick() {
@@ -916,6 +934,7 @@ export function createSmartClick({ title, canvas, hitTest, fixedBox, getEnabled 
       if (timer || suspended) return;
       lastPaint = '';
       enabled = false;
+      lastThrough = null;
       void tick();
       timer = setInterval(() => void tick(), useHost ? 150 : 120);
     },
@@ -924,13 +943,13 @@ export function createSmartClick({ title, canvas, hitTest, fixedBox, getEnabled 
         clearInterval(timer);
         timer = null;
       }
-      if (!enabled) return;
       enabled = false;
-      if (useHost) {
-        void api.clickThrough(false).catch(() => {});
-        return;
-      }
-      void call('kuro_smart_click_enable', { enabled: false }).catch(() => {});
+      // 清缓存：下次 start() 时第一次 tick 必定重新应用穿透状态。
+      lastThrough = null;
+      // ⚠️ 不要在这里碰 clickThrough！stop() 只在用户开启「整窗穿透」时被调用，
+      // 调用方 syncClickThrough 已经 setClickThrough(true)。旧代码这里写死
+      // clickThrough(false) 会把整窗穿透覆盖掉，窗口反而可交互、挡住别的软件。
+      if (!useHost) void call('kuro_smart_click_enable', { enabled: false }).catch(() => {});
     },
     /** 菜单/二级菜单打开期间挂起：停掉轮询并强制窗口可交互。 */
     suspend() {

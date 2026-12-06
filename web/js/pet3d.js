@@ -7,7 +7,7 @@ import {
   resetPetPositions, roamWindowStep, setAlwaysOnTop, setClickThrough, setPeekMode,
   setPlatformOs, showPetMenuAt, showSelfPet, toError,
   windowBounds, resetPetMenu, goPetMenuPage,
-} from './bridge.js?v=3';
+} from './bridge.js?v=4';
 import { installPet3D } from './pet3d-engine.js';
 import { installAgentBubble } from './agent-bubble-engine.js';
 
@@ -327,14 +327,22 @@ function applyAutoScene(on) {
  * 两个开关必须互斥，否则宿主的整窗穿透会和 native 动态样式打架。
  */
 function syncClickThrough() {
-  // 贴边**不能**整窗穿透：整窗穿透后窗口收不到任何鼠标事件，
-  // 猫既不会「被鼠标靠近唤出」，也没法拖出贴边状态。贴边只靠智能穿透就够了
-  // （猫身可点、透明区穿透）。
   const wholeWindow = !!state.settings?.clickThrough;
-  setClickThrough(wholeWindow);
-  if (!smartClick) return;
-  if (wholeWindow) smartClick.stop();
-  else smartClick.start();
+  if (!smartClick) {
+    setClickThrough(wholeWindow);
+    return;
+  }
+  if (wholeWindow) {
+    // 用户显式开了「整窗穿透」：整窗穿透 + 停掉智能轮询。
+    setClickThrough(true);
+    smartClick.stop();
+  } else {
+    // 智能穿透：先显式整窗穿透，确保 840×922 的透明窗口启动瞬间就不挡别的软件。
+    // tick 检测到光标落在猫身命中盒里时会短暂切回可交互，移开又穿回去。
+    // 绝不要在这里传 false——那正是"猫窗口总挡住别的软件"的根因。
+    setClickThrough(true);
+    smartClick.start();
+  }
 }
 
 /** 贴边收缩：只切引擎姿态；窗口摆位由调用方（Panel 或右键菜单）负责。 */
