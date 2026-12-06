@@ -172,15 +172,19 @@ export class Pet3DDriver {
     else this.engine.setCatSkin(skin);
   }
 
-  public keyDown(vk: number, repeat = false): void {
+  /**
+   * `sound` 由多猫仲裁决定：同一次按键只让前 N 只猫发声（见 native sound.rs）。
+   * 动画照常跑，只是不出声。
+   */
+  public keyDown(vk: number, repeat = false, sound = true): void {
     this.engine.onKeyDown(vk, repeat);
     // 长按重复不重复发声，否则按住一个键会连成一条噪声
-    if (!repeat) catAudio.playKeyDown(vk);
+    if (!repeat && sound) catAudio.playKeyDown(vk);
   }
 
-  public keyUp(vk: number): void {
+  public keyUp(vk: number, sound = true): void {
     this.engine.onKeyUp(vk);
-    catAudio.playKeyUp(vk);
+    if (sound) catAudio.playKeyUp(vk);
   }
 
   public mouseMove(nx: number, ny: number): void {

@@ -155,7 +155,7 @@ async function setupInput(hook, settings) {
         roamLastInputAt = Date.now();
         stopRoamWindow();
         if (state.settings?.captureInput === false) return;
-        for (const event of events) applyInput(event);
+        void handleBatch(events);
       });
       inputSource = 'host';
       if (settings.captureInput === false) await api.input.pause(true).catch(() => {});
@@ -172,8 +172,9 @@ async function setupInput(hook, settings) {
   }
 }
 
-function applyInput(event) {
+function applyInput(event, opts = {}) {
   if (!driver) return;
+  const sound = opts.sound !== false;
   roamLastInputAt = Date.now();
   stopRoamWindow();
   // 上游气泡：真实输入时打断虚拟打字，避免和用户的按键撞在一起。
@@ -186,14 +187,40 @@ function applyInput(event) {
         togglePause();
         return;
       }
-      driver.keyDown(event.code);
+      driver.keyDown(event.code, false, sound);
     } else {
       pressed.delete(event.code);
-      driver.keyUp(event.code);
+      driver.keyUp(event.code, sound);
     }
   } else if (event.kind === 'mouse' && event.down) {
     driver.mouseDown('left');
     setTimeout(() => driver.mouseUp('left'), 90);
+  }
+}
+
+/**
+ * 多猫上屏时同一次按键只让前 N 只猫发声（N = 设置 keySoundPlays，默认 1）。
+ * 每批输入问一次 native，拿到「这批里哪些按键归我发声」，再一次 IPC 不挡动画。
+ */
+async function claimSounds(events) {
+  const downs = events.filter((event) => event.kind === 'key' && event.down).map((event) => event.code);
+  if (!downs.length) return null;
+  try {
+    const flags = await call('kuro_sound_claim', { keys: downs, from: PET.catId });
+    return Array.isArray(flags) ? flags : null;
+  } catch (_) {
+    return null;
+  }
+}
+
+async function handleBatch(events) {
+  if (!events?.length) return;
+  const flags = await claimSounds(events);
+  let index = 0;
+  for (const event of events) {
+    let sound = true;
+    if (flags && event.kind === 'key' && event.down) sound = flags[index++] !== false;
+    applyInput(event, { sound });
   }
 }
 
@@ -204,7 +231,7 @@ async function pollInput() {
   try {
     const result = await call('kuro_poll_input', { after: inputSeq, limit: 200 });
     inputSeq = result.seq || inputSeq;
-    for (const event of result.events || []) applyInput(event);
+    await handleBatch(result.events || []);
   } catch (_) { /* 重试 */ }
 }
 

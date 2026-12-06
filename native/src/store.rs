@@ -199,6 +199,9 @@ pub struct Settings {
     pub privacy_guard: bool,
     #[serde(alias = "typing_sound")]
     pub typing_sound: bool,
+    /// 多猫上屏时同一次按键最多几只猫发声（默认 1，避免 N 只猫同时响）。
+    #[serde(alias = "key_sound_plays")]
+    pub key_sound_plays: u32,
     #[serde(alias = "idle_purr")]
     pub idle_purr: bool,
     pub volume: f64,
@@ -239,6 +242,7 @@ impl Default for Settings {
             name_tag_material: "silver".into(),
             privacy_guard: true,
             typing_sound: false,
+            key_sound_plays: 1,
             idle_purr: false,
             volume: 1.0,
             muted: false,
@@ -278,6 +282,7 @@ impl Settings {
             "smart",
         );
         one_of(&mut self.eye_gaze, &["screen", "window"], "window");
+        self.key_sound_plays = self.key_sound_plays.clamp(1, 8);
         one_of(
             &mut self.macos_display_mode,
             &["all", "desktop", "peek"],
@@ -586,6 +591,16 @@ pub fn snapshot() -> Value {
     })
 }
 
+/// 多猫时同一次按键最多几只猫发声（1..=8）。
+pub fn key_sound_plays() -> usize {
+    store()
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .settings
+        .key_sound_plays
+        .clamp(1, 8) as usize
+}
+
 /// 当前猫 id 列表（状态气泡按它随机挑一只显示）。
 pub fn cat_ids() -> Vec<String> {
     store()
@@ -720,6 +735,7 @@ pub fn update_settings(patch: Value) -> Result<Value, String> {
         "nameTagMaterial",
         "privacyGuard",
         "typingSound",
+        "keySoundPlays",
         "idlePurr",
         "volume",
         "muted",

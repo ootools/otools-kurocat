@@ -9,6 +9,7 @@ pub mod hook;
 mod macos_window;
 pub mod mcp;
 pub mod smart_click;
+pub mod sound;
 pub mod status;
 pub mod store;
 pub mod window;
@@ -237,6 +238,17 @@ pub fn dispatch(method: &str, payload: Value) -> Value {
             Err(e) => err(e),
         },
         "kuro_cursor" => ok(window::cursor(&string_arg(&payload, "title"))),
+        "kuro_sound_claim" => {
+            // 多猫上屏时同一按键只让前 N 只猫发声（N = 设置 keySoundPlays，默认 1）
+            let keys: Vec<i32> = payload
+                .get("keys")
+                .and_then(|value| value.as_array())
+                .map(|items| items.iter().filter_map(|item| item.as_i64()).map(|v| v as i32).collect())
+                .unwrap_or_default();
+            let from = string_arg(&payload, "from");
+            let limit = store::key_sound_plays();
+            ok(json!(sound::claim(&keys, &from, limit)))
+        }
         "kuro_smart_click_enable" => ok(smart_click::set_enabled(
             payload_field(&payload, "enabled").and_then(Value::as_bool).unwrap_or(false),
         )),
@@ -357,6 +369,7 @@ mod tests {
             "kuro_window_roam_step",
             "kuro_window_bounds",
             "kuro_cursor",
+            "kuro_sound_claim",
             "kuro_smart_click_enable",
             "kuro_smart_click",
             "kuro_smart_click_status",

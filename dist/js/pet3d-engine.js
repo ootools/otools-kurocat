@@ -53726,13 +53726,17 @@ var Pet3DDriver = class {
     if (animate && this.settings.switchAnimation !== false) this.engine.transitionToSkin(skin);
     else this.engine.setCatSkin(skin);
   }
-  keyDown(vk, repeat = false) {
+  /**
+   * `sound` 由多猫仲裁决定：同一次按键只让前 N 只猫发声（见 native sound.rs）。
+   * 动画照常跑，只是不出声。
+   */
+  keyDown(vk, repeat = false, sound = true) {
     this.engine.onKeyDown(vk, repeat);
-    if (!repeat) catAudio.playKeyDown(vk);
+    if (!repeat && sound) catAudio.playKeyDown(vk);
   }
-  keyUp(vk) {
+  keyUp(vk, sound = true) {
     this.engine.onKeyUp(vk);
-    catAudio.playKeyUp(vk);
+    if (sound) catAudio.playKeyUp(vk);
   }
   mouseMove(nx, ny) {
     this.engine.onGlobalMouseMove(nx, ny);

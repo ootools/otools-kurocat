@@ -143,6 +143,7 @@ const SETTING_FIELDS = [
   ['set-privacy-guard', 'privacyGuard', 'checkbox'],
   ['set-idle-purr', 'idlePurr', 'checkbox'],
   ['set-typing-sound', 'typingSound', 'checkbox'],
+  ['set-key-sound-plays', 'keySoundPlays', 'number'],
   ['set-muted', 'muted', 'checkbox'],
   ['set-volume', 'volume', 'number'],
   ['set-fps-cap', 'fpsCap', 'number'],
