@@ -52,7 +52,7 @@ function paintAutostart() {
 function paintPeekButton() {
   const button = $('btn-peek');
   if (!button) return;
-  const on = loadPeekMode();
+  const on = Boolean(state.settings?.peekMode);
   button.textContent = on ? '↩️ 恢复猫咪' : '🐾 贴边收缩';
   button.classList.toggle('active', on);
 }
@@ -431,8 +431,8 @@ $('btn-arrange').addEventListener('click', async () => {
 });
 
 $('btn-peek').addEventListener('click', async () => {
-  const next = !loadPeekMode();
-  savePeekMode(next);
+  const next = !state.settings?.peekMode;
+  await call('kuro_set_settings', { patch: { peekMode: next } }).catch(() => {});
   paintPeekButton();
   try {
     await call('kuro_trigger_action', { action: next ? 'peek:on' : 'peek:off' });

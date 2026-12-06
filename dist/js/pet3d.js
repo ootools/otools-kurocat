@@ -113,6 +113,9 @@ async function refreshState() {
       }
       return;
     }
+    // 贴边状态以 native 设置为准（localStorage 在插件自定义 scheme 下不可靠，
+    // panel 和宠物窗会各读各的，表现为「点了贴边没反应」）。
+    if (Boolean(settings.peekMode) !== peekMode) applyPeekMode(!!settings.peekMode);
     if (driver) {
       driver.applySettings(settings);
       driver.setCat(state.cat, false);
@@ -328,6 +331,7 @@ function syncClickThrough() {
 /** 贴边收缩：只切引擎姿态；窗口摆位由调用方（Panel 或右键菜单）负责。 */
 function applyPeekMode(on, { moveWindow = false } = {}) {
   const next = Boolean(on);
+  peekLog(`applyPeekMode(${next}) peekMode=${peekMode} driver=${!!driver} moveWindow=${moveWindow}`);
   if (peekMode === next && !moveWindow) return;
   peekMode = next;
   if (next) stopRoamWindow();
@@ -353,6 +357,12 @@ function applyPeekMode(on, { moveWindow = false } = {}) {
 // ── macOS 显示策略 ────────────────────────────────────────────────────────
 // all：任何屏幕都显示；desktop：只在桌面 Space 显示（全屏程序盖住）；
 // peek：桌面原样，检测到全屏程序就临时贴边，退出全屏再恢复。
+function peekLog(message) {
+  try {
+    hostInvoke('tools_webview_log', { message: `[kurocat-peek] ${message}` }).catch(() => {});
+  } catch (_) { /* 忽略 */ }
+}
+
 let displayMode = 'all';
 let fullscreenTimer = null;
 let fullscreenActive = false;
@@ -428,9 +438,32 @@ function applyMacosDisplayMode(value) {
 }
 
 /** 拖到屏幕右边缘附近就自动贴边；用 Panel 同一份全局状态，其它猫会跟着排过去。 */
+/** 当前窗口的几何（物理像素）。宿主命令优先 —— native 的 bounds 在 macOS 上是空实现。 */
+async function windowGeometry() {
+  const api = window.otools?.window;
+  if (api?.info) {
+    const info = await api.info().catch(() => null);
+    if (info?.position && info?.size) {
+      const dpr = Number(window.devicePixelRatio) || 1;
+      const screenW = Math.round((window.screen?.availWidth || window.screen?.width || 0) * dpr);
+      const screenH = Math.round((window.screen?.availHeight || window.screen?.height || 0) * dpr);
+      return {
+        available: true,
+        x: info.position.x,
+        y: info.position.y,
+        w: info.size.width,
+        h: info.size.height,
+        screen: { w: screenW, h: screenH },
+      };
+    }
+  }
+  const bounds = await windowBounds(PET.title).catch(() => null);
+  return bounds?.available ? bounds : null;
+}
+
 async function autoPeekAtEdge() {
   if (peekMode) return;
-  const bounds = await windowBounds(PET.title);
+  const bounds = await windowGeometry();
   if (!bounds?.available) return;
   const gap = Number(bounds.screen?.w) - (Number(bounds.x) + Number(bounds.w));
   if (!Number.isFinite(gap) || gap > 96) return;
@@ -464,6 +497,7 @@ async function pollActions() {
         feed(action.action.slice(5));
       } else if (action.action === 'peek:on' || action.action === 'peek:off') {
         const on = action.action === 'peek:on';
+        peekLog(`action ${action.action} cat=${PET.catId} active=${state.cats?.active?.id}`);
         applyPeekMode(on);
         // 由「主猫」窗口负责摆位：面板拿到的窗口列表可能为空（权限/来源不一致），
         // 宠物窗口自己列自己一定拿得到；只让主猫做，避免 N 只猫互相摆。
@@ -613,8 +647,8 @@ menu.addEventListener('click', async (event) => {
     else if (action.startsWith('feed:')) feed(action.slice(5));
     else if (action === 'peek:toggle') {
       const next = !peekMode;
-      savePeekMode(next);
       applyPeekMode(next, { moveWindow: true });
+      await call('kuro_set_settings', { patch: { peekMode: next } }).catch(() => {});
     }
     else if (action === 'next') {
       const result = await call('kuro_state');
@@ -678,7 +712,7 @@ try {
     peekEdge: () => (peekMode ? 'right' : 'none'),
   });
   resize();
-  applyPeekMode(loadPeekMode());
+  applyPeekMode(loadPeekMode());   // 老版本兼容；refreshState 会以 native 设置纠正
   await refreshState();
   // 新开的猫在贴边模式下也要立刻归位（Panel 早先排过，但那时这个窗口还不存在）。
   if (peekMode) setTimeout(() => void arrangePeekWindows('right'), 180);

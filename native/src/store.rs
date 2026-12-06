@@ -199,6 +199,10 @@ pub struct Settings {
     pub privacy_guard: bool,
     #[serde(alias = "typing_sound")]
     pub typing_sound: bool,
+    /// 贴边状态。放 native 而不是 localStorage：插件页是自定义 scheme，
+    /// localStorage 不保证可用且失败是静默的，panel 和宠物窗会各读各的。
+    #[serde(alias = "peek_mode")]
+    pub peek_mode: bool,
     /// 多猫上屏时同一次按键最多几只猫发声（默认 1，避免 N 只猫同时响）。
     #[serde(alias = "key_sound_plays")]
     pub key_sound_plays: u32,
@@ -242,6 +246,7 @@ impl Default for Settings {
             name_tag_material: "silver".into(),
             privacy_guard: true,
             typing_sound: false,
+            peek_mode: false,
             key_sound_plays: 1,
             idle_purr: false,
             volume: 1.0,
@@ -736,6 +741,7 @@ pub fn update_settings(patch: Value) -> Result<Value, String> {
         "privacyGuard",
         "typingSound",
         "keySoundPlays",
+        "peekMode",
         "idlePurr",
         "volume",
         "muted",
