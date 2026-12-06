@@ -7,7 +7,7 @@
 import {
   applyTheme, arrangePeekWindows, arrangeSelfPeek, call, closeSelfPet, createPetDrag, createSmartClick, currentPet,
   hideSelfPet, hostInvoke, loadPeekMode, onThemeChange, petWindowGeometry, resetPetPositions,
-  setClickThrough, setPeekMode, setPlatformOs, showPetMenuAt, toError, windowBounds,
+  setClickThrough, setPeekMode, setPlatformOs, showPetMenuAt, showSelfPet, toError, windowBounds,
   resetPetMenu, goPetMenuPage,
 } from './bridge.js';
 import { installDafeiyu } from './dafeiyu-engine.js';
@@ -134,6 +134,66 @@ function applyPeekMode(on, { moveWindow = false } = {}) {
   }
 }
 
+// ── macOS 显示策略（与 3D 页一致）────────────────────────────────────────
+// all 任何屏幕显示；desktop 全屏程序下隐藏；peek 全屏时临时贴边。
+let displayMode = 'all';
+let fullscreenTimer = null;
+let fullscreenActive = false;
+let hiddenByFullscreen = false;
+
+function displayLog(message) {
+  try {
+    hostInvoke('tools_webview_log', { message: `[kurocat-display-2d] ${message}` }).catch(() => {});
+  } catch (_) { /* 忽略 */ }
+}
+
+async function tickFullscreen() {
+  const api = window.otools?.window;
+  if (!api?.fullscreenActive) return;
+  const active = await api.fullscreenActive().catch(() => null);
+  if (active === null || active === fullscreenActive) return;
+  fullscreenActive = active;
+  displayLog(`mode=${displayMode} fullscreen=${active} hidden=${hiddenByFullscreen}`);
+  if (displayMode === 'peek') {
+    applyPeekMode(active, { moveWindow: true });
+    return;
+  }
+  if (displayMode === 'desktop') {
+    if (active === hiddenByFullscreen) return;
+    hiddenByFullscreen = active;
+    if (active) await hideSelfPet().catch(() => {});
+    else await showSelfPet().catch(() => {});
+  }
+}
+
+function startFullscreenWatch() {
+  if (fullscreenTimer) return;
+  void tickFullscreen();
+  fullscreenTimer = setInterval(() => void tickFullscreen(), 1500);
+}
+
+function applyMacosDisplayMode(value) {
+  const next = ['all', 'desktop', 'peek'].includes(value) ? value : 'all';
+  if (displayMode === next) return;
+  const previous = displayMode;
+  displayMode = next;
+  const api = window.otools?.window;
+  if (api?.spaceBehavior) {
+    api.spaceBehavior(next === 'desktop' ? 'desktop' : 'all').catch(() => {});
+  }
+  if (next === 'all') {
+    if (fullscreenTimer) { clearInterval(fullscreenTimer); fullscreenTimer = null; }
+    if (previous === 'peek' && fullscreenActive) applyPeekMode(false, { moveWindow: true });
+    if (previous === 'desktop' && hiddenByFullscreen) {
+      hiddenByFullscreen = false;
+      void showSelfPet().catch(() => {});
+    }
+    fullscreenActive = false;
+    return;
+  }
+  startFullscreenWatch();
+}
+
 /** 拖到屏幕右边缘附近就自动贴边；与 Panel 共用一份全局状态。 */
 async function autoPeekAtEdge() {
   if (peekMode) return;
@@ -173,6 +233,7 @@ async function refreshState() {
     state = { cat: chosen, settings };
     canvas.style.opacity = String(settings.opacity ?? 1);
     syncClickThrough();
+    applyMacosDisplayMode(settings.macosDisplayMode);
     if (driver) {
       driver.applySettings(settings);
       driver.setPrivacy(!!next.hook?.privacy);

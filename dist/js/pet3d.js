@@ -405,6 +405,8 @@ async function tickFullscreen() {
   const active = await api.fullscreenActive().catch(() => null);
   if (active === null || active === fullscreenActive) return;
   fullscreenActive = active;
+  // 状态变化时记录：便于确认宿主全屏判定是否生效、隐藏/恢复是否执行。
+  peekLog(`display mode=${displayMode} fullscreen=${active} hidden=${hiddenByFullscreen}`);
 
   if (displayMode === 'peek') {
     applyPeekMode(active, { moveWindow: true });
