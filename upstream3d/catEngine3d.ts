@@ -6779,7 +6779,9 @@ export class KuroCatEngine3D {
       this.camera.updateMatrixWorld(false);
       // Use true scaled head height (`HEAD_CY * catRoot.scale.y`) and exact perspective frustum edge X at `(peekHeadY, peekZPlane)`!
       const hWorld = HEAD_CY * this.catRoot.scale.y;
-      const extraPop = this.peekHover * 0.12;
+      // OTools 贴边窗把猫身裁掉大半，上游 0.12 只多探出约 3px，肉眼看不出
+      // 「鼠标移过去探头」。放大到 0.36（约 9px）但仍留在屏幕内，不破坏排列。
+      const extraPop = this.peekHover * 0.36;
       const headBorderX = this.frustumEdgeX(peekEdgeSign, peekHeadY, peekZPlane);
       const goalRotZ = peekEdgeSign * 1.28;
       const wantHeadX = headBorderX + peekInwardDir * (0.34 + extraPop);

@@ -50,6 +50,12 @@ export class DafeiyuDriver {
     this.engine.resize();
   }
 
+  /** 贴边时再缩一点：小窗伸出屏幕右缘时，缩放过头会让眼睛被裁掉。 */
+  public setPeekMode(on: boolean): void {
+    const base = Number(this.settings.scale || 1);
+    this.engine.setRenderScale(Math.max(0.2, base * (on ? 0.78 : 1)));
+  }
+
   public applySettings(settings: DafeiyuSettings): void {
     this.settings = settings || {};
     this.engine.setRenderScale(Number(this.settings.scale || 1));
@@ -117,6 +123,19 @@ export class DafeiyuDriver {
     this.engine.onWindowCursor(relX, relY, overCat);
   }
 
+  /**
+   * 贴边离开时显式清 hover。不能复用 windowCursor(_, _, false)：
+   * 2D 引擎默认 input='pointer'，会用 isCursorNearDafeiyuPeekHead 再把
+   * overCat 猜回 true，结果 peekHover 永远退不下去。
+   */
+  public clearCursor(): void {
+    this.engine.onWindowCursor(0.5, 0.5, false, 'leave');
+    // 兜底：窗口已切成 click-through，后续不会有 pointer 事件纠正状态；
+    // 直接把 hover 量归零，避免弹簧/预览态把探头残留下来。
+    this.engine.cursorOverCat = false;
+    this.engine.peekHover = 0;
+  }
+
   /** 是否落在猫身上（用于 overCat 判定，避免空窗口时也触发摸头）。 */
   public hitTest(clientX: number, clientY: number): boolean {
     return this.engine.hitTestCatZoneAtClientPoint(clientX, clientY) !== null;
@@ -181,29 +200,33 @@ export class DafeiyuDriver {
   }
 
   /**
-   * peek 时猫头中心距画布右缘的 CSS 像素，供宿主贴边落位补偿。
-   * 2D 内缩 = edgeInset(逻辑单位) × uniformScale / dpr，而 uniformScale 随
-   * 设置里的 scale 变化，所以必须实时问引擎，不能用固定值。
+   * 右贴边「目标姿态」下猫头中心距画布右缘的 CSS 像素，供宿主贴边落位补偿。
+   *
+   * 关键：不能读 logicalToCssPoint() 的当前值。那个方法会把 peekAmount 这个
+   * 弹簧动画量算进去——刚 setPeekEdge('right') 时 peekAmount 还是 0，猫头仍
+   * 停在窗口中间，读到 ~200 而不是贴边后的 ~61；落位补偿因此多出 ~140 CSS，
+   * 整只猫被推出屏幕右缘（表现就是「贴边大肥鱼不见了」）。
+   *
+   * 用稳定公式直接算贴边完成后的内缩，与动画进度、hover 探头量都无关：
+   *   goalTx = rightEdge - edgeInset - pivotX
+   *   head.x = offsetX + (pivotX + goalTx) * uniformScale
+   *          = canvas.width - edgeInset * uniformScale
+   *   insetCss = rect.width - head.x = edgeInset * uniformScale / dpr
+   * uniformScale 仍随设置里的 scale 变，所以实时从引擎取，不用固定值。
    */
   public peekInsetCss(): number {
     const e = this.engine as unknown as {
       canvas?: HTMLCanvasElement;
-      catBreed: string;
-      catTopY: number;
-      catHeight: number;
-      catCenterX: number;
-      getDafeiyuPivotX?: () => number;
-      logicalToCssPoint?: (lx: number, ly: number) => { x: number; y: number } | null;
+      getViewportTransform?: () => { offsetX: number; offsetY: number; uniformScale: number };
     };
     const canvas = e.canvas;
-    if (!canvas || !e.logicalToCssPoint) return 0;
-    const isDafeiyu = e.catBreed === "dafeiyu";
-    const pivotX = isDafeiyu ? (e.getDafeiyuPivotX?.() ?? 196) : e.catCenterX;
-    const pivotY = isDafeiyu ? 176 : e.catTopY + 0.24 * e.catHeight;
-    const head = e.logicalToCssPoint(pivotX, pivotY);
-    if (!head) return 0;
-    const widthCss = canvas.getBoundingClientRect?.().width || canvas.clientWidth || window.innerWidth;
-    return Math.max(0, widthCss - head.x);
+    if (!canvas || !e.getViewportTransform) return 0;
+    const rect = canvas.getBoundingClientRect();
+    if (!(rect.width > 2)) return 0;
+    const { uniformScale } = e.getViewportTransform();
+    // 与 catEngine.computePeekTransform2D() 的 isDafeiyu 分支保持一致。
+    const edgeInset = 140;
+    return Math.max(0, edgeInset * uniformScale * (rect.width / Math.max(1, canvas.width)));
   }
 
   public stopTreat(): void {

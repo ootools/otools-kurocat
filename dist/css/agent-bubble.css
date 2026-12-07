@@ -36,6 +36,9 @@
 }
 
 .agent-bubble {
+  --bubble-bg: rgba(20, 22, 28, 0.88);
+  --bubble-border: rgba(255, 255, 255, 0.16);
+  position: relative;
   display: inline-flex;
   align-items: baseline;
   gap: 6px;
@@ -44,19 +47,59 @@
   max-width: 260px;
   padding: 3px 8px;
   border-radius: 12px;
-  background: rgba(20, 22, 28, 0.88);
-  border: 1px solid rgba(255, 255, 255, 0.16);
+  background: var(--bubble-bg);
+  border: 1px solid var(--bubble-border);
   color: #f2f4f8;
-  font-size: 7.5px;
+  font-size: 9.5px;
   font-weight: 600;
   line-height: 1.3;
   white-space: normal;
-  overflow: hidden;
-  text-overflow: ellipsis;
+  /* 箭头是 ::after，画在气泡外侧；文字省略仍由 .agent-bubble-text 自己裁。 */
+  overflow: visible;
   pointer-events: none;
   box-shadow: 0 4px 14px rgba(0, 0, 0, 0.34);
   z-index: 45;
   animation: agentBubbleIn 0.18s ease-out;
+}
+
+/* 只给最靠近猫的那一条气泡画箭头：column-reverse 下第一个子元素在最下方。 */
+.agent-bubble-stack .agent-bubble:first-child::after {
+  content: '';
+  position: absolute;
+  left: var(--agent-bubble-arrow-x, 50%);
+  bottom: -5px;
+  width: 0;
+  height: 0;
+  transform: translateX(-50%);
+  border-left: 5px solid transparent;
+  border-right: 5px solid transparent;
+  border-top: 6px solid var(--bubble-bg);
+  filter: drop-shadow(0 1px 0 var(--bubble-border));
+}
+
+/* 贴边：猫侧趴在屏幕边缘，气泡移到猫身侧面并与猫齐平，箭头横向指向猫。
+   右贴边 → 气泡在猫左侧、箭头指右；左贴边 → 气泡在猫右侧、箭头指左。 */
+.agent-bubble-stack[data-peek='right'] .agent-bubble:first-child::after {
+  left: auto;
+  right: -6px;
+  bottom: 50%;
+  transform: translateY(50%);
+  border-top: 5px solid transparent;
+  border-bottom: 5px solid transparent;
+  border-left: 6px solid var(--bubble-bg);
+  border-right: 0;
+  filter: drop-shadow(1px 0 0 var(--bubble-border));
+}
+.agent-bubble-stack[data-peek='left'] .agent-bubble:first-child::after {
+  left: -6px;
+  right: auto;
+  bottom: 50%;
+  transform: translateY(50%);
+  border-top: 5px solid transparent;
+  border-bottom: 5px solid transparent;
+  border-right: 6px solid var(--bubble-bg);
+  border-left: 0;
+  filter: drop-shadow(-1px 0 0 var(--bubble-border));
 }
 
 .agent-bubble.hidden {
@@ -64,27 +107,32 @@
 }
 
 .agent-bubble[data-tone='working'] {
-  border-color: rgba(200, 245, 56, 0.65);
+  --bubble-border: rgba(200, 245, 56, 0.65);
+  border-color: var(--bubble-border);
   color: #e9ff9b;
 }
 
 .agent-bubble[data-tone='thinking'] {
-  border-color: rgba(114, 196, 255, 0.65);
+  --bubble-border: rgba(114, 196, 255, 0.65);
+  border-color: var(--bubble-border);
   color: #cdeaff;
 }
 
 .agent-bubble[data-tone='waiting'] {
-  border-color: rgba(255, 191, 71, 0.78);
+  --bubble-border: rgba(255, 191, 71, 0.78);
+  border-color: var(--bubble-border);
   color: #ffe09e;
 }
 
 .agent-bubble[data-tone='done'] {
-  border-color: rgba(110, 231, 154, 0.78);
+  --bubble-border: rgba(110, 231, 154, 0.78);
+  border-color: var(--bubble-border);
   color: #c7ffd9;
 }
 
 .agent-bubble[data-tone='error'] {
-  border-color: rgba(255, 102, 102, 0.8);
+  --bubble-border: rgba(255, 102, 102, 0.8);
+  border-color: var(--bubble-border);
   color: #ffc5c5;
 }
 
@@ -110,7 +158,7 @@
   .agent-bubble {
     padding: 3px 8px;
     border-radius: 12px;
-    font-size: 7.5px;
+    font-size: 9.5px;
     line-height: 1.3;
     white-space: normal;
     text-align: center;
@@ -136,7 +184,7 @@
   .agent-bubble {
     padding: 3px 7px;
     border-radius: 10px;
-    font-size: 7.5px;
+    font-size: 9.5px;
     line-height: 1.26;
   }
 }

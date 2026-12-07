@@ -291,12 +291,76 @@ async function windowSize(label) {
 }
 
 /**
- * 把上屏的猫咪按屏幕右下角起、从右往左铺开。
- * 新宿主一行搞定；老宿主 Windows 交给 native，其余平台在宿主侧算同样的网格。
+ * 把上屏猫咪从右下角起紧凑叠放成一簇：猫窗部分重叠、像阶梯一样聚在右下角，
+ * 不铺满全屏、也不把猫挤到屏幕顶。
+ *
+ * ⚠️ 不再用宿主 `api.arrange()`：它按屏幕宽度铺满整行（3 列），而猫窗物理尺寸
+ * 很大（840×922），7 只猫第 3 行放不下被 clamp 到 y=8（屏幕顶），看起来"离很远"。
+ * 新宿主由插件自己拿窗口信息、算紧凑坐标、逐窗 move；老宿主 Windows 走 native，
+ * 其余平台用同样的紧凑算法走窗口命令。
  */
+const ARRANGE_MARGIN = 8;
+// 纵向错位 = 窗口高 × 该比例（露约 1/3，能看清每只猫）；横向错位 = 窗口宽 × 该比例。
+const ARRANGE_STEP_Y_RATIO = 0.30;
+const ARRANGE_STEP_X_RATIO = 0.60;
+
+/** 纯几何：从右下角起，先填满最右列（自下而上），再往左一列。返回紧凑叠放坐标。 */
+function computeCompactPlacements(windows, screenW, screenH) {
+  const margin = ARRANGE_MARGIN;
+  const n = windows.length;
+  if (!n) return { placed: [], cols: 1, rows: 0, stepY: 0, stepX: 0 };
+  const maxW = Math.max(...windows.map((it) => it.w));
+  const maxH = Math.max(...windows.map((it) => it.h));
+  // 每列最多 4 只、最多 3 列：超过就往左扩一列，始终聚在右下角一小簇。
+  const cols = Math.max(1, Math.min(3, Math.ceil(n / 4)));
+  const perCol = Math.ceil(n / cols);
+  // 纵向 step 既要部分重叠，又要保证最上面那只不贴屏幕顶。
+  const stepY = Math.max(60, Math.min(
+    Math.round(maxH * ARRANGE_STEP_Y_RATIO),
+    Math.floor((screenH - margin * 2 - maxH) / Math.max(1, perCol - 1)),
+  ));
+  const stepX = Math.max(120, Math.round(maxW * ARRANGE_STEP_X_RATIO));
+  const placed = windows.map((it, i) => {
+    const col = Math.floor(i / perCol);
+    const row = i % perCol;
+    return {
+      ...it,
+      x: Math.max(margin, screenW - margin - col * stepX - it.w),
+      y: Math.max(margin, screenH - margin - row * stepY - it.h),
+    };
+  });
+  return { placed, cols, rows: perCol, stepY, stepX };
+}
+
 export async function arrangePetWindows() {
   const api = hostWindow();
-  if (api) return api.arrange({ margin: 8, gap: 12 });
+  if (api) {
+    const list = await api.list().catch(() => []);
+    const windows = [];
+    for (const item of list) {
+      const info = await api.info(item.label).catch(() => null);
+      windows.push({
+        label: item.label,
+        w: Number(info?.size?.width) || 840,
+        h: Number(info?.size?.height) || 922,
+      });
+    }
+    if (!windows.length) return { arranged: 0, windows: [], cols: 1, rows: 0 };
+    const screen = await api.screenInfo().catch(() => null);
+    const screenW = Number(screen?.width) || 2940;
+    const screenH = Number(screen?.height) || 1912;
+    const { placed, cols, rows, stepY, stepX } = computeCompactPlacements(windows, screenW, screenH);
+    for (const p of placed) {
+      await api.move({ x: p.x, y: p.y, physical: true }, p.label).catch(() => {});
+    }
+    return {
+      arranged: placed.length, cols, rows,
+      screen: { w: screenW, h: screenH },
+      step: { x: stepX, y: stepY },
+      windows: placed,
+    };
+  }
+
   if (usesNativeWindowOps()) {
     try {
       const result = await call('kuro_window_arrange');
@@ -310,31 +374,15 @@ export async function arrangePetWindows() {
   const monitor = await windowControl('primary_monitor').catch(() => null);
   const screenW = Number(monitor?.size?.width) || 1920;
   const screenH = Number(monitor?.size?.height) || 1080;
-  const margin = 8;
-  const gap = 12;
   const windows = [];
-  for (const item of list) {
-    windows.push({ label: item.label, ...(await windowSize(item.label)) });
-  }
-  const maxW = Math.max(...windows.map((item) => item.width), 300);
-  const maxH = Math.max(...windows.map((item) => item.height), 340);
-  const cellW = maxW + gap;
-  const cellH = maxH + gap;
-  const cols = Math.max(1, Math.floor((screenW - margin * 2 + gap) / cellW));
-  const placed = [];
-  for (const [index, item] of windows.entries()) {
-    const col = index % cols;
-    const row = Math.floor(index / cols);
-    const x = Math.max(margin, screenW - margin - col * cellW - item.width);
-    const y = Math.max(margin, screenH - margin - row * cellH - item.height);
-    await windowControl('set_position', { label: item.label, value: { Physical: { x, y } } })
+  for (const item of list) windows.push({ label: item.label, ...(await windowSize(item.label)) });
+  const { placed, cols, rows } = computeCompactPlacements(windows, screenW, screenH);
+  for (const p of placed) {
+    await windowControl('set_position', { label: p.label, value: { Physical: { x: p.x, y: p.y } } })
       .catch(() => {});
-    placed.push({ label: item.label, x, y, w: item.width, h: item.height });
   }
   return {
-    arranged: placed.length,
-    cols,
-    rows: Math.ceil(placed.length / cols),
+    arranged: placed.length, cols, rows,
     screen: { w: screenW, h: screenH },
     windows: placed,
   };
@@ -374,6 +422,34 @@ export async function setCatPeekMode(catId, on) {
 /** 从宠物窗口 id 还原 catId：pet3d-<id> / pet-<id>。 */
 export function catIdFromWindowId(windowId) {
   return String(windowId || '').replace(/^pet3d-|^pet-/, '');
+}
+
+/**
+ * 按窗口当前屏幕位置从上到下返回 catId（Y 越小越靠上，物理像素）。
+ * 贴边列是 index 越大越靠上、且 2D 大肥鱼自摆位，靠 windowId 字母序猜不准；
+ * 直接读每只猫窗的真实 position.y 排序，才是用户看到的「从上往下」。
+ * 读不到坐标的猫排在最后，保证不漏猫。
+ */
+export async function catsTopToBottom() {
+  const state = await call('kuro_state').catch(() => null);
+  const ids = (state?.cats?.cats || []).filter((c) => c && c.id).map((c) => String(c.id));
+  if (!ids.length) return [];
+  const api = hostWindow();
+  const windows = (await listWindows().catch(() => []))
+    .filter((item) => String(item?.windowId || '').startsWith('pet'));
+  const yById = new Map();
+  for (const item of windows) {
+    const catId = catIdFromWindowId(item.windowId);
+    if (!ids.includes(catId)) continue;
+    const info = api?.info ? await api.info(item.label).catch(() => null) : null;
+    const y = Number(info?.position?.y);
+    if (Number.isFinite(y)) yById.set(catId, y);
+  }
+  return [...ids].sort((a, b) => {
+    const ya = yById.has(a) ? yById.get(a) : Infinity;
+    const yb = yById.has(b) ? yById.get(b) : Infinity;
+    return ya - yb;
+  });
 }
 
 /** 贴边收缩开关：Panel 与宠物窗同 origin，localStorage 即为共享状态。 */
@@ -610,7 +686,7 @@ export async function arrangePeekWindows(edge = 'right', insets = {}, options = 
  * arrangePeekWindows 无法知道它，所以由大肥鱼页用自己引擎的 peekInsetCss()
  * 调本函数贴边。坐标约定与 arrangePeekWindows 一致：算用物理、move 传逻辑。
  */
-export async function arrangeSelfPeek(insetCss = PEEK_HEAD_INSET_CSS, extraDownPx = 0) {
+export async function arrangeSelfPeek(insetCss = PEEK_HEAD_INSET_CSS, extraDownPx = 0, headInsetCss = 0) {
   const api = hostWindow();
   if (!api?.info || !api?.move) return false;
   const info = await api.info().catch(() => null);
@@ -626,7 +702,9 @@ export async function arrangeSelfPeek(insetCss = PEEK_HEAD_INSET_CSS, extraDownP
   if (!(screenW > 300)) screenW = Math.round(cssW * dpr);
   if (!(screenH > 300)) screenH = Math.round(cssH * dpr);
   const overshoot = Math.round(insetCss * scale) + 2;
-  const px = Math.max(0, screenW - info.size.width + overshoot);
+  // overshoot 让"猫头中心"贴到屏幕右缘；2D 侧脸的眼睛在中心右侧，
+  // 必须再往左让出 headInsetCss，否则实际桌面只看到后脑勺、看不到眼睛。
+  const px = Math.max(0, screenW - info.size.width + overshoot - Math.round(headInsetCss * scale));
   // 基准 Y 固定为「屏幕底部对齐」（本窗口在贴边排布里是最底下那只），每次调用
   // 都从同一基准算，避免 self-peek 被反复触发时 Y 越叠越低。
   // extraDownPx（物理像素）：2D 猫头在窗口内比 3D 高约半个身位，底部对齐时会
@@ -635,7 +713,7 @@ export async function arrangeSelfPeek(insetCss = PEEK_HEAD_INSET_CSS, extraDownP
   const baseTop = screenH - 8 - info.size.height;
   const py = Math.max(0, baseTop + Math.max(0, extraDownPx));
   peekLog(`self-peek insetCss=${insetCss} scale=${scale} screen=${screenW}x${screenH} `
-    + `win=${info.size.width}x${info.size.height} extraDown=${extraDownPx} `
+    + `win=${info.size.width}x${info.size.height} extraDown=${extraDownPx} headInset=${headInsetCss} `
     + `-> logicalX=${px / scale} logicalY=${py / scale}`);
   await api.move({ x: px / scale, y: py / scale });
   return true;
@@ -719,34 +797,88 @@ export async function resetPetPositions(title = PET_TITLE_PREFIX) {
  *   坑、`screenX/screenY` 推位置、`setPointerCapture`）都在宿主里。
  * - 老宿主：Windows 走 native 轮询光标，其余平台自己推 `set_position`。
  */
-export function createPetDrag({ title, threshold = 5, onTap, onDragStart, onDragEnd } = {}) {
+export function createPetDrag({
+  title, threshold = 5, onTap, onDragStart, onDragEnd,
+} = {}) {
   // 宿主通用接口优先（otools.window 现在走宿主自己的窗口命令，macOS 也是 AppKit，
   // 只是由宿主在主线程调）；老宿主没有这个接口时再落到插件自己的 native 实现。
   const api = hostWindow();
-  if (api) {
-    const handle = api.drag({ threshold });
-    let moved = false;
-    let start = null;
+  if (api && typeof api.info === 'function' && typeof api.move === 'function') {
+    // ⚠️ 不要直接用 api.drag()：它在 down() 里异步查窗口原点，查询没回来时
+    // move() 直接 return，表现就是「鼠标要停一下才能拖」。这里自己管起点，
+    // 异步期间先缓存最新的 move，原点一到就补上，首次拖动也能立即生效。
+    // ⚠️ 用 moveUnconstrained 而非 move：macOS 上 tao 的 setFrameTopLeftPoint 会把
+    // 窗口左上角 constrain 在菜单栏下沿（y≈66 物理），猫怎么拖都到不了屏幕顶；
+    // moveUnconstrained 走 AppKit setFrameOrigin:，可把窗口顶拖出屏幕。老宿主没这个
+    // 命令时 moveUnconstrained 内部会回退到普通 move。
+    const moveWindow = (position, target) => {
+      if (typeof api.moveUnconstrained === 'function') {
+        return api.moveUnconstrained(position, target);
+      }
+      return api.move(position, target);
+    };
+    let state = null;
+    const applyMove = (event) => {
+      if (!state?.origin) return;
+      void moveWindow({
+        x: state.origin.x + (event.screenX - state.start.screenX),
+        y: state.origin.y + (event.screenY - state.start.screenY),
+      }, state.target).catch(() => {});
+    };
     return {
       down(event) {
-        start = { x: event.clientX, y: event.clientY };
-        moved = false;
-        return handle.down(event);
+        if (event?.button === 2) return false;
+        state = {
+          x: event.clientX,
+          y: event.clientY,
+          moved: false,
+          start: { screenX: event.screenX, screenY: event.screenY },
+          origin: null,
+          target: null,
+          pending: null,
+          token: {},
+        };
+        try {
+          if (event?.pointerId !== undefined) {
+            event.currentTarget?.setPointerCapture?.(event.pointerId);
+          }
+        } catch (_) { /* 指针捕获不可用时退化为窗口内拖动 */ }
+        const token = state.token;
+        void api.info().then((info) => {
+          if (!state || state.token !== token) return;
+          const scale = Number(info?.scaleFactor) || 1;
+          state.origin = info?.position
+            ? { x: info.position.x / scale, y: info.position.y / scale }
+            : null;
+          state.target = info?.label || null;
+          const pending = state.pending;
+          state.pending = null;
+          if (pending) applyMove(pending);
+        }).catch(() => {});
+        return true;
       },
       move(event) {
-        if (!moved && start && Math.hypot(event.clientX - start.x, event.clientY - start.y) > threshold) {
-          moved = true;
+        if (!state) return;
+        if (!state.moved && Math.hypot(event.clientX - state.x, event.clientY - state.y) > threshold) {
+          state.moved = true;
           onDragStart?.();
         }
-        handle.move(event);
+        if (!state.moved) return;
+        if (!state.origin) {
+          state.pending = { screenX: event.screenX, screenY: event.screenY };
+          return;
+        }
+        applyMove(event);
       },
       up() {
-        handle.up();
-        if (!moved) onTap?.();
+        if (!state) return;
+        const done = state;
+        state = null;
+        if (!done.moved) onTap?.();
         else onDragEnd?.();
       },
       get active() {
-        return handle.active;
+        return !!state;
       },
     };
   }
@@ -822,25 +954,66 @@ export function createPetDrag({ title, threshold = 5, onTap, onDragStart, onDrag
  * 放置菜单，靠近右/下边缘时菜单会被窗口裁掉。这里先显示再量实际尺寸，
  * 按可用空间向上/向左翻转，最后夹到 6px 安全边距内。
  */
-function placePetMenu(menu, x, y) {
+function placePetMenu(menu, x, y, visible = null) {
   const margin = 6;
   const w = menu.offsetWidth || 160;
   const h = menu.offsetHeight || 300;
-  const maxX = Math.max(margin, window.innerWidth - w - margin);
-  const maxY = Math.max(margin, window.innerHeight - h - margin);
-  menu.style.left = `${Math.min(Math.max(margin, x), maxX)}px`;
+  // 贴边时窗口会伸出屏幕右缘：光标虽然落在猫身上，但光标右侧可能已经没有
+  // 屏幕了。菜单必须向左展开，否则右半截在屏幕外，表现为"被截断且点不动"。
+  const rawX = menu.__preferLeft ? x - w - 8 : x;
+  const right = visible?.right ?? window.innerWidth;
+  const bottom = visible?.bottom ?? window.innerHeight;
+  const maxX = Math.max(margin, right - w - margin);
+  const maxY = Math.max(margin, bottom - h - margin);
+  menu.style.left = `${Math.min(Math.max(margin, rawX), maxX)}px`;
   menu.style.top = `${Math.min(Math.max(margin, y), maxY)}px`;
 }
 
-export function showPetMenuAt(menu, event) {
+/** 用宿主几何算出窗口真正可见的 CSS 区域，再夹一次菜单位置。 */
+async function refineMenuViewport(menu) {
+  const api = hostWindow();
+  if (!menu || !api?.info || !api?.screenInfo) return;
+  try {
+    const [info, screen] = await Promise.all([
+      api.info().catch(() => null),
+      api.screenInfo().catch(() => null),
+    ]);
+    if (!info?.position || !info?.size || !screen?.width) return;
+    const factor = Number(info.scaleFactor) || 1;
+    const winX = Number(info.position.x) / factor;
+    const winY = Number(info.position.y) / factor;
+    const winW = Number(info.size.width) / factor;
+    const winH = Number(info.size.height) / factor;
+    const screenW = Number(screen.width) / factor;
+    const screenH = Number(screen.height) / factor;
+    menu.__visibleRect = {
+      right: Math.max(0, Math.min(window.innerWidth, winX + winW - Math.max(0, winX))),
+      bottom: Math.max(0, Math.min(window.innerHeight, winY + winH - Math.max(0, winY))),
+    };
+    // 屏幕坐标也可能是负的（窗口跨到副屏左侧），这里只处理常见的右/下溢出。
+    if (screenW > 0 && winX < screenW) {
+      menu.__visibleRect.right = Math.max(0, Math.min(window.innerWidth, screenW - Math.max(0, winX)));
+    }
+    if (screenH > 0 && winY < screenH) {
+      menu.__visibleRect.bottom = Math.max(0, Math.min(window.innerHeight, screenH - Math.max(0, winY)));
+    }
+    placePetMenu(menu, menu.__anchorX || 0, menu.__anchorY || 0, menu.__visibleRect);
+  } catch (_) { /* 拿不到宿主几何时沿用窗口内夹取 */ }
+}
+
+export function showPetMenuAt(menu, event, options = {}) {
   if (!menu) return;
   menu.hidden = false;
-  // 记住光标锚点：二级菜单翻页后高度变了，要用同一个锚点重新夹取定位。
+  // 贴边时多窗同层，菜单窗必须抬到最上层，否则会被旁边猫的透明窗压住点不到。
+  void raiseWindow();
+  // 记住光标锚点和展开方向：二级菜单翻页后要用同一锚点重新夹取定位。
   const x = Number(event?.clientX) || 0;
   const y = Number(event?.clientY) || 0;
   menu.__anchorX = x;
   menu.__anchorY = y;
-  placePetMenu(menu, x, y);
+  menu.__preferLeft = !!options.preferLeft;
+  placePetMenu(menu, x, y, menu.__visibleRect || null);
+  void refineMenuViewport(menu);
 }
 
 /** 每次打开菜单前回到根页，避免上次停留的子页残留。 */
@@ -857,7 +1030,8 @@ export function goPetMenuPage(menu, pageName) {
   for (const page of menu.querySelectorAll('.pet-menu-page')) {
     page.hidden = page.dataset.page !== pageName;
   }
-  placePetMenu(menu, menu.__anchorX || 0, menu.__anchorY || 0);
+  placePetMenu(menu, menu.__anchorX || 0, menu.__anchorY || 0, menu.__visibleRect || null);
+  void refineMenuViewport(menu);
 }
 
 /**
@@ -870,7 +1044,10 @@ export function goPetMenuPage(menu, pageName) {
  *
  * 当用户显式开启「整窗穿透」时应 stop()（注销注册），让宿主 clickThrough 接管。
  */
-export function createSmartClick({ title, canvas, hitTest, fixedBox, getEnabled, preciseHit = false }) {
+export function createSmartClick({
+  title, canvas, hitTest, preciseHitTest = null, fixedBox, getEnabled,
+  preciseHit = false, onEnter = null, onLeave = null,
+}) {
   let timer = null;
   let enabled = false;
   let lastPaint = '';
@@ -880,7 +1057,12 @@ export function createSmartClick({ title, canvas, hitTest, fixedBox, getEnabled,
   function sampleBox() {
     // 上游 2D 引擎的 dafeiyu hitTest 只在贴边时命中，常态用固定中心盒代替。
     if (fixedBox) return fixedBox;
+    // ⚠️ 采样必须用宽松的 hitTest，不能用 preciseHitTest。preciseHitTest 带逐点
+    // 过滤（贴边可见头盒 / raycast），在睡眠/姿态/引擎未命中时 11×13 网格可能
+    // 全落空 → box=null → 窗口永久穿透 → 右键/点击都进不了 canvas（"菜单触发不了"）。
+    // 采样只要"大致猫身盒"即可，精确判定留给 tickHost 里的 inside 那一步。
     if (!canvas || typeof hitTest !== 'function') return null;
+    const sampleHit = hitTest;
     const rect = canvas.getBoundingClientRect();
     if (rect.width < 4 || rect.height < 4) return null;
     let x0 = 1, y0 = 1, x1 = 0, y1 = 0, hits = 0;
@@ -889,7 +1071,7 @@ export function createSmartClick({ title, canvas, hitTest, fixedBox, getEnabled,
       for (let col = 0; col < cols; col++) {
         const fx = (col + 0.5) / cols;
         const fy = (row + 0.5) / rows;
-        if (!hitTest(rect.left + fx * rect.width, rect.top + fy * rect.height)) continue;
+        if (!sampleHit(rect.left + fx * rect.width, rect.top + fy * rect.height)) continue;
         hits++;
         if (fx < x0) x0 = fx;
         if (fy < y0) y0 = fy;
@@ -897,7 +1079,13 @@ export function createSmartClick({ title, canvas, hitTest, fixedBox, getEnabled,
         if (fy > y1) y1 = fy;
       }
     }
-    if (!hits) return null;
+    // 兜底：这一帧 raycast 全落空（引擎刚加载/切场景/睡眠姿态）时不要返回 null，
+    // 否则 tick 会判定 no-cat-box → 整窗永久穿透 → 右键/点击都进不了 canvas。
+    // 给一个中心保守盒，宁可这段时间透明区多挡一点，也不能让猫彻底点不到。
+    if (!hits) {
+      peekLog('sampleBox fallback center box (no raycast hits)');
+      return [0.36, 0.34, 0.64, 0.66];
+    }
     // 外扩一点给点击留余量；尾部甩动/场景切换时也能点到。
     const padX = 1 / cols, padY = 1 / rows;
     return [
@@ -915,6 +1103,18 @@ export function createSmartClick({ title, canvas, hitTest, fixedBox, getEnabled,
   // 菜单打开期间必须让整个窗口可交互：光标在菜单上时已经离开猫身命中盒，
   // 智能穿透会把窗口设成穿透，菜单就点不动、二级菜单也悬停不出来。
   let suspended = false;
+  // ⚠️ 交互粘性：光标命中猫身后，短时间内即使 raycast 抖动判 outside 也保持
+  // 可交互。猫一直在动（呼吸/尾巴/姿态），逐点 hitTest 某些帧会判 outside →
+  // 窗口切穿透 → 右键恰好落在那一帧就穿到桌面（"右键菜单经常失灵"）。
+  // 500ms 足够覆盖「移到猫身上→按下右键」的动作，又不会长期挡别的软件。
+  const INTERACTIVE_STICK_MS = 1000;
+  let interactiveUntil = 0;
+  // 拖动期间冻结智能穿透：拖动由 pointermove 驱动，窗口会跟着实时移动，
+  // 此时任何 tick 拿缓存位置（哪怕 250ms）判 outside 都会把窗口切回穿透，
+  // 掐断后续的 pointermove —— 表现就是「拖一下就断 / 要停一下才能拖」。
+  // hold() 同时强制整窗可交互，保证 pointerdown 之后全程可达。
+  let held = false;
+  let ticking = false;
 
   async function forceInteractive() {
     // 菜单打开：整窗要可交互。同步缓存，否则后续 tick 会以为已经是 false 而跳过。
@@ -926,31 +1126,80 @@ export function createSmartClick({ title, canvas, hitTest, fixedBox, getEnabled,
     await call('kuro_smart_click_enable', { enabled: false }).catch(() => {});
   }
 
+  /** 立即把窗口从穿透态唤醒，不等下一次 tick。右键命中/按下时用。 */
+  async function wake() {
+    if (!useHost || suspended) return;
+    await applyThrough(false, 'wake');
+  }
+
+  /**
+   * 拖动开始：冻结智能穿透轮询并强制整窗可交互。
+   * 拖动由 pointermove 实时移动窗口，不能再让 tick 用窗口位置缓存判 inside/outside
+   * （那会在窗口移动后误判 outside 切回穿透，直接掐断拖动）。
+   */
+  function hold() {
+    if (suspended) return;
+    held = true;
+    interactiveUntil = Infinity;
+    lastThrough = false;
+    if (useHost) void api.clickThrough(false).catch(() => {});
+  }
+
+  /** 拖动结束：解冻；下一次 tick 会按光标是否还在猫身重新决定穿透。 */
+  function release() {
+    held = false;
+    interactiveUntil = Date.now() + INTERACTIVE_STICK_MS;
+  }
+
   // ⚠️ 智能穿透的黄金法则：任何"拿不准"的情况都必须穿透（clickThrough=true），
   // 绝不整窗可交互。窗口 420×460（物理 840×922）远大于猫身，一旦误判成可交互，
   // 整片透明区就会挡住下面所有软件的操作。猫暂时点不到 < 挡住用户的正常工作。
   let lastThrough = null;
   async function applyThrough(through, reason) {
+    // 菜单打开期间绝不设穿透：suspend() 只能 clearInterval，取消不了已经进入
+    // tickHost、正卡在 await 光标/几何上的 tick。那种 tick 恢复后会带着
+    // cursor-outside 走这里，把 forceInteractive() 刚设好的可交互又变回穿透，
+    // 表现就是「右键菜单弹不出来 / 弹出后立刻点不到」。
+    if (suspended && through) return;
     if (lastThrough === through) return;
     lastThrough = through;
     peekLog(`smart-click through=${through} (${reason})`);
     await api.clickThrough(through).catch(() => {});
   }
 
+  // ⚠️ 窗口一旦切成 click-through，WKWebView 就再也收不到 pointermove。
+  // 引擎的 peekHoveredNow 会停在 true，猫就一直"被 hover"、永远探头。
+  // 离开命中区/失去采样时必须主动清一次，别等浏览器补事件。
+  function notifyLeave(force = false) {
+    if (!force && !wasInside) return;
+    wasInside = false;
+    if (onLeave) {
+      try { onLeave(); } catch (_) { /* 引擎未就绪时忽略 */ }
+    }
+  }
+
   async function tickHost() {
+    // 拖动中冻结：窗口正随 pointermove 移动，任何基于旧位置的判定都会掐断拖动。
+    if (held) return;
     const want = typeof getEnabled === 'function' ? !!getEnabled() : true;
     enabled = want;
     if (!want) {
+      interactiveUntil = 0;
+      notifyLeave();
       await applyThrough(true, 'disabled');
       return;
     }
     const box = sampleBox();
     if (!box) {
       // 采样不到猫身（睡眠/隐私/场景切换/引擎未就绪）→ 穿透，不挡软件。
+      interactiveUntil = 0;
+      notifyLeave();
       await applyThrough(true, 'no-cat-box');
       return;
     }
-    if (!infoCache || Date.now() - infoAt > 1000) {
+    // 200ms：自由漫游/缩放时窗口会移动，1 秒缓存会让 inside 判定用旧位置，
+    // 光标明明还在猫身上却被判 outside → 切穿透 → 点不到。拖动时另有 hold() 冻结。
+    if (!infoCache || Date.now() - infoAt > 200) {
       infoCache = await api.info().catch(() => null);
       infoAt = Date.now();
     }
@@ -959,6 +1208,8 @@ export function createSmartClick({ title, canvas, hitTest, fixedBox, getEnabled,
     const size = infoCache?.size;
     if (!cursor || !position || !size) {
       // 拿不到光标/几何时保持旧状态会卡在可交互态 → 兜底穿透。
+      interactiveUntil = 0;
+      notifyLeave();
       await applyThrough(true, 'no-cursor-or-geometry');
       return;
     }
@@ -967,27 +1218,51 @@ export function createSmartClick({ title, canvas, hitTest, fixedBox, getEnabled,
     const right = position.x + box[2] * size.width;
     const bottom = position.y + box[3] * size.height;
     let inside = cursor.x >= left && cursor.x <= right && cursor.y >= top && cursor.y <= bottom;
-    // 多猫贴边时命中盒会重叠：3D 猫有逐点 hitTest，用它确认光标真的落在本猫身上，
+    const factor = Number(infoCache?.scaleFactor) || 1;
+    const rect = canvas.getBoundingClientRect();
+    const clientX = rect.left + (cursor.x - position.x) / factor;
+    const clientY = rect.top + (cursor.y - position.y) / factor;
+    // 多猫贴边时命中盒会重叠：逐点 hitTest 确认光标真的落在本猫身上，
     // 否则多个窗口同时可点，z 序高的透明窗会抢走本该给另一只猫的点击。
-    if (inside && preciseHit && typeof hitTest === 'function' && canvas) {
-      const factor = Number(infoCache?.scaleFactor) || 1;
-      const rect = canvas.getBoundingClientRect();
-      const clientX = rect.left + (cursor.x - position.x) / factor;
-      const clientY = rect.top + (cursor.y - position.y) / factor;
-      inside = !!hitTest(clientX, clientY);
+    // ⚠️ preciseHitTest 必须作为权威判定，不能先用 raycast 采样盒做门槛。
+    // 贴边猫头在采样盒外但包含在 head box 里；旧写法 `inside && preciseHit`
+    // 会让窗口永远判 cursor-outside，pointerdown 到不了 webview，拖动失效。
+    if (preciseHit && typeof hitTest === 'function' && canvas) {
+      inside = !!(preciseHitTest || hitTest)(clientX, clientY);
     }
+    // 交互粘性：命中猫身就续期；之后短时间内的 raycast 抖动（猫在动/边缘点）
+    // 不再把窗口切回穿透，确保「移到猫身上→按下右键」这段窗口可交互。
+    const now = Date.now();
+    if (inside) interactiveUntil = now + INTERACTIVE_STICK_MS;
+    const keepInteractive = inside || now < interactiveUntil;
     // 光标进入本猫时把本窗提到同层最前：点击就落在用户正在指向的那只猫上。
-    if (inside && !wasInside) void raiseWindow();
+    if (inside && !wasInside) {
+      void raiseWindow();
+      // 窗口刚从「穿透」切成「可交互」时，光标已经停在猫身上，macOS 不会再补发
+      // pointermove → 引擎收不到指针、贴边猫不探头。主动喂一次当前光标位置。
+      if (onEnter) {
+        try { onEnter(clientX, clientY, rect); } catch (_) { /* 引擎未就绪时忽略 */ }
+      }
+    } else if (!inside) {
+      // 不能只在 wasInside 为真时清一次：2D 引擎的 hover 状态会被自己的
+      // isCursorNearPeekHead 重新猜回 true。窗口在穿透期间每次 tick 都兜底清。
+      notifyLeave(true);
+    }
     wasInside = inside;
-    await applyThrough(!inside, inside ? 'cursor-on-cat' : 'cursor-outside');
+    await applyThrough(!keepInteractive,
+      inside ? 'cursor-on-cat' : keepInteractive ? 'interactive-stick' : 'cursor-outside');
   }
 
   async function tick() {
-    if (useHost) {
-      try { await tickHost(); } catch (_) { /* 宿主窗口命令不可用时静默降级 */ }
-      return;
-    }
+    // 防重入：tickHost 里有多次 IPC（info/cursor/clickThrough），16ms 间隔下
+    // 上一次还没跑完就再进一次会拿到交错的旧光标状态，导致穿透状态抖动。
+    if (ticking) return;
+    ticking = true;
     try {
+      if (useHost) {
+        try { await tickHost(); } catch (_) { /* 宿主窗口命令不可用时静默降级 */ }
+        return;
+      }
       const want = typeof getEnabled === 'function' ? !!getEnabled() : true;
       if (want !== enabled) {
         enabled = want;
@@ -1001,6 +1276,7 @@ export function createSmartClick({ title, canvas, hitTest, fixedBox, getEnabled,
         await call('kuro_smart_click', { title, box });
       }
     } catch (_) { /* 原生不可用时静默降级 */ }
+    finally { ticking = false; }
   }
 
   return {
@@ -1011,7 +1287,9 @@ export function createSmartClick({ title, canvas, hitTest, fixedBox, getEnabled,
       lastThrough = null;
       wasInside = false;
       void tick();
-      timer = setInterval(() => void tick(), useHost ? 150 : 120);
+      // 16ms（约一帧）：缩短「移到猫身上→窗口可交互」的延迟，光标刚进入猫身盒
+      // 就能在下一次 tick 脱离穿透，快速按下也能命中。tick 有防重入，IPC 不会堆积。
+      timer = setInterval(() => void tick(), useHost ? 16 : 120);
     },
     stop() {
       if (timer) {
@@ -1027,6 +1305,11 @@ export function createSmartClick({ title, canvas, hitTest, fixedBox, getEnabled,
       // clickThrough(false) 会把整窗穿透覆盖掉，窗口反而可交互、挡住别的软件。
       if (!useHost) void call('kuro_smart_click_enable', { enabled: false }).catch(() => {});
     },
+    /** 右键命中/按下时立即唤醒窗口，不等下一次 tick。 */
+    wake,
+    /** 拖动开始/结束：冻结/恢复智能穿透，避免窗口移动时被旧位置误判掐断拖动。 */
+    hold,
+    release,
     /** 菜单/二级菜单打开期间挂起：停掉轮询并强制窗口可交互。 */
     suspend() {
       if (suspended) return;
@@ -1046,6 +1329,90 @@ export function createSmartClick({ title, canvas, hitTest, fixedBox, getEnabled,
     get suspended() {
       return suspended;
     },
+    /**
+     * 智能穿透轮询是否已在运行。调用方（syncClickThrough 每 1.5s 触发）必须
+     * 用它判断：已运行时不要再碰窗口的 clickThrough 状态——否则会把 tick
+     * 刚设成「可交互」的窗口打回穿透，而 lastThrough 缓存还停在 false，
+     * tick 去重后不再纠正 → 光标在猫身上却一直穿透 → 点不到猫。
+     */
+    get running() {
+      return !!timer && !suspended;
+    },
+  };
+}
+
+/**
+ * 宿主全局右键热区接入（需要宿主 input.rightClickHotspot / onRightClick）。
+ *
+ * 透明浮窗用 clickThrough 让透明区不挡鼠标，webview 因此收不到 contextmenu——逐帧
+ * raycast 判定在多猫贴边时抖动，右键经常穿到桌面。这里改由宿主全局右键钩子命中
+ * 窗口热区后主动通知（带窗口内 CSS 坐标），本 helper 再做一次精确命中判定，确认
+ * 后回调 onHit 弹菜单。老宿主没有该 API 时静默降级，页面仍用 webview contextmenu。
+ *
+ * @returns {{ install: (rects:number[][]) => Promise<boolean> }} install 返回是否成功接入
+ */
+export function createHostRightClick({ hitTest, onHit, claim }) {
+  const api = window.otools?.input;
+  const supported = typeof api?.rightClickHotspot === 'function'
+    && typeof api?.onRightClick === 'function';
+  let installed = false;
+  // 只有宿主已真正授权时页面才把右键完全交给宿主；否则继续用 webview contextmenu。
+  let active = false;
+
+  async function handle(hit) {
+    if (!hit || !Number.isFinite(hit.clientX) || !Number.isFinite(hit.clientY)) {
+      peekLog('host-right-click recv invalid hit');
+      return;
+    }
+    peekLog(`host-right-click recv at=${Math.round(hit.clientX)},${Math.round(hit.clientY)}`);
+    // 宿主热区是宽松矩形；这里用引擎精确命中再判一次，避免多猫重叠时抢错。
+    const precise = typeof hitTest !== 'function' || !!hitTest(hit.clientX, hit.clientY);
+    peekLog(`host-right-click precise=${precise}`);
+    if (!precise) return;
+    // 多猫贴边窗口热区重叠，宿主会把同一次右键通知给所有猫。所有猫窗口共享同一个
+    // 原生实例，先经过这里的只有一只能 claim 成功，避免一次右键弹两个菜单。
+    if (typeof claim === 'function') {
+      let claimed = false;
+      try {
+        const result = await claim(hit.ts || Date.now());
+        claimed = !!result?.claimed;
+      } catch (_) { /* claim 失败时宁可不弹，也不能弹两个 */ }
+      if (!claimed) {
+        peekLog('host-right-click lost claim');
+        return;
+      }
+    }
+    peekLog(`host-right-click hit at=${Math.round(hit.clientX)},${Math.round(hit.clientY)}`);
+    try { onHit?.(hit); } catch (_) { /* 页面回调异常不影响宿主 */ }
+  }
+
+  async function install(rects) {
+    if (!supported) {
+      peekLog('host-right-click unsupported (old host)');
+      return false;
+    }
+    try {
+      if (!installed) {
+        await api.onRightClick((hit) => { void handle(hit); });
+        installed = true;
+      }
+      const status = typeof api.status === 'function' ? await api.status().catch(() => null) : null;
+      peekLog(`host-right-click status=${JSON.stringify(status || {})}`);
+      active = !status || status.permission === 'granted';
+      const result = await api.rightClickHotspot(rects || []);
+      peekLog(`host-right-click installed registered=${result?.registered ?? '?'} event=${result?.event || '?'}`);
+      return true;
+    } catch (error) {
+      peekLog(`host-right-click install failed: ${String(error && error.message ? error.message : error)}`);
+      active = false;
+      return false;
+    }
+  }
+
+  return {
+    install,
+    supported,
+    get active() { return active; },
   };
 }
 
@@ -1081,4 +1448,86 @@ export function onThemeChange(handler) {
 
 export async function aiAvailable() {
   return typeof window.otools?.ai?.consume === 'function';
+}
+
+// ── 报数喵叫音效 ──────────────────────────────────────────────────────────
+// 纯 WebAudio 合成一声软萌「喵~」，不依赖 mp3 资源（自定义 scheme 下 fetch 不可靠）。
+// 频率先上扬再滑落 + 轻微颤音，triangle 波；数字越大基频越高，报数 1,2,3 有形似音阶的上行感。
+let meowCtx = null;
+function ensureMeowCtx() {
+  if (meowCtx && meowCtx.state !== 'closed') return meowCtx;
+  const AC = window.AudioContext || window.webkitAudioContext;
+  if (!AC) return null;
+  try {
+    meowCtx = new AC();
+  } catch (_) {
+    meowCtx = null;
+  }
+  return meowCtx;
+}
+
+/**
+ * 播一声喵叫。重复调用会各自发一声（报数时每只猫各叫一声）。
+ * @param {number} n 报的数字，仅用于微微抬高音调（1~12 映射到小范围）
+ * @param {boolean} muted 用户是否静音；true 时静默返回
+ */
+export function playMeow(n = 1, muted = false) {
+  if (muted) return;
+  const ctx = ensureMeowCtx();
+  if (!ctx) return;
+  if (ctx.state === 'suspended') { try { void ctx.resume(); } catch (_) {} }
+  try {
+    const t0 = ctx.currentTime + 0.005;
+    // 数字映射到基频：1→~560Hz，逐只微升，最高约 +7 个半音，像"哆来咪"往上报。
+    const step = Math.max(0, Math.min(12, (Number(n) || 1) - 1));
+    const base = 520 * Math.pow(2, step / 24); // 每两级升一个半音，温和不刺耳
+    const out = ctx.createGain();
+    out.gain.value = 0.9;
+    out.connect(ctx.destination);
+
+    const voice = ctx.createOscillator();
+    voice.type = 'triangle';
+    // 喵的轮廓：起音略低 → 迅速上扬到峰值 → 慢慢滑落收尾。
+    voice.frequency.setValueAtTime(base * 0.78, t0);
+    voice.frequency.exponentialRampToValueAtTime(base * 1.12, t0 + 0.09);
+    voice.frequency.exponentialRampToValueAtTime(base * 0.82, t0 + 0.30);
+    voice.frequency.exponentialRampToValueAtTime(base * 0.62, t0 + 0.42);
+
+    // 颤音让合成音更像真猫叫，而不是纯电子音。
+    const vib = ctx.createOscillator();
+    vib.type = 'sine';
+    vib.frequency.value = 22;
+    const vibGain = ctx.createGain();
+    vibGain.gain.value = 14;
+    vib.connect(vibGain);
+    vibGain.connect(voice.frequency);
+
+    // 低通柔化 triangle 的谐波，听起来更圆润。
+    const lp = ctx.createBiquadFilter();
+    lp.type = 'lowpass';
+    lp.frequency.setValueAtTime(2600, t0);
+    lp.frequency.exponentialRampToValueAtTime(1100, t0 + 0.42);
+
+    const vg = ctx.createGain();
+    vg.gain.setValueAtTime(0.0001, t0);
+    vg.gain.linearRampToValueAtTime(0.14, t0 + 0.04);
+    vg.gain.setValueAtTime(0.14, t0 + 0.20);
+    vg.gain.exponentialRampToValueAtTime(0.0001, t0 + 0.44);
+
+    voice.connect(lp);
+    lp.connect(vg);
+    vg.connect(out);
+    voice.start(t0);
+    vib.start(t0);
+    voice.stop(t0 + 0.46);
+    vib.stop(t0 + 0.46);
+    voice.onended = () => {
+      try {
+        voice.disconnect(); vib.disconnect(); vibGain.disconnect();
+        lp.disconnect(); vg.disconnect(); out.disconnect();
+      } catch (_) {}
+    };
+  } catch (_) {
+    // 自动播放被拦或无音频设备时静默失败，不影响报数气泡。
+  }
 }

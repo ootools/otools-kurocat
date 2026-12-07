@@ -29,6 +29,11 @@ export interface AgentCompanionEvent {
   tool?: string;
   autoType?: boolean;
   sound?: boolean;
+  /**
+   * done 态专用：跳过 triggerHappyDemo/curious 动作。报数只用成功气泡外观，
+   * 不能让猫"开心站立"顶高猫头——否则气泡锚点还按侧趴/低头算，会压在猫头上。
+   */
+  silentDemo?: boolean;
   ttlMs?: number;
   ts?: number;
 }
@@ -108,7 +113,8 @@ export interface AgentBubbleAnchorResult {
 export function computeAgentBubbleAnchor(input: AgentBubbleAnchorInput): AgentBubbleAnchorResult {
   const stageH = Math.max(1, input.stageHeight);
   const topMargin = 6;
-  const gapAbovePet = Math.max(4, Math.min(7, Math.round(stageH * 0.014)));
+  // 气泡底部要留出一个小箭头的空间，箭头指向猫头、气泡本体不再压住猫。
+  const gapAbovePet = Math.max(8, Math.min(12, Math.round(stageH * 0.022)));
   const isDafeiyu = input.catBreed === 'dafeiyu';
   const layout = input.keyboardLayout;
 
@@ -346,10 +352,14 @@ export class AgentCompanionController {
       }
       case 'done': {
         guard.doneAt = nowPerf;
-        if (target?.triggerHappyDemo) {
-          target.triggerHappyDemo(is3d ? 2.8 : 2800);
-        } else {
-          target?.triggerCuriousDemo(is3d ? 2.2 : 2200);
+        // silentDemo：只显示成功气泡，不触发开心站立/好奇动作。
+        // 报数场景猫头姿态不能变——气泡锚点按当前姿态算好，猫一站起来头就被压住。
+        if (!ev.silentDemo) {
+          if (target?.triggerHappyDemo) {
+            target.triggerHappyDemo(is3d ? 2.8 : 2800);
+          } else {
+            target?.triggerCuriousDemo(is3d ? 2.2 : 2200);
+          }
         }
         this.showBubble(
           sessionKey,

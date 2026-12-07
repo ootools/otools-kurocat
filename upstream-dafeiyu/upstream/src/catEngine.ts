@@ -1352,8 +1352,12 @@ export class KuroCatEngine {
     const topEdge = -offsetY / s;
     const bottomEdge = (this.canvas.height - offsetY) / s;
     const midY = (topEdge + bottomEdge) * 0.5;
-    const extraPop = this.peekHover * 14;
-    const edgeInset = isDafeiyu ? 64 : 44;
+    // OTools 贴边窗右缘裁掉大半身体；上游 14 只多探出约 3px，肉眼看不出
+    // "鼠标移过去探头"。放大到 60（约十几 px），和 3D 猫的 0.36 体感一致。
+    const extraPop = this.peekHover * 60;
+    // 大肥鱼脸是侧向右缘的，64 时眼睛正好在屏幕外；再多往里挪 32logical，
+    // 配合贴边 0.78 缩放，实际桌面截图能看到完整眼睛。
+    const edgeInset = isDafeiyu ? 140 : 44;
     const tiltRad = isDafeiyu ? 1.18 : 1.28;
 
     let goalTx = 0;

@@ -10,6 +10,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use std::fs;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Mutex, OnceLock};
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -889,6 +890,35 @@ pub fn schema() -> Value {
       },
       "note": "upsert_cat 传完整 cat 并可选 activate；patch_cat 只传要改的字段。改动立即落盘并热更新宠物窗口。"
     })
+}
+
+/// 一次系统右键会被宿主热区通知给所有重叠的猫窗口；所有窗口共享同一个原生实例，
+/// 用这个全局时间戳只有最先处理的那个窗口能弹菜单，避免一次右键弹出两个菜单。
+static RIGHT_CLICK_CLAIM_AT: AtomicU64 = AtomicU64::new(0);
+
+pub fn claim_right_click(ts: u64) -> bool {
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|value| value.as_millis() as u64)
+        .unwrap_or_default();
+    let candidate = if ts == 0 { now } else { ts };
+    // 宿主逐窗口 emit 时 ts 可能差 1~2ms，按 250ms 归为同一次右键。
+    const SAME_CLICK_MS: u64 = 250;
+    let mut last = RIGHT_CLICK_CLAIM_AT.load(Ordering::Relaxed);
+    loop {
+        if candidate.saturating_sub(last) < SAME_CLICK_MS {
+            return false;
+        }
+        match RIGHT_CLICK_CLAIM_AT.compare_exchange_weak(
+            last,
+            candidate,
+            Ordering::SeqCst,
+            Ordering::Relaxed,
+        ) {
+            Ok(_) => return true,
+            Err(actual) => last = actual,
+        }
+    }
 }
 
 #[cfg(test)]

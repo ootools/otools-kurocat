@@ -49142,7 +49142,7 @@ var KuroCatEngine3D = class {
     if (peek > 4e-3) {
       this.camera.updateMatrixWorld(false);
       const hWorld = HEAD_CY * this.catRoot.scale.y;
-      const extraPop = this.peekHover * 0.12;
+      const extraPop = this.peekHover * 0.36;
       const headBorderX = this.frustumEdgeX(peekEdgeSign, peekHeadY, peekZPlane);
       const goalRotZ = peekEdgeSign * 1.28;
       const wantHeadX = headBorderX + peekInwardDir * (0.34 + extraPop);
@@ -53740,6 +53740,15 @@ var Pet3DDriver = class {
   }
   mouseMove(nx, ny) {
     this.engine.onGlobalMouseMove(nx, ny);
+  }
+  /**
+   * 窗口内真实指针移动：引擎的 onPointerMove 才是「贴边探头 / 摸头 / 眼神」的
+   * 采样入口（会重置 peekHoveredNow 并对 petMeshes 做射线检测）。此前只转发了
+   * onGlobalMouseMove（眼神）+ onWindowCursor，导致贴边时鼠标移过猫头没有探头、
+   * 也没有摸头交互。allowPetting 由引擎内部再按隐私模式等状态判断。
+   */
+  pointerMove(clientX, clientY, insideCanvas, allowPetting) {
+    this.engine.onPointerMove(clientX, clientY, insideCanvas, allowPetting);
   }
   /** 上游 3D 引擎眼神跟随：relX/relY 相对窗口归一化，允许超界（鼠标在窗外）。 */
   windowCursor(relX, relY, overCat) {

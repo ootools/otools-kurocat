@@ -56,11 +56,18 @@ export interface BubbleDriverOptions {
   peekEdge?: () => 'none' | 'left' | 'right';
   /** 气泡从无到有时调用（用于把本猫窗提到其它猫窗之上，避免气泡被盖住）。 */
   onBubbleAppear?: () => void;
+  /** 箭头要指向的猫头横向位置（窗口 CSS 像素），由各页面按姿态提供。 */
+  arrowX?: () => number;
 }
 
 export interface BubbleDriver {
   /** 用最新 statuses 快照刷新气泡（前端轮询 kuro_state 后调用）。 */
   sync(statuses: NativeStatus[] | { statuses?: NativeStatus[] }): void;
+  /**
+   * 报数气泡：复用编程伴侣成功状态气泡，正文就是简单「报数N」。
+   * 传空字符串即清除。
+   */
+  say(text: string, ttlMs?: number): void;
   /** 用户真实输入时通知上游，避免虚拟打字打架。 */
   notifyRealUserInput(): void;
   /** 贴边模式切换后重算气泡锚点。 */
@@ -95,10 +102,41 @@ export function installAgentBubble(opts: BubbleDriverOptions): BubbleDriver {
       headphonesOn: Boolean(opts.headphonesOn?.()),
       catBreed: opts.catBreed?.() || 'black',
     });
-    el.style.setProperty('--agent-bubble-bottom', `${anchor.desiredBottomPx}px`);
-    // CSS 用 [data-peek] 决定气泡横向对齐：贴边时猫头在窗口右/左缘，气泡必须
-    // 跟着靠边（否则仍是默认居中，和猫头错位）。贴边姿态一变就要重新打标。
-    el.setAttribute('data-peek', peekEdge === 'left' || peekEdge === 'right' ? peekEdge : 'none');
+    const isPeek = peekEdge === 'left' || peekEdge === 'right';
+    // 贴边猫是水平侧趴在屏幕右缘、头朝外：气泡放到猫身「左侧」并与猫齐平，
+    // 不再吊在猫头正上方（左上方）。做法是把底锚下移约一个猫头的高度，让气泡
+    // 从猫头顶上方落到猫头侧面；箭头改由 CSS 在气泡右侧横向指向猫。
+    const stageH = Math.max(1, opts.stageHeight());
+    const isDafeiyu = opts.catBreed === 'dafeiyu';
+    let bottom = anchor.desiredBottomPx;
+    if (isPeek) bottom = Math.max(6, bottom - Math.round(stageH * (isDafeiyu ? 0.10 : 0.09)));
+    el.style.setProperty('--agent-bubble-bottom', `${bottom}px`);
+    // CSS 用 [data-peek] 决定气泡横向对齐与箭头方向。贴边姿态一变就要重新打标。
+    el.setAttribute('data-peek', isPeek ? peekEdge : 'none');
+    // 页面给的是窗口内 CSS 坐标的猫头中心。贴边窗口大半伸出屏幕右缘，必须按
+    // 猫头位置锚定（不能用窗口右缘，会被裁到屏外）。
+    const targetX = Number(opts.arrowX?.());
+    if (isPeek && Number.isFinite(targetX) && targetX > 0 && window.innerWidth > 0) {
+      // 气泡整体落在猫的左侧/右侧，右/左缘离猫头 10px，给横向箭头留指向空间。
+      if (peekEdge === 'right') {
+        el.style.left = 'auto';
+        el.style.right = `${Math.round(Math.max(8, window.innerWidth - targetX + 10))}px`;
+      } else {
+        el.style.right = 'auto';
+        el.style.left = `${Math.round(Math.max(8, targetX + 10))}px`;
+      }
+      el.style.transform = 'none';
+    } else {
+      el.style.left = '';
+      el.style.right = '';
+      el.style.transform = '';
+    }
+    if (!isPeek && Number.isFinite(targetX) && targetX > 0) {
+      // 常态气泡仍用底部箭头指向猫头；贴边改横向箭头，无需这个变量。
+      const rect = el.getBoundingClientRect();
+      const localX = Math.max(8, Math.min(rect.width - 8, targetX - rect.left));
+      el.style.setProperty('--agent-bubble-arrow-x', `${Math.round(localX)}px`);
+    }
   };
 
   const controller = new AgentCompanionController({
@@ -125,6 +163,25 @@ export function installAgentBubble(opts: BubbleDriverOptions): BubbleDriver {
   // 上游用 (session|source) 做会话 key；native 的 id 形如 "AI:<conversation>"。
   // 拆出纯会话 id 和 agent 名，交给上游原版的 resolveDisplayLabel 规则处理。
   let lastSnapshot = new Map<string, NativeStatus>();
+  // 报数气泡的单调递增时间戳：上游按 session 丢弃乱序事件，不能用 Date.now() 直接比较。
+  let countTs = 0;
+  // 上一次报数占用的 session key。上游没有批量清接口，换数字前要隐藏旧气泡，
+  // 否则上一只猫报的数会残留到下一只。
+  let countSessions: string[] = [];
+
+  const clearCountSessions = () => {
+    for (const session of countSessions) {
+      countTs += 1;
+      controller.handleEvent({
+        kind: 'status',
+        status: 'idle',
+        session,
+        text: '',
+        ts: countTs,
+      } as AgentCompanionEvent);
+    }
+    countSessions = [];
+  };
 
   return {
     sync(statuses) {
@@ -176,6 +233,32 @@ export function installAgentBubble(opts: BubbleDriverOptions): BubbleDriver {
           ts: Number(s.ts) || Date.now(),
         } as AgentCompanionEvent);
       }
+    },
+    say(text, ttlMs = 900) {
+      clearCountSessions();
+      const number = Math.floor(Number(text));
+      if (!text || !Number.isFinite(number) || number < 1) return;
+      const value = Math.max(1, Math.min(99, number));
+      const ttl = Math.max(1200, Math.min(300_000, ttlMs));
+      const baseTs = Math.max(countTs + 1, Date.now());
+      countTs = baseTs;
+      const session = `dsh:count-${baseTs}`;
+      countSessions.push(session);
+      // 用户要求文案就是简单「报数N」：不拼完成文案、不做分组计数。
+      // 不传 source：dsh: session 被上游判为不透明 id，标签回退成 'AI'，
+      // 渲染时 hasLabel=false，最终就是「✅ 报数N」。
+      controller.handleEvent({
+        kind: 'status',
+        status: 'done',
+        session,
+        text: `报数${value}`,
+        silentDemo: true,
+        sound: false,
+        ttlMs: ttl,
+        ts: baseTs,
+      } as AgentCompanionEvent);
+      // 气泡宽度随数字变化，渲染后重算贴边定位与箭头，保证始终贴猫头、在屏内。
+      relayout();
     },
     notifyRealUserInput() {
       controller.notifyRealUserInput();

@@ -2,14 +2,15 @@
  * 3D 宠物窗口：用上游真实的 catEngine3d 渲染，OTools native 提供输入状态。
  */
 import {
-  applyTheme, arrangePeekWindows, call, closeSelfPet, createPetDrag, createSmartClick, currentPet,
+  applyTheme, arrangePeekWindows, call, catIdFromWindowId, catsTopToBottom, closeSelfPet,
+  createHostRightClick, createPetDrag, createSmartClick, currentPet,
   effectivePeekMode, hideSelfPet, hostInvoke, onThemeChange, openPet, petWindowGeometry,
   raiseWindow, resetPetPositions, roamWindowStep, setAlwaysOnTop, setCatPeekMode, setClickThrough,
   setPlatformOs, showPetMenuAt, showSelfPet, toError,
-  windowBounds, resetPetMenu, goPetMenuPage,
-} from './bridge.js?v=8';
-import { installPet3D } from './pet3d-engine.js?v=8';
-import { installAgentBubble } from './agent-bubble-engine.js?v=8';
+  windowBounds, resetPetMenu, goPetMenuPage, playMeow,
+} from './bridge.js?v=47';
+import { installPet3D } from './pet3d-engine.js?v=47';
+import { installAgentBubble } from './agent-bubble-engine.js?v=47';
 
 // 多猫模式：URL ?cat=<id> 决定本窗口渲染谁；不带 cat 的历史窗口跟随全局 activeCat。
 const PET = currentPet();
@@ -22,6 +23,7 @@ const bubbleEl = document.getElementById('agent-bubble');
 let driver = null;
 let bubbles = null;
 let smartClick = null;
+let hostRightClick = null;
 let state = { cat: null, settings: {}, privacy: false };
 let inputSeq = 0;
 let actionSeq = 0;
@@ -39,12 +41,15 @@ const drag = createPetDrag({
   title: PET.title,
   onTap: () => driver?.tap('head'),
   onDragStart: () => {
+    // 拖动真正生效时点亮边缘发光，给用户一个明确反馈。
+    document.body.classList.add('kuro-dragging');
     if (!peekMode) return;
     dragStartedPeeking = true;
     applyPeekMode(false);
     showTip('已退出贴边 · 猫咪恢复常态', 1800);
   },
   onDragEnd: () => {
+    document.body.classList.remove('kuro-dragging');
     const skip = dragStartedPeeking;
     dragStartedPeeking = false;
     if (!skip) void autoPeekAtEdge();
@@ -63,6 +68,112 @@ let handingOffToSprite = false;
 let treatSqueezing = false;
 // 贴边收缩状态由 Panel 与所有宠物窗共享；猫的侧趴动作由上游引擎负责。
 let peekMode = false;
+
+// ── 联动报数：每只猫报一个数，按屏幕从上往下依次 1,2,3… ────────────────
+// 报数期间禁止智能穿透自动清 hover，否则探头刚触发就被 tick 的 onLeave 抹掉。
+let counting = false;
+let countTimer = null;
+let countPeekHeld = false;
+
+/** 贴边时报一个数字：模拟鼠标移过，触发一次探头；报完数字后复位。 */
+function countPeekOnce() {
+  if (!peekMode || !driver) return;
+  countPeekHeld = true;
+  const rect = canvas.getBoundingClientRect();
+  const relX = 0.76; // 3D 贴边猫头中心在窗口约 76% 处
+  const relY = 0.54;
+  driver.pointerMove?.(rect.left + relX * rect.width, rect.top + relY * rect.height, true, true);
+  driver.windowCursor?.(relX, relY, true);
+  // 600ms 后松手，让探头弹簧回落；期间 onLeave 被 countPeekHeld 拦住不清。
+  setTimeout(() => {
+    countPeekHeld = false;
+    if (peekMode && !counting) driver?.windowCursor?.(0.5, 0.5, false);
+  }, 600);
+}
+
+function stopCounting() {
+  counting = false;
+  countPeekHeld = false;
+  if (countTimer) { clearTimeout(countTimer); countTimer = null; }
+  bubbles?.say?.('');
+  if (peekMode) driver?.windowCursor?.(0.5, 0.5, false);
+}
+
+/** 本猫报一个数字（气泡 + 贴边探头），短暂停留后收起。 */
+function sayCountNumber(n) {
+  if (!bubbles) return;
+  stopCounting();
+  counting = true;
+  const number = Math.max(1, Math.min(99, Number(n) || 1));
+  bubbles?.say?.(String(number), 1000);
+  // 报数喵叫：尊重用户的静音设置。数字微微抬高音调，形成上行报数感。
+  playMeow(number, state.settings?.sound === false || !!state.settings?.muted);
+  // 复用编程助手气泡的置顶机制：报数窗口提到最前，否则贴边多猫窗口互相盖，
+  // 气泡虽在 DOM 里却被上方猫窗口挡住（和状态气泡 onBubbleAppear 同理）。
+  void raiseWindow();
+  if (peekMode) countPeekOnce();
+  countTimer = setTimeout(() => { if (counting) stopCounting(); }, 1100);
+}
+
+/**
+ * 菜单点「报数」：按屏幕从上往下给每只猫派一个数字（第1只报1、第2只报2…），
+ * 依次 push 带 target 的动作，让气泡一只接一只冒出来，而不是同时报。
+ */
+async function startCountBroadcast() {
+  try {
+    const ordered = await catsTopToBottom();
+    if (!ordered.length) { showTip('还没有猫咪可以报数', 2200); return; }
+    for (let i = 0; i < ordered.length; i++) {
+      await call('kuro_trigger_action', {
+        action: `count:say|${i + 1}`,
+        target: ordered[i],
+      });
+      // 隔一小段时间再派下一个，形成「从上往下依次报数」的节奏。
+      if (i < ordered.length - 1) {
+        await new Promise((resolve) => setTimeout(resolve, 700));
+      }
+    }
+    showTip(`从上往下 ${ordered.length} 只猫依次报数`, 2200);
+  } catch (_) { /* 忽略 */ }
+}
+
+// 贴边时猫头左耳/脸颊有一部分不在引擎 raycast 的 petMeshes 里，但像素确实可见。
+// 只看 raycast 会出现"明明点在猫脸上却穿过去、拖不动"。这个包围盒只覆盖露在
+// 屏幕里的头部，不把隐藏身体整片变成可点区。
+function inPeekHeadBox(clientX, clientY) {
+  if (!peekMode) return false;
+  const rect = canvas.getBoundingClientRect();
+  if (rect.width < 4 || rect.height < 4) return false;
+  const relX = (clientX - rect.left) / rect.width;
+  const relY = (clientY - rect.top) / rect.height;
+  // 上限必须小于「相邻猫窗口错位量」(78/460≈0.17)：宽到 0.70 时上排那只
+  // 猫也会命中同一屏幕点，结果拖到的是上排猫。0.63 只留黑猫/当前猫的头部。
+  // 垂直放宽到 0.40~0.70：实测右键点 relY≈0.45 正好卡在旧下边界，raycast 抖动
+  // 一下就判 outside → 窗口切穿透 → 右键穿到桌面（"菜单经常失灵"）。垂直放宽
+  // 不会抢上排猫——它们是纵向错位、横向同一列，靠上面的 relX 上限区分。
+  return relX >= 0.62 && relX <= 0.90 && relY >= 0.40 && relY <= 0.70;
+}
+/**
+ * 普通模式猫身宽松命中盒。上游逐点 raycast 在呼吸/睡眠/尾巴摆动时会抖动，
+ * 只靠它会让窗口在「移到猫身上→按下」之间切回穿透，表现就是必须停一下才能拖。
+ * 这里给一个保守的躯干盒（不是整窗），覆盖可见猫身的大部分区域；
+ * 多猫重叠时仍由贴边头盒 + raiseWindow 保证点到的就是指向的那只。
+ */
+function inNormalBodyBox(clientX, clientY) {
+  if (peekMode) return false;
+  const rect = canvas.getBoundingClientRect();
+  if (rect.width < 4 || rect.height < 4) return false;
+  const relX = (clientX - rect.left) / rect.width;
+  const relY = (clientY - rect.top) / rect.height;
+  return relX >= 0.28 && relX <= 0.92 && relY >= 0.24 && relY <= 0.90;
+}
+
+function kuroHitTest(clientX, clientY) {
+  return inPeekHeadBox(clientX, clientY)
+    || inNormalBodyBox(clientX, clientY)
+    || !!driver?.hitTest?.(clientX, clientY);
+}
+
 // 自由模式：猫在画布里自己走；空闲够久时窗口也带着猫在屏幕上慢慢换位置。
 // 用户一有真实键鼠输入就停下，避免猫窗乱跑干扰工作。
 const ROAM_IDLE_MS = 12000;
@@ -338,17 +449,23 @@ function syncClickThrough() {
     setClickThrough(wholeWindow);
     return;
   }
+  // 菜单打开期间 smartClick 已 suspend 并把整窗设成可交互。刷新状态/贴边应用
+  // 都会再调到这里，绝不能把窗口重新设回穿透，否则菜单看得见却点不动。
+  if (smartClick.suspended) return;
   if (wholeWindow) {
     // 用户显式开了「整窗穿透」：整窗穿透 + 停掉智能轮询。
     setClickThrough(true);
     smartClick.stop();
-  } else {
-    // 智能穿透：先显式整窗穿透，确保 840×922 的透明窗口启动瞬间就不挡别的软件。
-    // tick 检测到光标落在猫身命中盒里时会短暂切回可交互，移开又穿回去。
-    // 绝不要在这里传 false——那正是"猫窗口总挡住别的软件"的根因。
+  } else if (!smartClick.running) {
+    // 智能穿透：只在「尚未运行」时设一次初始整窗穿透（保证 840×922 透明窗
+    // 启动瞬间不挡软件）并启动 tick。之后窗口的可交互/穿透完全由 tick 管理。
+    // ⚠️ 绝不能每次 refreshState（每 1.5s）都在这里 setClickThrough(true)：
+    // tick 刚把光标下的猫设成可交互，这里又打回穿透，而 tick 的 lastThrough
+    // 缓存还停在 false → 去重后不再纠正 → 猫身上一直穿透 → 点不到猫。
     setClickThrough(true);
     smartClick.start();
   }
+  // smartClick.running 时什么都不做：窗口状态归 tick 全权管。
 }
 
 /** 贴边收缩：只切引擎姿态；窗口摆位由调用方（Panel 或右键菜单）负责。 */
@@ -479,14 +596,17 @@ async function autoPeekAtEdge() {
   if (peekMode) return;
   const bounds = await windowGeometry();
   if (!bounds?.available) return;
-  const gap = Number(bounds.screen?.w) - (Number(bounds.x) + Number(bounds.w));
-  peekLog(`edge-check gap=${gap} win=${bounds.x},${bounds.y} ${bounds.w}x${bounds.h} `
+  const winGap = Number(bounds.screen?.w) - (Number(bounds.x) + Number(bounds.w));
+  // ⚠️ 必须按「猫头」而不是「窗口右缘」判定。猫头在窗口约 76% 处，
+  // 窗口右缘还差 96px 到屏幕边时，猫头其实离边缘还有 200px 左右，用户会觉得太早。
+  const headFrac = 0.76;
+  const headGap = Number(bounds.screen?.w)
+    - (Number(bounds.x) + headFrac * Number(bounds.w));
+  peekLog(`edge-check winGap=${winGap} headGap=${headGap} win=${bounds.x},${bounds.y} ${bounds.w}x${bounds.h} `
     + `screen=${bounds.screen?.w}x${bounds.screen?.h}`);
-  // gap = 屏幕右缘 - 窗口右缘：正数越大离边缘越远；负数表示窗口右缘已被拖出屏幕。
-  // 只在拖动结束时调用一次，不需要下限保护 —— 用户把猫拖到边缘时窗口往往已大幅
-  // 越过屏幕（实测 gap 到 -500 多），旧下限 -200 会把这些全过滤掉导致「不灵」。
+  // 猫头距离屏幕右缘 24px 内才贴边；负数表示猫头已经越过边缘。
   // 贴边状态由函数开头 peekMode 挡住，不会反复触发。
-  if (!Number.isFinite(gap) || gap > 96) return;
+  if (!Number.isFinite(headGap) || headGap > 24) return;
   applyPeekMode(true, { moveWindow: true });
   showTip('已贴到屏幕右边缘 · 拖动猫咪可退出', 2400);
 }
@@ -509,7 +629,15 @@ async function pollActions() {
     for (const action of result.actions || []) {
       // 带 target 的动作只给那只猫处理（喂猫条 / 摸头），否则喂一只等于喂全部。
       if (action.target && PET.catId && action.target !== PET.catId) continue;
-      if (action.action === 'switch') {
+      if (action.action.startsWith('count:say')) {
+        // 联动报数：每只猫只报自己那一个数字（从上往下 1,2,3…），target 已定向。
+        const number = Number(String(action.action).split('|')[1]) || 1;
+        sayCountNumber(number);
+      } else if (action.action.startsWith('count:go')) {
+        // 兼容旧格式（随机一只猫连报）：临时自检/旧广播可能还在用。
+        const total = Number(String(action.action).split('|')[1]) || 1;
+        sayCountNumber(total);
+      } else if (action.action === 'switch') {
         driver.setCat(state.cat, true);
       } else if (action.action.startsWith('feed:')) {
         // 猫条走上游原版 Churu；小鱼干/猫粮复用同一状态机但换成对应道具和动作。
@@ -604,7 +732,10 @@ canvas.addEventListener('pointermove', (event) => {
   const relX = (event.clientX - rect.left) / rect.width;
   const relY = (event.clientY - rect.top) / rect.height;
   driver?.mouseMove(relX * 2 - 1, -(relY * 2 - 1));
-  driver?.windowCursor(relX, relY, !!driver?.hitTest(event.clientX, event.clientY));
+  // 引擎的贴边探头/摸头采样入口：必须把真实指针喂给 onPointerMove，
+  // 它内部才会 raycast petMeshes 并置 peekHoveredNow。只喂 windowCursor 不够。
+  driver?.pointerMove?.(event.clientX, event.clientY, true, true);
+  driver?.windowCursor(relX, relY, kuroHitTest(event.clientX, event.clientY));
   if (driver?.treatActive()) driver.treatPointer(event.clientX, event.clientY, treatSqueezing);
   drag.move(event);
 });
@@ -616,28 +747,58 @@ canvas.addEventListener('pointerdown', (event) => {
     driver.treatPointer(event.clientX, event.clientY, true);
     return;
   }
+  // 鼠标已经捕获：先给一圈微光，超过阈值进入拖动后再加强。
+  document.body.classList.add('kuro-pointer-down');
+  // 按住即冻结智能穿透：拖动会实时移动窗口，不能再让 tick 用窗口位置判定
+  // 把窗口切回穿透，否则 pointermove 到不了 webview，拖动一触即断。
+  smartClick?.hold?.();
   drag.down(event);
 });
 
 function finishDrag() {
+  document.body.classList.remove('kuro-pointer-down', 'kuro-dragging');
   if (treatSqueezing) {
     treatSqueezing = false;
     driver?.treatPointer(0, 0, false);
+    smartClick?.release?.();
     return;
   }
   drag.up();
+  smartClick?.release?.();
 }
 canvas.addEventListener('pointerup', finishDrag);
 canvas.addEventListener('pointercancel', finishDrag);
+// 指针在窗口外释放/窗口失焦时也要收掉发光与冻结，避免一直亮着、窗口一直可交互挡软件。
+function clearDragGlow() {
+  document.body.classList.remove('kuro-pointer-down', 'kuro-dragging');
+  if (drag?.active) drag.up();
+  smartClick?.release?.();
+}
+window.addEventListener('pointerup', clearDragGlow);
+window.addEventListener('pointercancel', clearDragGlow);
+window.addEventListener('blur', clearDragGlow);
+
+/** 弹菜单的唯一入口：webview contextmenu 与宿主右键热区通知都走这里。 */
+function openPetMenuAt(clientX, clientY) {
+  peekLog(`CTXMENU recv hidden=${menu.hidden} peek=${peekMode} susp=${!!smartClick?.suspended} at=${Math.round(clientX)},${Math.round(clientY)}`);
+  if (!menu.hidden) {
+    // 同一次右键会同时触发 webview contextmenu 和多个重叠猫窗的宿主热区通知。
+    // 菜单已经打开时一律忽略，不再 toggle-close；关闭只走菜单里的关闭项。
+    peekLog('CTXMENU ignored already open');
+    return;
+  }
+  // 窗口可能还是穿透态（尤其宿主通知路径）：先挂起智能穿透并强制可交互，
+  // 否则菜单看得见却点不到。
+  smartClick?.suspend?.();
+  resetPetMenu(menu);
+  showPetMenuAt(menu, { clientX, clientY }, { preferLeft: !!peekMode });
+}
 
 canvas.addEventListener('contextmenu', (event) => {
   event.preventDefault();
-  if (!menu.hidden) {
-    menu.hidden = true;
-    return;
-  }
-  resetPetMenu(menu);
-  showPetMenuAt(menu, event);
+  // 宿主热区已授权时完全交给宿主通知，避免 webview 与宿主各弹一次。
+  if (hostRightClick?.active) return;
+  openPetMenuAt(event.clientX, event.clientY);
 });
 document.addEventListener('pointerdown', (event) => {
   if (!menu.hidden && !menu.contains(event.target) && event.target !== canvas) menu.hidden = true;
@@ -654,7 +815,10 @@ menu.addEventListener('click', async (event) => {
   if (!action) return;
   menu.hidden = true;
   try {
-    if (action === 'scene:auto:toggle') {
+    if (action === 'menu:close') return;
+    if (action === 'count:start') {
+      await startCountBroadcast();
+    } else if (action === 'scene:auto:toggle') {
       applyAutoScene(!driver?.autoScene());
     } else if (action.startsWith('scene:auto:')) {
       applyAutoScene(action.slice('scene:auto:'.length) === 'on');
@@ -704,19 +868,58 @@ menu.addEventListener('click', async (event) => {
 // ── 启动 ──────────────────────────────────────────────────────────────────
 try {
   driver = installPet3D(canvas);
+  // 宿主全局右键热区：透明窗 clickThrough 下 webview 收不到 contextmenu，
+  // 改由宿主全局钩子命中猫身后通知。热区取「常态中心 ∪ 贴边右侧」的并集，
+  // 精确判定交给 kuroHitTest，避免多猫重叠抢菜单。老宿主自动降级到 contextmenu。
+  hostRightClick = createHostRightClick({
+    hitTest: (x, y) => kuroHitTest(x, y),
+    claim: async (ts) => call('kuro_claim_right_click', { ts }),
+    onHit: (hit) => {
+      // 右键热区通知到达时窗口可能还是穿透态：立刻唤醒，避免这次右键同时
+      // 落到桌面（Finder 原生菜单）和猫咪菜单。
+      void smartClick?.wake?.();
+      openPetMenuAt(hit.clientX, hit.clientY);
+    },
+  });
+  // 热区与智能穿透的可交互盒对齐：只有在窗口已经会脱离 click-through 的区域
+  // 才让宿主通知弹菜单，避免右键落在透明区时同时触发桌面菜单。贴边头盒单独列。
+  void hostRightClick.install([
+    [0.28, 0.24, 0.92, 0.90],
+    [0.62, 0.40, 0.90, 0.70],
+  ]);
   // 智能穿透：采样猫身命中盒交给 native 钩子动态切窗口穿透。
   // 非 Windows 平台 native 侧 enabled 恒为 false，start() 会静默降级不影响。
   smartClick = createSmartClick({
     title: PET.title,
     canvas,
     hitTest: (clientX, clientY) => !!driver?.hitTest?.(clientX, clientY),
+    // 采样命中盒仍用引擎 raycast；逐点判断再补一层「贴边可见头」包围盒：
+    // 右边缘侧趴时左耳/脸颊有一部分不在 petMeshes 射线里，点在可见像素上却
+    // 被判为 outside，表现为"贴边猫拖不动"。包围盒只覆盖露在屏幕里的那一块，
+    // 避免把整只隐藏的身体都变成可点区。
+    preciseHitTest: kuroHitTest,
     // 多猫贴边时命中盒会重叠：用逐点 hitTest 确认光标真的落在本猫身上，
     // 并在进入时把本窗提到最前，点到的就是用户指向的那只猫。
     preciseHit: true,
+    // 窗口刚从穿透切成可交互时主动喂一次指针，触发贴边探头（否则光标已停在
+    // 猫身上、不会有新的 pointermove）。
+    onEnter: (clientX, clientY, rect) => {
+      const relX = rect.width > 0 ? (clientX - rect.left) / rect.width : 0.5;
+      const relY = rect.height > 0 ? (clientY - rect.top) / rect.height : 0.5;
+      driver?.pointerMove?.(clientX, clientY, true, true);
+      // onEnter 只会在精确命中为真时调用；这里必须按"在猫身上"喂，不能再用
+      // raycast 复查，否则左耳那块可见像素又会清掉刚置上的 peekHoveredNow。
+      driver?.windowCursor(relX, relY, true);
+    },
+    // 离开后窗口会立刻 click-through，浏览器不会再发 pointermove；不主动清
+    // peekHoveredNow 的话猫会一直保持探头，看起来像"没人碰自己探头"。
+    // 但联动报数期间是「模拟鼠标移过」的主动探头，不能被 tick 的 onLeave 抹掉。
+    onLeave: () => { if (!countPeekHeld) driver?.windowCursor(0.5, 0.5, false); },
   });
   // 菜单打开时挂起智能穿透：光标移到菜单上已经离开猫身命中盒，不挂起的话
   // 窗口会被设成穿透，一级菜单点不动、二级菜单也悬停不出来。
   new MutationObserver(() => {
+    peekLog(`MENU observer hidden=${menu.hidden} susp=${!!smartClick?.suspended}`);
     if (menu.hidden) {
       smartClick?.resume?.();
       syncClickThrough();
@@ -736,6 +939,8 @@ try {
     headphonesOn: () => Boolean(state.settings?.headphone),
     catBreed: () => String(state.cat?.id || ''),
     peekEdge: () => (peekMode ? 'right' : 'none'),
+    // 3D 贴边猫头中心实测在窗口约 76% 处，常态居中；箭头必须指这里而不是窗口右缘。
+    arrowX: () => window.innerWidth * (peekMode ? 0.76 : 0.5),
     onBubbleAppear: () => { void raiseWindow(); },
   });
   resize();

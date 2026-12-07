@@ -191,6 +191,16 @@ export class Pet3DDriver {
     this.engine.onGlobalMouseMove(nx, ny);
   }
 
+  /**
+   * 窗口内真实指针移动：引擎的 onPointerMove 才是「贴边探头 / 摸头 / 眼神」的
+   * 采样入口（会重置 peekHoveredNow 并对 petMeshes 做射线检测）。此前只转发了
+   * onGlobalMouseMove（眼神）+ onWindowCursor，导致贴边时鼠标移过猫头没有探头、
+   * 也没有摸头交互。allowPetting 由引擎内部再按隐私模式等状态判断。
+   */
+  public pointerMove(clientX: number, clientY: number, insideCanvas: boolean, allowPetting: boolean): void {
+    this.engine.onPointerMove(clientX, clientY, insideCanvas, allowPetting);
+  }
+
   /** 上游 3D 引擎眼神跟随：relX/relY 相对窗口归一化，允许超界（鼠标在窗外）。 */
   public windowCursor(relX: number, relY: number, overCat: boolean): void {
     this.engine.onWindowCursor(relX, relY, overCat);

@@ -15,6 +15,15 @@ body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "Microsoft Ya
   height: 440px;
   background: transparent;
   touch-action: none;
+  transition: filter .18s ease;
+}
+/* 鼠标已捕获/正在拖动时给猫身轮廓一圈发光，明确反馈「拖动已生效」。 */
+body.kuro-pointer-down #cat {
+  filter: drop-shadow(0 0 5px rgba(122, 220, 255, .55));
+}
+body.kuro-dragging #cat {
+  filter: drop-shadow(0 0 7px rgba(122, 220, 255, .95))
+          drop-shadow(0 0 18px rgba(255, 126, 178, .6));
 }
 .tip {
   position: fixed;

@@ -131,6 +131,12 @@ pub fn dispatch(method: &str, payload: Value) -> Value {
                 ok(json!({ "triggered": action }))
             }
         }
+        "kuro_claim_right_click" => {
+            let ts = payload_field(&payload, "ts")
+                .and_then(Value::as_u64)
+                .unwrap_or(0);
+            ok(json!({ "claimed": store::claim_right_click(ts) }))
+        }
         "kuro_set_status" => ok(status::inject(
             &string_arg(&payload, "agent"),
             &string_arg(&payload, "state"),
@@ -378,6 +384,7 @@ mod tests {
             "kuro_delete_cat",
             "kuro_switch_cat",
             "kuro_trigger_action",
+            "kuro_claim_right_click",
             "kuro_set_status",
             "kuro_clear_status",
             "kuro_clear_status_all",

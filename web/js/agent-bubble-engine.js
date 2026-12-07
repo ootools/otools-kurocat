@@ -1875,7 +1875,7 @@ var RIGHT_CODING_VKS = [
 function computeAgentBubbleAnchor(input) {
   const stageH = Math.max(1, input.stageHeight);
   const topMargin = 6;
-  const gapAbovePet = Math.max(4, Math.min(7, Math.round(stageH * 0.014)));
+  const gapAbovePet = Math.max(8, Math.min(12, Math.round(stageH * 0.022)));
   const isDafeiyu = input.catBreed === "dafeiyu";
   const layout = input.keyboardLayout;
   let headTopFrac;
@@ -2073,10 +2073,12 @@ var AgentCompanionController = class _AgentCompanionController {
       }
       case "done": {
         guard.doneAt = nowPerf;
-        if (target?.triggerHappyDemo) {
-          target.triggerHappyDemo(is3d ? 2.8 : 2800);
-        } else {
-          target?.triggerCuriousDemo(is3d ? 2.2 : 2200);
+        if (!ev.silentDemo) {
+          if (target?.triggerHappyDemo) {
+            target.triggerHappyDemo(is3d ? 2.8 : 2800);
+          } else {
+            target?.triggerCuriousDemo(is3d ? 2.2 : 2200);
+          }
         }
         this.showBubble(
           sessionKey,
@@ -2502,8 +2504,33 @@ function installAgentBubble(opts) {
       headphonesOn: Boolean(opts.headphonesOn?.()),
       catBreed: opts.catBreed?.() || "black"
     });
-    el.style.setProperty("--agent-bubble-bottom", `${anchor.desiredBottomPx}px`);
-    el.setAttribute("data-peek", peekEdge === "left" || peekEdge === "right" ? peekEdge : "none");
+    const isPeek = peekEdge === "left" || peekEdge === "right";
+    const stageH = Math.max(1, opts.stageHeight());
+    const isDafeiyu = opts.catBreed === "dafeiyu";
+    let bottom = anchor.desiredBottomPx;
+    if (isPeek) bottom = Math.max(6, bottom - Math.round(stageH * (isDafeiyu ? 0.1 : 0.09)));
+    el.style.setProperty("--agent-bubble-bottom", `${bottom}px`);
+    el.setAttribute("data-peek", isPeek ? peekEdge : "none");
+    const targetX = Number(opts.arrowX?.());
+    if (isPeek && Number.isFinite(targetX) && targetX > 0 && window.innerWidth > 0) {
+      if (peekEdge === "right") {
+        el.style.left = "auto";
+        el.style.right = `${Math.round(Math.max(8, window.innerWidth - targetX + 10))}px`;
+      } else {
+        el.style.right = "auto";
+        el.style.left = `${Math.round(Math.max(8, targetX + 10))}px`;
+      }
+      el.style.transform = "none";
+    } else {
+      el.style.left = "";
+      el.style.right = "";
+      el.style.transform = "";
+    }
+    if (!isPeek && Number.isFinite(targetX) && targetX > 0) {
+      const rect = el.getBoundingClientRect();
+      const localX = Math.max(8, Math.min(rect.width - 8, targetX - rect.left));
+      el.style.setProperty("--agent-bubble-arrow-x", `${Math.round(localX)}px`);
+    }
   };
   const controller = new AgentCompanionController({
     bubbleEl: opts.bubbleEl,
@@ -2522,6 +2549,21 @@ function installAgentBubble(opts) {
     }).observe(opts.bubbleEl, { attributes: true, attributeFilter: ["class"] });
   }
   let lastSnapshot = /* @__PURE__ */ new Map();
+  let countTs = 0;
+  let countSessions = [];
+  const clearCountSessions = () => {
+    for (const session of countSessions) {
+      countTs += 1;
+      controller.handleEvent({
+        kind: "status",
+        status: "idle",
+        session,
+        text: "",
+        ts: countTs
+      });
+    }
+    countSessions = [];
+  };
   return {
     sync(statuses) {
       const next = /* @__PURE__ */ new Map();
@@ -2558,6 +2600,28 @@ function installAgentBubble(opts) {
           ts: Number(s.ts) || Date.now()
         });
       }
+    },
+    say(text, ttlMs = 900) {
+      clearCountSessions();
+      const number = Math.floor(Number(text));
+      if (!text || !Number.isFinite(number) || number < 1) return;
+      const value = Math.max(1, Math.min(99, number));
+      const ttl = Math.max(1200, Math.min(3e5, ttlMs));
+      const baseTs = Math.max(countTs + 1, Date.now());
+      countTs = baseTs;
+      const session = `dsh:count-${baseTs}`;
+      countSessions.push(session);
+      controller.handleEvent({
+        kind: "status",
+        status: "done",
+        session,
+        text: `\u62A5\u6570${value}`,
+        silentDemo: true,
+        sound: false,
+        ttlMs: ttl,
+        ts: baseTs
+      });
+      relayout();
     },
     notifyRealUserInput() {
       controller.notifyRealUserInput();

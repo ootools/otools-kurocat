@@ -4,8 +4,8 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>KuroCat · 桌宠</title>
-  <link rel="stylesheet" href="css/dafeiyu.css">
-  <link rel="stylesheet" href="css/agent-bubble.css?v=953">
+  <link rel="stylesheet" href="css/dafeiyu.css?v=47">
+  <link rel="stylesheet" href="css/agent-bubble.css?v=957">
 </head>
 <body>
   <canvas id="cat" width="420" height="440" aria-label="大肥鱼桌宠"></canvas>
@@ -21,11 +21,13 @@
       <button data-action="mood:happy">开心</button>
       <button data-action="mood:angry">害羞</button>
       <hr>
+      <button data-action="count:start">🔢 报数（从上往下依次）</button>
       <button class="pet-menu-nav" data-nav="feeds">🍽️ 喂食 ▸</button>
       <hr>
       <button data-action="pause">暂停 / 恢复监听</button>
       <button data-action="reset-pos">重置位置到右下角</button>
       <button data-action="panel">打开设置面板</button>
+      <button data-action="menu:close">✕ 关闭弹窗</button>
     </div>
     <div class="pet-menu-page" data-page="feeds" hidden>
       <button class="pet-menu-back" data-nav="back">‹ 返回</button>
@@ -35,6 +37,6 @@
       <button data-action="feed:kibble">🥣 喂猫粮</button>
     </div>
   </div>
-  <script type="module" src="js/dafeiyu-pet.js?v=8"></script>
+  <script type="module" src="js/dafeiyu-pet.js?v=47"></script>
 </body>
 </html>
