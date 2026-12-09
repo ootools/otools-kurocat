@@ -5,7 +5,7 @@ import {
   aiAvailable, applyTheme, arrangePeekWindows, arrangePetWindows, call, closePet, closePetWindow,
   copyText, listWindows, loadPeekMode, onThemeChange, openPet, PEEK_KEY, pageMode, petWindowId,
   resetPetPositions, setPeekMode, setPlatformOs, toError,
-} from './bridge.js?v=47';
+} from './bridge.js?v=49';
 import { drawCatAvatar, preloadDafeiyu } from './cat-render.js';
 
 const $ = (id) => document.getElementById(id);

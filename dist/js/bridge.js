@@ -1103,11 +1103,14 @@ export function createSmartClick({
   // 菜单打开期间必须让整个窗口可交互：光标在菜单上时已经离开猫身命中盒，
   // 智能穿透会把窗口设成穿透，菜单就点不动、二级菜单也悬停不出来。
   let suspended = false;
-  // ⚠️ 交互粘性：光标命中猫身后，短时间内即使 raycast 抖动判 outside 也保持
+  // ⚠️ 交互粘性：光标命中猫身后，极短时间内即使 raycast 抖动判 outside 也保持
   // 可交互。猫一直在动（呼吸/尾巴/姿态），逐点 hitTest 某些帧会判 outside →
   // 窗口切穿透 → 右键恰好落在那一帧就穿到桌面（"右键菜单经常失灵"）。
-  // 500ms 足够覆盖「移到猫身上→按下右键」的动作，又不会长期挡别的软件。
-  const INTERACTIVE_STICK_MS = 1000;
+  // 200ms 只用来覆盖 raycast 抖动 + 16ms tick 的响应窗口：新宿主有全局右键
+  // 热区，右键落在猫身时 onHit 会先 wake() 立即唤醒窗口，不再需要 1 秒粘性。
+  // 贴边时窗口 420×460 大部分是透明区，1 秒粘性会让摸过猫之后透明区继续
+  // 挡住下面窗口的操作；压到 200ms 后离开猫身几乎立刻恢复穿透。
+  const INTERACTIVE_STICK_MS = 200;
   let interactiveUntil = 0;
   // 拖动期间冻结智能穿透：拖动由 pointermove 驱动，窗口会跟着实时移动，
   // 此时任何 tick 拿缓存位置（哪怕 250ms）判 outside 都会把窗口切回穿透，

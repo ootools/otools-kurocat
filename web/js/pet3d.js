@@ -8,9 +8,9 @@ import {
   raiseWindow, resetPetPositions, roamWindowStep, setAlwaysOnTop, setCatPeekMode, setClickThrough,
   setPlatformOs, showPetMenuAt, showSelfPet, toError,
   windowBounds, resetPetMenu, goPetMenuPage, playMeow,
-} from './bridge.js?v=47';
-import { installPet3D } from './pet3d-engine.js?v=47';
-import { installAgentBubble } from './agent-bubble-engine.js?v=47';
+} from './bridge.js?v=49';
+import { installPet3D } from './pet3d-engine.js?v=49';
+import { installAgentBubble } from './agent-bubble-engine.js?v=49';
 
 // 多猫模式：URL ?cat=<id> 决定本窗口渲染谁；不带 cat 的历史窗口跟随全局 activeCat。
 const PET = currentPet();
@@ -152,6 +152,17 @@ function inPeekHeadBox(clientX, clientY) {
   // 一下就判 outside → 窗口切穿透 → 右键穿到桌面（"菜单经常失灵"）。垂直放宽
   // 不会抢上排猫——它们是纵向错位、横向同一列，靠上面的 relX 上限区分。
   return relX >= 0.62 && relX <= 0.90 && relY >= 0.40 && relY <= 0.70;
+}
+// 比 inPeekHeadBox 更紧的「可见头核心盒」：只用于窗口刚脱离穿透时主动喂指针的
+// overCat 判定。点击/拖动仍用宽松的 inPeekHeadBox（左耳/脸颊有 raycast 漏掉的
+// 可见像素），但探头/摸头必须更严格，否则光标停在头盒边缘透明区就触发探头。
+function inPeekHeadCore(clientX, clientY) {
+  if (!peekMode) return false;
+  const rect = canvas.getBoundingClientRect();
+  if (rect.width < 4 || rect.height < 4) return false;
+  const relX = (clientX - rect.left) / rect.width;
+  const relY = (clientY - rect.top) / rect.height;
+  return relX >= 0.68 && relX <= 0.87 && relY >= 0.44 && relY <= 0.66;
 }
 /**
  * 普通模式猫身宽松命中盒。上游逐点 raycast 在呼吸/睡眠/尾巴摆动时会抖动，
@@ -906,10 +917,16 @@ try {
     onEnter: (clientX, clientY, rect) => {
       const relX = rect.width > 0 ? (clientX - rect.left) / rect.width : 0.5;
       const relY = rect.height > 0 ? (clientY - rect.top) / rect.height : 0.5;
-      driver?.pointerMove?.(clientX, clientY, true, true);
-      // onEnter 只会在精确命中为真时调用；这里必须按"在猫身上"喂，不能再用
-      // raycast 复查，否则左耳那块可见像素又会清掉刚置上的 peekHoveredNow。
-      driver?.windowCursor(relX, relY, true);
+      // ⚠️ 窗口刚从穿透切成可交互时光标已经停在猫身上，macOS 不会再补发
+      // pointermove，必须主动喂一次。但「可交互盒」比真实猫头宽，之前写死
+      // overCat=true 会让光标停在头盒边缘的透明区就触发探头/摸头。
+      // 点击仍走宽松盒保证点得到；探头改用真实 raycast + 更紧的可见头核心盒。
+      // 非贴边模式保持原行为（常态没有贴边探头误触发问题）。
+      const overCat = !peekMode
+        || !!driver?.hitTest?.(clientX, clientY)
+        || inPeekHeadCore(clientX, clientY);
+      driver?.pointerMove?.(clientX, clientY, true, overCat);
+      driver?.windowCursor(relX, relY, overCat);
     },
     // 离开后窗口会立刻 click-through，浏览器不会再发 pointermove；不主动清
     // peekHoveredNow 的话猫会一直保持探头，看起来像"没人碰自己探头"。
