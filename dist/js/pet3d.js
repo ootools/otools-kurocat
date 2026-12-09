@@ -8,9 +8,9 @@ import {
   raiseWindow, resetPetPositions, roamWindowStep, setAlwaysOnTop, setCatPeekMode, setClickThrough,
   setPlatformOs, showPetMenuAt, showSelfPet, toError,
   windowBounds, resetPetMenu, goPetMenuPage, playMeow,
-} from './bridge.js?v=49';
-import { installPet3D } from './pet3d-engine.js?v=49';
-import { installAgentBubble } from './agent-bubble-engine.js?v=49';
+} from './bridge.js?v=50';
+import { installPet3D } from './pet3d-engine.js?v=50';
+import { installAgentBubble } from './agent-bubble-engine.js?v=50';
 
 // 多猫模式：URL ?cat=<id> 决定本窗口渲染谁；不带 cat 的历史窗口跟随全局 activeCat。
 const PET = currentPet();
@@ -24,6 +24,10 @@ let driver = null;
 let bubbles = null;
 let smartClick = null;
 let hostRightClick = null;
+// 探头离开滞回起点：贴边猫头盒边界的 inside 判定会高频抖动，不能一次
+// cursor-outside 就清 peekHoveredNow，否则探头刚起来就被抹掉（"不灵"）。
+let peekLeaveAt = 0;
+const PEEK_LEAVE_GRACE_MS = 300;
 let state = { cat: null, settings: {}, privacy: false };
 let inputSeq = 0;
 let actionSeq = 0;
@@ -163,6 +167,20 @@ function inPeekHeadCore(clientX, clientY) {
   const relX = (clientX - rect.left) / rect.width;
   const relY = (clientY - rect.top) / rect.height;
   return relX >= 0.68 && relX <= 0.87 && relY >= 0.44 && relY <= 0.66;
+}
+// 单点 raycast 在猫头边缘（左耳/脸颊、贴边侧趴的网格边界）会漏判，光标其实
+// 压在可见像素上却返回 false。对光标周围做小幅邻域采样，任一命中就算碰到猫：
+// 比固定头盒贴合真实猫身，不会像 v48 那样把盒内透明区也误触发探头。
+function hitTestCatNear(clientX, clientY) {
+  if (driver?.hitTest?.(clientX, clientY)) return true;
+  const rect = canvas.getBoundingClientRect();
+  if (rect.width < 4 || rect.height < 4) return false;
+  const dx = Math.max(8, Math.round(rect.width * 0.02));
+  const dy = Math.max(8, Math.round(rect.height * 0.02));
+  for (const [ox, oy] of [[-dx, 0], [dx, 0], [0, -dy], [0, dy], [-dx, -dy], [dx, -dy], [-dx, dy], [dx, dy]]) {
+    if (driver?.hitTest?.(clientX + ox, clientY + oy)) return true;
+  }
+  return false;
 }
 /**
  * 普通模式猫身宽松命中盒。上游逐点 raycast 在呼吸/睡眠/尾巴摆动时会抖动，
@@ -923,15 +941,29 @@ try {
       // 点击仍走宽松盒保证点得到；探头改用真实 raycast + 更紧的可见头核心盒。
       // 非贴边模式保持原行为（常态没有贴边探头误触发问题）。
       const overCat = !peekMode
-        || !!driver?.hitTest?.(clientX, clientY)
+        || hitTestCatNear(clientX, clientY)
         || inPeekHeadCore(clientX, clientY);
+      if (overCat) peekLeaveAt = 0; // 重新碰到猫：取消待执行的清探头
       driver?.pointerMove?.(clientX, clientY, true, overCat);
       driver?.windowCursor(relX, relY, overCat);
     },
     // 离开后窗口会立刻 click-through，浏览器不会再发 pointermove；不主动清
     // peekHoveredNow 的话猫会一直保持探头，看起来像"没人碰自己探头"。
-    // 但联动报数期间是「模拟鼠标移过」的主动探头，不能被 tick 的 onLeave 抹掉。
-    onLeave: () => { if (!countPeekHeld) driver?.windowCursor(0.5, 0.5, false); },
+    // ⚠️ 但不能一次 outside 就清：贴边头盒边界的 inside 会高频抖动，刚触发
+    // 的探头下一帧就被抹掉，表现就是"探头不灵"。连续 outside 超过 300ms
+    // 才清；期间任何一次进入猫身都会把计时重置。
+    // 联动报数期间是「模拟鼠标移过」的主动探头，不能被 tick 的 onLeave 抹掉。
+    onLeave: () => {
+      if (countPeekHeld) return;
+      const now = Date.now();
+      if (!peekLeaveAt) {
+        peekLeaveAt = now;
+        return;
+      }
+      if (now - peekLeaveAt < PEEK_LEAVE_GRACE_MS) return;
+      driver?.windowCursor(0.5, 0.5, false);
+      peekLeaveAt = 0;
+    },
   });
   // 菜单打开时挂起智能穿透：光标移到菜单上已经离开猫身命中盒，不挂起的话
   // 窗口会被设成穿透，一级菜单点不动、二级菜单也悬停不出来。
