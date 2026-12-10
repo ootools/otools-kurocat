@@ -6,11 +6,11 @@ import {
   createHostRightClick, createPetDrag, createSmartClick, currentPet,
   effectivePeekMode, hideSelfPet, hostInvoke, onThemeChange, openPet, petWindowGeometry,
   raiseWindow, resetPetPositions, roamWindowStep, setAlwaysOnTop, setCatPeekMode, setClickThrough,
-  setPlatformOs, showPetMenuAt, showSelfPet, toError,
+  setPlatformOs, showPetMenuAt, showSelfPet, toError, isTransientBackendError,
   windowBounds, resetPetMenu, goPetMenuPage, playMeow,
-} from './bridge.js?v=51';
-import { installPet3D } from './pet3d-engine.js?v=51';
-import { installAgentBubble } from './agent-bubble-engine.js?v=51';
+} from './bridge.js?v=52';
+import { installPet3D } from './pet3d-engine.js?v=52';
+import { installAgentBubble } from './agent-bubble-engine.js?v=52';
 
 // 多猫模式：URL ?cat=<id> 决定本窗口渲染谁；不带 cat 的历史窗口跟随全局 activeCat。
 const PET = currentPet();
@@ -225,6 +225,25 @@ function showTip(text, duration = 4000) {
   if (duration > 0) setTimeout(() => { tip.style.opacity = '0'; }, duration);
 }
 
+/**
+ * 原生后端不可用的提示。宿主重载原生库（发版/热更新）期间的瞬时拒绝码几秒就恢复，
+ * 用短提示自动消失即可；只有真正的后端故障才用永久气泡，且恢复后由 refreshState 清除。
+ */
+let backendErrorSticky = false;
+function showBackendError(error) {
+  if (isTransientBackendError(error)) {
+    showTip('猫咪重新加载中，稍候…', 1500);
+    return;
+  }
+  backendErrorSticky = true;
+  showTip(`原生后端未就绪：${toError(error).message}`, 0);
+}
+function clearBackendError() {
+  if (!backendErrorSticky) return;
+  backendErrorSticky = false;
+  tip.style.opacity = '0';
+}
+
 async function refreshState() {
   try {
     const next = await call('kuro_state');
@@ -291,12 +310,14 @@ async function refreshState() {
       hookEnsured = true;
       void setupInput(next.hook, settings);
     }
+    // 后端已从重载/故障中恢复：清掉之前挂着的永久错误气泡。
+    clearBackendError();
     if (!ready) {
       ready = true;
       showTip('拖动移动 · 点头摸摸 · 右键菜单');
     }
   } catch (error) {
-    showTip(`原生后端未就绪：${error.message}`, 0);
+    showBackendError(error);
   }
 }
 

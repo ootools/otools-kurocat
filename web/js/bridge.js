@@ -40,6 +40,16 @@ function unwrap(result) {
   return result;
 }
 
+/**
+ * 宿主正在更新/重载原生插件期间的瞬时拒绝码（见 otools-core native_plugins）：
+ * 这类错误几秒内会自动恢复，不该当作「原生后端挂了」用永久气泡糊在屏幕上。
+ * 面板/宠物窗用它决定提示是短暂自动消失还是持续显示。
+ */
+export function isTransientBackendError(error) {
+  const msg = toError(error).message || '';
+  return /nativePluginUpdating|nativePluginPendingRestart|nativePluginLifecycleLocked|nativeRegistryLocked/i.test(msg);
+}
+
 export async function call(method, args = {}) {
   if (typeof window.otools?.invoke === 'function') {
     try {

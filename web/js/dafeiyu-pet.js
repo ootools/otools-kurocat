@@ -9,10 +9,10 @@ import {
   createHostRightClick, createPetDrag, createSmartClick, currentPet,
   effectivePeekMode, hideSelfPet, hostInvoke, onThemeChange, petWindowGeometry, raiseWindow, resetPetPositions,
   setCatPeekMode, setClickThrough, setPlatformOs, showPetMenuAt, showSelfPet, toError, windowBounds,
-  resetPetMenu, goPetMenuPage, playMeow,
-} from './bridge.js?v=51';
-import { installDafeiyu } from './dafeiyu-engine.js?v=51';
-import { installAgentBubble } from './agent-bubble-engine.js?v=51';
+  resetPetMenu, goPetMenuPage, playMeow, isTransientBackendError,
+} from './bridge.js?v=52';
+import { installDafeiyu } from './dafeiyu-engine.js?v=52';
+import { installAgentBubble } from './agent-bubble-engine.js?v=52';
 
 const PET = currentPet();
 const canvas = document.getElementById('cat');
@@ -128,6 +128,25 @@ function showTip(text, duration = 4000) {
   tip.textContent = text;
   tip.style.opacity = '1';
   if (duration > 0) setTimeout(() => { tip.style.opacity = '0'; }, duration);
+}
+
+/**
+ * 原生后端不可用的提示。宿主重载原生库期间的瞬时拒绝码几秒就恢复，用短提示
+ * 自动消失即可；真正的后端故障才用永久气泡，恢复后由 refreshState 清除。
+ */
+let backendErrorSticky = false;
+function showBackendError(error) {
+  if (isTransientBackendError(error)) {
+    showTip('猫咪重新加载中，稍候…', 1500);
+    return;
+  }
+  backendErrorSticky = true;
+  showTip(`原生后端未就绪：${toError(error).message}`, 0);
+}
+function clearBackendError() {
+  if (!backendErrorSticky) return;
+  backendErrorSticky = false;
+  tip.style.opacity = '0';
 }
 
 function resize() {
@@ -374,12 +393,14 @@ async function refreshState() {
       hookEnsured = true;
       void setupInput(next.hook, settings);
     }
+    // 后端已从重载/故障中恢复：清掉之前挂着的永久错误气泡。
+    clearBackendError();
     if (!ready) {
       ready = true;
       showTip('上游原版渲染 · 拖动移动 · 右键菜单', 4200);
     }
   } catch (error) {
-    showTip(`原生后端未就绪：${error.message}`, 0);
+    showBackendError(error);
   }
 }
 
