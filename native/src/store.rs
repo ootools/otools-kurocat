@@ -1,9 +1,11 @@
 //! 猫咪皮肤、设置与交互动作的本地存储。
 //!
-//! 数据落在 dirs::data_dir()/otools-kurocat/：
-//!   cats.json     皮肤表 + 当前角色（对应上游 KuroCat 的 cats.json）
-//!   settings.json 外观、输入捕获、状态服务设置
-//!   endpoint.json 状态服务地址与 token（供外部 AI / hook 读取）
+//! 数据目录优先级：
+//!   1. 宿主通过 otools_plugin_bind_space_v1 绑定的数据空间目录（新宿主 1.0.3+，
+//!      <space>/plugins/<id>/local/），切换数据空间时数据能跟随；
+//!   2. 未绑定时回退 dirs::data_dir()/otools-kurocat/（老宿主 / 独立调试）。
+//! 首次绑定时会把旧目录的 cats.json / settings.json / endpoint.json 迁移进来，
+//! 只补不覆盖，保证升级后猫咪、设置和状态服务 token 都不丢。
 //! 文件是唯一事实来源：MCP 改动后立即落盘，宠物窗口下次轮询即可看到。
 
 use serde::{Deserialize, Serialize};
@@ -357,10 +359,54 @@ pub struct Store {
 
 static STORE: OnceLock<Mutex<Store>> = OnceLock::new();
 
-pub fn data_dir() -> PathBuf {
+/// 宿主绑定的数据空间目录（<space>/plugins/<id>/local/）。
+/// 由 otools_plugin_bind_space_v1 在任何 store 访问之前写入。
+static BOUND_DATA_DIR: OnceLock<PathBuf> = OnceLock::new();
+
+/// 老版本（未接入数据空间）的数据目录，仅作为迁移来源。
+fn legacy_data_dir() -> PathBuf {
     dirs::data_dir()
         .unwrap_or_else(|| PathBuf::from("."))
         .join("otools-kurocat")
+}
+
+/// 把宿主传来的 files 根目录绑定为插件数据目录。
+/// 只在 dylib 刚加载、store 尚未初始化时调用；重复绑定以首次为准。
+/// 返回 false 表示拒绝（路径非法），宿主会据此报 spaceStorageUnavailable。
+pub fn bind_space(files_root: &Path) -> bool {
+    if !files_root.is_absolute() {
+        return false;
+    }
+    // 与 ot-plugin-state 的约定一致：数据放 files 根的 local/ 子目录。
+    let target = files_root.join("local");
+    if BOUND_DATA_DIR.set(target.clone()).is_err() {
+        // 重复绑定：路径一致视为成功，不一致才拒绝（宿主每个实例只绑一次）。
+        return BOUND_DATA_DIR.get().map(|p| p == &target).unwrap_or(false);
+    }
+    let _ = fs::create_dir_all(&target);
+    migrate_legacy_files(&target);
+    true
+}
+
+/// 首次接入数据空间时，把旧目录的数据文件复制进新目录（只补不覆盖）。
+/// 目标已存在的新数据永远优先；旧文件保留，方便回滚到旧版本插件。
+fn migrate_legacy_files(target: &Path) {
+    let legacy = legacy_data_dir();
+    for name in ["cats.json", "settings.json", "endpoint.json"] {
+        let src = legacy.join(name);
+        let dst = target.join(name);
+        if dst.exists() || !src.is_file() {
+            continue;
+        }
+        let _ = fs::copy(&src, &dst);
+    }
+}
+
+pub fn data_dir() -> PathBuf {
+    BOUND_DATA_DIR
+        .get()
+        .cloned()
+        .unwrap_or_else(legacy_data_dir)
 }
 
 fn ensure_dir() -> PathBuf {

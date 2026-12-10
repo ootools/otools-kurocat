@@ -363,6 +363,26 @@ pub extern "C" fn otools_plugin_free(ptr: *mut u8, len: usize) {
     });
 }
 
+/// 宿主 1.0.3+ 的数据空间绑定入口。宿主加载 dylib 时把插件 files 根目录
+/// （绝对路径 UTF-8）传进来；插件据此把数据写到当前数据空间，而不是固定的
+/// dirs::data_dir()。签名必须与宿主的 `BindSpace` 类型严格一致：
+///   unsafe extern "C" fn(*const u8, usize) -> bool
+/// panic 不跨 DLL 边界，统一 catch 后返回 false。
+#[no_mangle]
+pub unsafe extern "C" fn otools_plugin_bind_space_v1(bytes: *const u8, len: usize) -> bool {
+    let result = std::panic::catch_unwind(|| {
+        if bytes.is_null() || !(1..=32768).contains(&len) {
+            return false;
+        }
+        let raw = unsafe { std::slice::from_raw_parts(bytes, len) };
+        let Ok(text) = std::str::from_utf8(raw) else {
+            return false;
+        };
+        crate::store::bind_space(std::path::Path::new(text))
+    });
+    result.unwrap_or(false)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
