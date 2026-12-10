@@ -5,7 +5,7 @@ import {
   aiAvailable, applyTheme, arrangePeekWindows, arrangePetWindows, call, closePet, closePetWindow,
   copyText, listWindows, loadPeekMode, onThemeChange, openPet, PEEK_KEY, pageMode, petWindowId,
   resetPetPositions, setPeekMode, setPlatformOs, toError,
-} from './bridge.js?v=50';
+} from './bridge.js?v=51';
 import { drawCatAvatar, preloadDafeiyu } from './cat-render.js';
 
 const $ = (id) => document.getElementById(id);
@@ -163,6 +163,7 @@ const SETTING_FIELDS = [
   ['set-muted', 'muted', 'checkbox'],
   ['set-volume', 'volume', 'number'],
   ['set-fps-cap', 'fpsCap', 'number'],
+  ['set-debug-hints', 'debugHints', 'checkbox'],
 ];
 
 function setText(id, text) {
@@ -460,11 +461,14 @@ $('btn-peek').addEventListener('click', async () => {
     let detail = '';
     if (next) {
       const result = await arrangePeekWindows('right');
-      const w = result?.windows?.[0];
-      const sc = result?.screen;
-      detail = `（${result?.arranged || 0} 只，屏幕 ${sc?.w || '?'}×${sc?.h || '?'}`
-        + (w ? `，落位 ${w.x},${w.y}` : '') + '）';
-      if (result?.failures?.length) detail += ` 失败：${result.failures.join('; ')}`;
+      // 调试信息默认不显示：只有打开「调试提示」开关才附带数量/屏幕/落位/失败详情。
+      if ($('set-debug-hints')?.checked) {
+        const w = result?.windows?.[0];
+        const sc = result?.screen;
+        detail = `（${result?.arranged || 0} 只，屏幕 ${sc?.w || '?'}×${sc?.h || '?'}`
+          + (w ? `，落位 ${w.x},${w.y}` : '') + '）';
+        if (result?.failures?.length) detail += ` 失败：${result.failures.join('; ')}`;
+      }
     } else {
       await resetPetPositions();
     }

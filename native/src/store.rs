@@ -219,6 +219,10 @@ pub struct Settings {
     pub muted: bool,
     #[serde(alias = "fps_cap")]
     pub fps_cap: u32,
+    /// 调试提示开关：打开后贴边等操作的气泡/footer 会附带屏幕尺寸、落位坐标等
+    /// 排障信息；默认关闭，普通用户只看到简洁提示。
+    #[serde(alias = "debug_hints")]
+    pub debug_hints: bool,
     #[serde(alias = "switch_animation")]
     pub switch_animation: bool,
     /// 兼容旧配置：桌宠已全面 3D 化，字段只保留不参与渲染选择。
@@ -260,6 +264,7 @@ impl Default for Settings {
             volume: 1.0,
             muted: false,
             fps_cap: 0,
+            debug_hints: false,
             switch_animation: true,
             render_engine: "3d".into(),
         }
@@ -415,9 +420,49 @@ fn ensure_dir() -> PathBuf {
     dir
 }
 
+/// 读取并反序列化 JSON 配置文件。
+///
+/// 防御：文件被写坏（截断、半写入、类型不兼容）时必须**绝不能 panic**——
+/// store::load() 跑在 OnceLock 初始化里，panic 会沿着 otools_plugin_invoke
+/// 跨 DLL 边界，历史上曾把整个宿主带崩（SIGABRT）。这里所有解析都走 Result→Option，
+/// 失败时把损坏文件备份成 .corrupt-<毫秒>.bak 再返回 None，让调用方回退默认值，
+/// 同时保留现场便于追溯，不静默吞掉用户的配置。
 fn read_json<T: serde::de::DeserializeOwned>(path: &Path) -> Option<T> {
     let raw = fs::read(path).ok()?;
-    serde_json::from_slice(&raw).ok()
+    match serde_json::from_slice::<T>(&raw) {
+        Ok(value) => Some(value),
+        Err(_) => {
+            backup_corrupt_file(path, &raw);
+            None
+        }
+    }
+}
+
+/// 把无法解析的配置文件另存为 .corrupt-<timestamp>.bak，保留原始字节。
+/// best-effort：备份失败也不影响回退流程；同名 timestamp 冲突时覆盖。
+fn backup_corrupt_file(path: &Path, raw: &[u8]) {
+    let stamp = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_millis())
+        .unwrap_or(0);
+    let name = path
+        .file_name()
+        .and_then(|n| n.to_str())
+        .unwrap_or("config.json");
+    let backup = path.with_file_name(format!("{name}.corrupt-{stamp}.bak"));
+    if let Err(e) = fs::write(&backup, raw) {
+        eprintln!(
+            "[kurocat][store] 备份损坏配置失败 {} : {}",
+            backup.display(),
+            e
+        );
+    } else {
+        eprintln!(
+            "[kurocat][store] 配置解析失败，已备份 {} -> {}，回退默认值",
+            path.display(),
+            backup.display()
+        );
+    }
 }
 
 fn write_json<T: Serialize>(path: &Path, value: &T) -> Result<(), String> {
@@ -829,6 +874,7 @@ pub fn update_settings(patch: Value) -> Result<Value, String> {
         "volume",
         "muted",
         "fpsCap",
+        "debugHints",
         "switchAnimation",
         "renderEngine",
     ];
@@ -1097,5 +1143,48 @@ mod tests {
                 .len(),
             0
         );
+    }
+
+    #[test]
+    fn corrupted_config_returns_none_and_is_backed_up() {
+        // 损坏的 JSON 必须走 None 回退，绝不 panic（旧版本曾因此带崩宿主）。
+        let dir = std::env::temp_dir().join(format!(
+            "kurocat-corrupt-test-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("settings.json");
+        fs::write(&path, b"{ this is not valid json ").unwrap();
+
+        let parsed: Option<Settings> = read_json(&path);
+        assert!(parsed.is_none(), "损坏配置应回退 None");
+
+        let backups: Vec<_> = fs::read_dir(&dir)
+            .unwrap()
+            .filter_map(|e| e.ok())
+            .map(|e| e.file_name().to_string_lossy().into_owned())
+            .filter(|n| n.contains("corrupt-") && n.ends_with(".bak"))
+            .collect();
+        assert_eq!(backups.len(), 1, "应留下一份损坏备份");
+        assert_eq!(
+            fs::read(dir.join(&backups[0])).unwrap(),
+            b"{ this is not valid json "
+        );
+
+        fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn type_mismatch_in_map_falls_back_without_panic() {
+        // peekByCat 值类型不对（字符串而非 bool）时整体解析失败，
+        // 但必须安全回退到 Settings::default()，不能 panic。
+        let broken = br#"{"peekByCat":{"builtin-black":"yes"}}"#;
+        let result: Result<Settings, _> = serde_json::from_slice(broken);
+        // 无论 serde 是报错还是用 default 容忍，都不能 panic；这里只断言不 panic。
+        let _ = result.unwrap_or_default();
     }
 }

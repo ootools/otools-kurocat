@@ -8,9 +8,9 @@ import {
   raiseWindow, resetPetPositions, roamWindowStep, setAlwaysOnTop, setCatPeekMode, setClickThrough,
   setPlatformOs, showPetMenuAt, showSelfPet, toError,
   windowBounds, resetPetMenu, goPetMenuPage, playMeow,
-} from './bridge.js?v=50';
-import { installPet3D } from './pet3d-engine.js?v=50';
-import { installAgentBubble } from './agent-bubble-engine.js?v=50';
+} from './bridge.js?v=51';
+import { installPet3D } from './pet3d-engine.js?v=51';
+import { installAgentBubble } from './agent-bubble-engine.js?v=51';
 
 // 多猫模式：URL ?cat=<id> 决定本窗口渲染谁；不带 cat 的历史窗口跟随全局 activeCat。
 const PET = currentPet();
@@ -515,7 +515,11 @@ function applyPeekMode(on, { moveWindow = false, persist = true } = {}) {
       void arrangePeekWindows('right', {}, { renderScale: state.settings?.scale }).then((result) => {
         const w = result?.windows?.[0];
         const s = result?.screen;
-        const detail = w && s ? ` · 屏幕 ${s.w}×${s.h} · 落位 ${w.x},${w.y} · 窗 ${w.w}×${w.h}` : '';
+        // 调试信息默认不显示：只有打开「调试提示」开关才附带屏幕/落位/窗口尺寸。
+        const debug = !!state.settings?.debugHints;
+        const detail = debug && w && s
+          ? ` · 屏幕 ${s.w}×${s.h} · 落位 ${w.x},${w.y} · 窗 ${w.w}×${w.h}`
+          : '';
         showTip(`已贴到屏幕右边缘${detail}`, 4200);
       });
     } else {
