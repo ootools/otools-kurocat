@@ -9,7 +9,7 @@ import {
   createHostRightClick, createPetDrag, createSmartClick, currentPet,
   effectivePeekMode, hideSelfPet, hostInvoke, onThemeChange, petWindowGeometry, raiseWindow, resetPetPositions,
   setCatPeekMode, setClickThrough, setPlatformOs, showPetMenuAt, showSelfPet, toError, windowBounds,
-  resetPetMenu, goPetMenuPage, playMeow, isTransientBackendError,
+  resetPetMenu, goPetMenuPage, playMeow, isTransientBackendError, startPoller,
 } from './bridge.js?v=52';
 import { installDafeiyu } from './dafeiyu-engine.js?v=52';
 import { installAgentBubble } from './agent-bubble-engine.js?v=52';
@@ -300,7 +300,7 @@ async function tickFullscreen() {
 function startFullscreenWatch() {
   if (fullscreenTimer) return;
   void tickFullscreen();
-  fullscreenTimer = setInterval(() => void tickFullscreen(), 1500);
+  fullscreenTimer = startPoller(tickFullscreen, 1500);
 }
 
 function applyMacosDisplayMode(value) {
@@ -313,7 +313,7 @@ function applyMacosDisplayMode(value) {
     api.spaceBehavior(next === 'desktop' ? 'desktop' : 'all').catch(() => {});
   }
   if (next === 'all') {
-    if (fullscreenTimer) { clearInterval(fullscreenTimer); fullscreenTimer = null; }
+    if (fullscreenTimer) { fullscreenTimer(); fullscreenTimer = null; }
     if (previous === 'peek' && fullscreenActive) applyPeekMode(false, { moveWindow: true });
     if (previous === 'desktop' && hiddenByFullscreen) {
       hiddenByFullscreen = false;
@@ -690,9 +690,10 @@ try {
 }
 onThemeChange(() => applyTheme());
 // 贴边不再走 localStorage：逐猫覆盖在 native，refreshState 1.5s 内同步。
-setInterval(pollInput, 40);
-setInterval(pollActions, 200);
-setInterval(pollCursor, 50);
-setInterval(pollVisibility, 400);
-setInterval(refreshState, 1500);
+// 轮询一律走 startPoller：上一次没返回就不发下一次，避免调用在宿主侧无限堆积。
+startPoller(pollInput, 40);
+startPoller(pollActions, 200);
+startPoller(pollCursor, 50);
+startPoller(pollVisibility, 400);
+startPoller(refreshState, 1500);
 applyTheme();

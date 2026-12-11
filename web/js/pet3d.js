@@ -6,7 +6,7 @@ import {
   createHostRightClick, createPetDrag, createSmartClick, currentPet,
   effectivePeekMode, hideSelfPet, hostInvoke, onThemeChange, openPet, petWindowGeometry,
   raiseWindow, resetPetPositions, roamWindowStep, setAlwaysOnTop, setCatPeekMode, setClickThrough,
-  setPlatformOs, showPetMenuAt, showSelfPet, toError, isTransientBackendError,
+  setPlatformOs, showPetMenuAt, showSelfPet, toError, isTransientBackendError, startPoller,
   windowBounds, resetPetMenu, goPetMenuPage, playMeow,
 } from './bridge.js?v=52';
 import { installPet3D } from './pet3d-engine.js?v=52';
@@ -568,7 +568,7 @@ let hiddenByFullscreen = false;
 
 function stopFullscreenWatch() {
   if (fullscreenTimer) {
-    clearInterval(fullscreenTimer);
+    fullscreenTimer();
     fullscreenTimer = null;
   }
 }
@@ -608,7 +608,7 @@ async function tickFullscreen() {
 function startFullscreenWatch() {
   if (fullscreenTimer) return;
   void tickFullscreen();
-  fullscreenTimer = setInterval(() => void tickFullscreen(), 1500);
+  fullscreenTimer = startPoller(tickFullscreen, 1500);
 }
 
 function applyMacosDisplayMode(value) {
@@ -1045,9 +1045,11 @@ window.addEventListener('storage', (event) => {
   // 贴边不再走 localStorage：逐猫覆盖在 native，refreshState 1.5s 内同步，
   // 避免面板全局事件把已单独退出的猫又贴回去。
 });
-setInterval(pollInput, 30);
+// 轮询一律走 startPoller：上一次没返回就不发下一次，避免调用在宿主侧无限堆积。
+// updateFreeRoam 是同步函数，没有堆积风险，保持 setInterval。
+startPoller(pollInput, 30);
 setInterval(updateFreeRoam, 80);
-setInterval(pollActions, 200);
-setInterval(pollCursor, 50);
-setInterval(pollVisibility, 400);
-setInterval(refreshState, 1500);
+startPoller(pollActions, 200);
+startPoller(pollCursor, 50);
+startPoller(pollVisibility, 400);
+startPoller(refreshState, 1500);

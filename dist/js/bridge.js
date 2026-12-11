@@ -78,6 +78,32 @@ export async function hostInvoke(command, args = {}) {
   }
 }
 
+/**
+ * 串行轮询：上一次没返回就绝不发下一次，并保证两次之间至少间隔 intervalMs。
+ *
+ * setInterval 不管上一次有没有回来都会继续触发。宿主一慢（锁竞争、磁盘 I/O），
+ * 调用就无限堆积——多猫窗口叠加实测能打出 115 次/秒 kuro_cursor，把宿主的
+ * blocking 线程池整个吃光（崩溃现场 512 个线程全堵在插件调用上）。
+ *
+ * 返回停止函数；调用方原来用 clearInterval 的地方改成直接调用它。
+ */
+export function startPoller(fn, intervalMs) {
+  let stopped = false;
+  const loop = async () => {
+    while (!stopped) {
+      const startedAt = Date.now();
+      try {
+        await fn();
+      } catch (_) { /* 轮询失败静默重试，与原 setInterval 行为一致 */ }
+      if (stopped) return;
+      const wait = intervalMs - (Date.now() - startedAt);
+      await new Promise((resolve) => setTimeout(resolve, Math.max(0, wait)));
+    }
+  };
+  void loop();
+  return () => { stopped = true; };
+}
+
 export function copyText(text) {
   if (typeof window.otools?.copyText === 'function') {
     window.otools.copyText(text);
