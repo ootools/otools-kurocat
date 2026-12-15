@@ -209,6 +209,20 @@ def main() -> None:
     data("kuro_clear_status_all")
     data("kuro_switch_cat", {"id": original_active})
     data("kuro_set_settings", {"patch": {"statusPort": 27422}})
+
+    # 显式停机握手必须真的停掉后台线程，宿主才敢在重载时卸载旧 DLL。
+    shutdown = data("__otools_shutdown__")
+    check("停机握手信封", shutdown.get("stopped") is True, str(shutdown))
+    check("钩子线程已停", shutdown.get("hook") is True, str(shutdown))
+    check("状态服务已停", shutdown.get("status") is True, str(shutdown))
+    if not endpoint.get("reused"):
+        try:
+            urllib.request.urlopen(url, timeout=2)
+            http_stopped = False
+        except Exception:
+            http_stopped = True
+        check("状态端点停止响应", http_stopped, url)
+
     print(f"\n{passed} 项冒烟通过。")
 
 
