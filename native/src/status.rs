@@ -9,7 +9,7 @@ use serde_json::{json, Value};
 use std::collections::HashMap;
 use std::io::{Read, Write};
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Mutex, OnceLock};
+use std::sync::{Arc, Mutex, OnceLock};
 use std::time::Duration;
 
 #[derive(Clone, Debug)]
@@ -31,6 +31,11 @@ pub struct AgentStatus {
 static STATUSES: Mutex<Vec<AgentStatus>> = Mutex::new(Vec::new());
 static TOKEN: OnceLock<String> = OnceLock::new();
 static SERVER: AtomicBool = AtomicBool::new(false);
+static SERVER_STOP: AtomicBool = AtomicBool::new(false);
+/// 保留 Server 的可唤醒句柄与线程句柄，停机时 unblock + join，
+/// 否则 tiny_http 的接收线程会随 DLL 一起残留在旧代码里。
+static SERVER_HANDLE: Mutex<Option<std::thread::JoinHandle<()>>> = Mutex::new(None);
+static SERVER_SHARED: Mutex<Option<Arc<tiny_http::Server>>> = Mutex::new(None);
 static ERROR: Mutex<Option<String>> = Mutex::new(None);
 static LAST_EVENT: Mutex<u64> = Mutex::new(0);
 
@@ -183,6 +188,7 @@ fn spawn_server(server: tiny_http::Server, port: u16, token: String) -> Result<V
     let _ = TOKEN.set(token.clone());
     ACTIVE_PORT.store(port, Ordering::SeqCst);
     SERVER.store(true, Ordering::SeqCst);
+    SERVER_STOP.store(false, Ordering::SeqCst);
     if let Ok(mut error) = ERROR.lock() {
         *error = None;
     }
@@ -193,15 +199,52 @@ fn spawn_server(server: tiny_http::Server, port: u16, token: String) -> Result<V
         serde_json::to_string_pretty(&info).unwrap_or_default(),
     );
 
-    std::thread::Builder::new()
+    let shared = Arc::new(server);
+    let worker = Arc::clone(&shared);
+    let thread = std::thread::Builder::new()
         .name("kurocat-status-http".into())
-        .spawn(move || {
-            for request in server.incoming_requests() {
-                handle(request, &token);
+        .spawn(move || loop {
+            if SERVER_STOP.load(Ordering::SeqCst) {
+                break;
+            }
+            match worker.recv_timeout(Duration::from_millis(200)) {
+                Ok(Some(request)) => handle(request, &token),
+                Ok(None) => continue,
+                // unblock() 或监听器被关闭：退出线程，别把代码留在已卸载的 DLL 里。
+                Err(_) => break,
             }
         })
         .map_err(|e| e.to_string())?;
+    if let Ok(mut slot) = SERVER_SHARED.lock() {
+        *slot = Some(shared);
+    }
+    if let Ok(mut slot) = SERVER_HANDLE.lock() {
+        *slot = Some(thread);
+    }
     Ok(info)
+}
+
+/// 停掉状态服务并等待线程退出。宿主显式重载插件时调用。
+pub fn shutdown() -> bool {
+    SERVER_STOP.store(true, Ordering::SeqCst);
+    if let Ok(guard) = SERVER_SHARED.lock() {
+        if let Some(server) = guard.as_ref() {
+            server.unblock();
+        }
+    }
+    let joined = match SERVER_HANDLE.lock() {
+        Ok(mut slot) => match slot.take() {
+            Some(thread) => thread.join().is_ok(),
+            None => true,
+        },
+        Err(_) => false,
+    };
+    if let Ok(mut guard) = SERVER_SHARED.lock() {
+        *guard = None;
+    }
+    SERVER.store(false, Ordering::SeqCst);
+    ACTIVE_PORT.store(0, Ordering::SeqCst);
+    joined
 }
 
 /// 启动（或复用）状态服务。

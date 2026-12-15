@@ -298,7 +298,16 @@ pub fn dispatch(method: &str, payload: Value) -> Value {
             Ok(value) => ok(value),
             Err(e) => err(e),
         },
-        "__otools_shutdown__" => ok(json!({ "stopped": true })),
+        "__otools_shutdown__" => {
+            // 真的停掉后台线程，宿主才会信任这次握手并安全卸载旧 DLL。
+            let hook = hook::shutdown();
+            let status = status::shutdown();
+            ok(json!({
+                "stopped": hook && status,
+                "hook": hook,
+                "status": status,
+            }))
+        }
         other => err(format!("Unknown method: {other}")),
     }
 }
@@ -453,5 +462,14 @@ mod tests {
     #[test]
     fn unknown_method_reports_error() {
         assert_eq!(dispatch("no_such", json!({}))["ok"], false);
+    }
+
+    #[test]
+    fn shutdown_reports_real_stop() {
+        let response = dispatch("__otools_shutdown__", json!({}));
+        assert_eq!(response["ok"], true);
+        assert_eq!(response["data"]["stopped"], true);
+        assert_eq!(response["data"]["hook"], true);
+        assert_eq!(response["data"]["status"], true);
     }
 }

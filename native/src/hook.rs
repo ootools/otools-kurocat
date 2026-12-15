@@ -27,6 +27,12 @@ static INSTALLED: AtomicBool = AtomicBool::new(false);
 static STARTED: AtomicBool = AtomicBool::new(false);
 static PAUSED: AtomicBool = AtomicBool::new(false);
 static FAILED: std::sync::Mutex<Option<String>> = std::sync::Mutex::new(None);
+/// 钩子常驻线程。退出时必须 join，否则旧 DLL 里的线程会在卸载后继续执行。
+static HOOK_THREAD: Mutex<Option<std::thread::JoinHandle<()>>> = Mutex::new(None);
+#[cfg(windows)]
+static HOOK_THREAD_ID: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+#[cfg(target_os = "macos")]
+static HOOK_RUN_LOOP: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
 // 输密码防偷窥：前台窗口疑似密码框时，短暂进入「捂眼 + 隐藏按键」状态。
 // 只判断窗口标题/类名关键字，不读取输入内容。
 static PRIVACY_GUARD: AtomicBool = AtomicBool::new(true);
@@ -122,6 +128,23 @@ pub fn install() -> Result<Value, String> {
     }
 }
 
+/// 停掉钩子线程并等待它退出。宿主在 `__otools_shutdown__` 里调用，
+/// 这样显式重载卸载 DLL 时不会有线程残留在旧代码里。
+///
+/// 幂等：重复调用只会 join 一次；即使从未 install 过也返回 true。
+pub fn shutdown() -> bool {
+    STARTED.store(false, Ordering::SeqCst);
+    INSTALLED.store(false, Ordering::SeqCst);
+    PAUSED.store(false, Ordering::Relaxed);
+    imp::shutdown();
+    if let Ok(mut slot) = HOOK_THREAD.lock() {
+        if let Some(handle) = slot.take() {
+            let _ = handle.join();
+        }
+    }
+    true
+}
+
 pub fn set_paused(paused: bool) -> Value {
     PAUSED.store(paused, Ordering::Relaxed);
     status()
@@ -142,13 +165,16 @@ pub fn status() -> Value {
 
 #[cfg(windows)]
 mod imp {
+    use super::Ordering;
     use windows_sys::Win32::Foundation::{LPARAM, LRESULT, WPARAM};
+    use windows_sys::Win32::System::Threading::GetCurrentThreadId;
     use windows_sys::Win32::UI::WindowsAndMessaging::{
         CallNextHookEx, DispatchMessageW, GetClassNameW, GetForegroundWindow, GetMessageW,
-        GetWindowTextW, SetWindowsHookExW, TranslateMessage, UnhookWindowsHookEx, HC_ACTION, HHOOK,
-        KBDLLHOOKSTRUCT, MSG, MSLLHOOKSTRUCT, WH_KEYBOARD_LL, WH_MOUSE_LL, WM_KEYDOWN,
-        WM_LBUTTONDOWN, WM_LBUTTONUP, WM_MBUTTONDOWN, WM_MBUTTONUP, WM_MOUSEMOVE, WM_RBUTTONDOWN,
-        WM_RBUTTONUP, WM_SYSKEYDOWN, WM_XBUTTONDOWN, WM_XBUTTONUP,
+        GetWindowTextW, PostThreadMessageW, SetWindowsHookExW, TranslateMessage,
+        UnhookWindowsHookEx, HC_ACTION, HHOOK, KBDLLHOOKSTRUCT, MSG, MSLLHOOKSTRUCT,
+        WH_KEYBOARD_LL, WH_MOUSE_LL, WM_KEYDOWN, WM_LBUTTONDOWN, WM_LBUTTONUP, WM_MBUTTONDOWN,
+        WM_MBUTTONUP, WM_MOUSEMOVE, WM_QUIT, WM_RBUTTONDOWN, WM_RBUTTONUP, WM_SYSKEYDOWN,
+        WM_XBUTTONDOWN, WM_XBUTTONUP,
     };
 
     /// 只按窗口标题/类名关键字猜「密码框」，不读取控件内容、不读取字符。
@@ -185,14 +211,16 @@ mod imp {
     }
 
     pub fn install() -> Result<(), String> {
-        std::thread::Builder::new()
+        let handle = std::thread::Builder::new()
             .name("kurocat-input-hook".into())
             .spawn(|| unsafe {
+                super::HOOK_THREAD_ID.store(GetCurrentThreadId(), Ordering::SeqCst);
                 let keyboard: HHOOK =
                     SetWindowsHookExW(WH_KEYBOARD_LL, Some(keyboard_proc), std::ptr::null_mut(), 0);
                 let mouse: HHOOK =
                     SetWindowsHookExW(WH_MOUSE_LL, Some(mouse_proc), std::ptr::null_mut(), 0);
                 if keyboard == null_hook() && mouse == null_hook() {
+                    super::HOOK_THREAD_ID.store(0, Ordering::SeqCst);
                     return;
                 }
                 let mut message: MSG = std::mem::zeroed();
@@ -206,9 +234,22 @@ mod imp {
                 if mouse != null_hook() {
                     UnhookWindowsHookEx(mouse);
                 }
+                super::HOOK_THREAD_ID.store(0, Ordering::SeqCst);
             })
-            .map(|_| ())
-            .map_err(|e| e.to_string())
+            .map_err(|e| e.to_string())?;
+        if let Ok(mut slot) = super::HOOK_THREAD.lock() {
+            *slot = Some(handle);
+        }
+        Ok(())
+    }
+
+    pub(crate) fn shutdown() {
+        let thread_id = super::HOOK_THREAD_ID.swap(0, Ordering::SeqCst);
+        if thread_id != 0 {
+            unsafe {
+                PostThreadMessageW(thread_id, WM_QUIT, 0, 0);
+            }
+        }
     }
 
     unsafe extern "system" fn keyboard_proc(code: i32, wparam: WPARAM, lparam: LPARAM) -> LRESULT {
@@ -255,6 +296,7 @@ mod imp {
     //! 不引入 core-graphics / objc2 依赖，直接声明需要的几个 C 函数，
     //! 免得给三平台 CI 增加编译负担。
 
+    use super::Ordering;
     use std::ffi::c_void;
     use std::ptr;
 
@@ -297,6 +339,7 @@ mod imp {
         fn CFRunLoopGetCurrent() -> CFRunLoopRef;
         fn CFRunLoopAddSource(run_loop: CFRunLoopRef, source: CFRunLoopSourceRef, mode: CFTypeRef);
         fn CFRunLoopRun();
+        fn CFRunLoopStop(run_loop: CFRunLoopRef);
         static kCFRunLoopCommonModes: CFTypeRef;
     }
 
@@ -506,7 +549,7 @@ mod imp {
                 );
             }
         }
-        std::thread::Builder::new()
+        let handle = std::thread::Builder::new()
             .name("kurocat-input-hook".into())
             .spawn(|| unsafe {
                 let events = mask(&[
@@ -530,12 +573,27 @@ mod imp {
                     return;
                 }
                 let run_loop = CFRunLoopGetCurrent();
+                super::HOOK_RUN_LOOP.store(run_loop as usize, Ordering::SeqCst);
                 CFRunLoopAddSource(run_loop, source, kCFRunLoopCommonModes);
                 CGEventTapEnable(tap, true);
                 CFRunLoopRun();
+                CGEventTapEnable(tap, false);
+                super::HOOK_RUN_LOOP.store(0, Ordering::SeqCst);
             })
-            .map(|_| ())
-            .map_err(|error| error.to_string())
+            .map_err(|error| error.to_string())?;
+        if let Ok(mut slot) = super::HOOK_THREAD.lock() {
+            *slot = Some(handle);
+        }
+        Ok(())
+    }
+
+    pub(crate) fn shutdown() {
+        let run_loop = super::HOOK_RUN_LOOP.swap(0, Ordering::SeqCst);
+        if run_loop != 0 {
+            unsafe {
+                CFRunLoopStop(run_loop as CFRunLoopRef);
+            }
+        }
     }
 }
 
@@ -544,6 +602,8 @@ mod imp {
     pub fn install() -> Result<(), String> {
         Err("global input hook is only available on Windows / macOS".into())
     }
+
+    pub(crate) fn shutdown() {}
 
     pub(crate) fn privacy_hint() -> bool {
         false
