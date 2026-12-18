@@ -1134,6 +1134,16 @@ export function createSmartClick({
   // 不碰 native —— native 的 AppKit 调用在 tokio 线程上会抛 ObjC 异常把主程序带崩。
   const api = hostWindow();
   const useHost = !!(api && typeof api.clickThrough === 'function' && typeof api.info === 'function');
+  // 事件驱动光标（路线 A）：宿主主动把全局光标位置推过来，前端不再每 16ms
+  // 跨进程查 cursor_position。老宿主没有该 API 时静默降级回轮询。
+  const inputApi = window.otools?.input;
+  const cursorDriven = !!(inputApi && typeof inputApi.onCursor === 'function'
+    && typeof inputApi.cursorTrack === 'function');
+  let unCursor = null;
+  let cursorTrackOn = false;
+  let evaluating = false;
+  let lastCursor = null;
+  let stickyTimer = null;
   let infoCache = null;
   let infoAt = 0;
   // 菜单打开期间必须让整个窗口可交互：光标在菜单上时已经离开猫身命中盒，
@@ -1217,9 +1227,13 @@ export function createSmartClick({
     }
   }
 
-  async function tickHost() {
+  /**
+   * 用一次光标位置（物理屏幕坐标 {x,y}）做完整命中判定。
+   * tickHost（轮询降级）和宿主光标推送事件共用这一份逻辑，保证两条路径行为一致。
+   */
+  async function evaluate(cursor) {
     // 拖动中冻结：窗口正随 pointermove 移动，任何基于旧位置的判定都会掐断拖动。
-    if (held) return;
+    if (held || suspended) return;
     const want = typeof getEnabled === 'function' ? !!getEnabled() : true;
     enabled = want;
     if (!want) {
@@ -1242,7 +1256,6 @@ export function createSmartClick({
       infoCache = await api.info().catch(() => null);
       infoAt = Date.now();
     }
-    const cursor = await hostInvoke('otools_host_cursor_position').catch(() => null);
     const position = infoCache?.position;
     const size = infoCache?.size;
     if (!cursor || !position || !size) {
@@ -1274,6 +1287,20 @@ export function createSmartClick({
     const now = Date.now();
     if (inside) interactiveUntil = now + INTERACTIVE_STICK_MS;
     const keepInteractive = inside || now < interactiveUntil;
+    // ⚠️ 事件驱动下宿主只在光标「移动」时推送：若最后一个 outside 事件落在 sticky
+    // 窗口内（用户快速移开后停住），之后没有新事件来在粘性到期后恢复穿透。
+    // 这里安排一次性定时器，到期后用最后光标位置重判；新事件到来会重置它。
+    if (cursorDriven && !inside && keepInteractive) {
+      if (stickyTimer) clearTimeout(stickyTimer);
+      const delay = Math.max(0, interactiveUntil - Date.now()) + 10;
+      stickyTimer = setTimeout(() => {
+        stickyTimer = null;
+        if (lastCursor && cursorTrackOn) void runEval(lastCursor);
+      }, delay);
+    } else if (stickyTimer) {
+      clearTimeout(stickyTimer);
+      stickyTimer = null;
+    }
     // 光标进入本猫时把本窗提到同层最前：点击就落在用户正在指向的那只猫上。
     if (inside && !wasInside) {
       void raiseWindow();
@@ -1290,6 +1317,34 @@ export function createSmartClick({
     wasInside = inside;
     await applyThrough(!keepInteractive,
       inside ? 'cursor-on-cat' : keepInteractive ? 'interactive-stick' : 'cursor-outside');
+  }
+
+  async function tickHost() {
+    // 事件驱动时宿主主动推光标，这里不再跨进程查询；判定全交给 onCursor 回调。
+    // 仅当 getEnabled 关闭（需要立即切回整窗穿透）时才兜底走一次。
+    if (cursorDriven) {
+      const want = typeof getEnabled === 'function' ? !!getEnabled() : true;
+      if (!want) await evaluate(null);
+      return;
+    }
+    const cursor = await hostInvoke('otools_host_cursor_position').catch(() => null);
+    await evaluate(cursor);
+  }
+
+  /** 宿主光标推送回调：屏幕坐标与 otools_host_cursor_position 同源同单位。 */
+  function onHostCursor(move) {
+    if (cursorTrackOn && move && Number.isFinite(move.screenX) && Number.isFinite(move.screenY)) {
+      void runEval({ x: move.screenX, y: move.screenY });
+    }
+  }
+
+  /** 串行化判定：宿主 60fps 推送可能比一次 evaluate 的 IPC 更快，避免交错。 */
+  async function runEval(cursor) {
+    if (cursor) lastCursor = cursor;
+    if (evaluating) return;
+    evaluating = true;
+    try { await evaluate(cursor); } catch (_) { /* 判定失败静默降级 */ }
+    finally { evaluating = false; }
   }
 
   async function tick() {
@@ -1318,6 +1373,29 @@ export function createSmartClick({
     finally { ticking = false; }
   }
 
+  /** 订阅宿主光标推送并开启推送；重复调用幂等。 */
+  async function startCursor() {
+    if (!cursorDriven || cursorTrackOn) return;
+    try {
+      if (!unCursor) unCursor = await inputApi.onCursor(onHostCursor);
+      await inputApi.cursorTrack(true);
+      cursorTrackOn = true;
+      // 开启后立即用最近一次已知位置判定一帧（宿主首帧也会推当前位置，双保险）。
+      const pos = await hostInvoke('otools_host_cursor_position').catch(() => null);
+      if (pos) void runEval(pos);
+    } catch (_) {
+      // 订阅失败退回轮询：timer 仍在跑，行为与老宿主一致。
+      cursorTrackOn = false;
+    }
+  }
+
+  /** 停止宿主光标推送并退订；保留订阅句柄以便下次 start 复用。 */
+  async function stopCursor() {
+    if (!cursorDriven || !cursorTrackOn) return;
+    cursorTrackOn = false;
+    try { await inputApi.cursorTrack(false); } catch (_) { /* 宿主已停则忽略 */ }
+  }
+
   return {
     start() {
       if (timer || suspended) return;
@@ -1326,9 +1404,10 @@ export function createSmartClick({
       lastThrough = null;
       wasInside = false;
       void tick();
-      // 16ms（约一帧）：缩短「移到猫身上→窗口可交互」的延迟，光标刚进入猫身盒
-      // 就能在下一次 tick 脱离穿透，快速按下也能命中。tick 有防重入，IPC 不会堆积。
-      timer = setInterval(() => void tick(), useHost ? 16 : 120);
+      // 事件驱动时主判定走 onCursor，这里只保留 250ms 低频兜底：
+      // 刷新 info 缓存、并在用户关闭智能穿透时切回整窗穿透。老宿主仍走 16ms 轮询。
+      timer = setInterval(() => void tick(), useHost ? (cursorDriven ? 250 : 16) : 120);
+      if (cursorDriven) void startCursor();
     },
     stop() {
       if (timer) {
@@ -1339,6 +1418,8 @@ export function createSmartClick({
       wasInside = false;
       // 清缓存：下次 start() 时第一次 tick 必定重新应用穿透状态。
       lastThrough = null;
+      if (stickyTimer) { clearTimeout(stickyTimer); stickyTimer = null; }
+      if (cursorDriven) void stopCursor();
       // ⚠️ 不要在这里碰 clickThrough！stop() 只在用户开启「整窗穿透」时被调用，
       // 调用方 syncClickThrough 已经 setClickThrough(true)。旧代码这里写死
       // clickThrough(false) 会把整窗穿透覆盖掉，窗口反而可交互、挡住别的软件。
@@ -1349,7 +1430,7 @@ export function createSmartClick({
     /** 拖动开始/结束：冻结/恢复智能穿透，避免窗口移动时被旧位置误判掐断拖动。 */
     hold,
     release,
-    /** 菜单/二级菜单打开期间挂起：停掉轮询并强制窗口可交互。 */
+    /** 菜单/二级菜单打开期间挂起：停掉轮询与光标推送并强制窗口可交互。 */
     suspend() {
       if (suspended) return;
       suspended = true;
@@ -1359,6 +1440,8 @@ export function createSmartClick({
       }
       enabled = false;
       wasInside = false;
+      if (stickyTimer) { clearTimeout(stickyTimer); stickyTimer = null; }
+      if (cursorDriven) void stopCursor();
       void forceInteractive();
     },
     resume() {
